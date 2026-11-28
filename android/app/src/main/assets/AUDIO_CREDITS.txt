@@ -1,0 +1,24 @@
+Ressonância — Créditos de áudio 0.1.3
+
+16-bit - Battle Theme I (loop) — HydroGene
+https://opengameart.org/content/16-bit-battle-theme-i
+CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+Alterações: Loop without intro; gain 0.7; peak limiter; Ogg Vorbis conversion
+
+SNES RPG Overworld (revised II) — Emma_MA
+https://opengameart.org/node/63525
+CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+Alterações: Revised licensed-instruments version; gain 0.85; peak limiter; Ogg Vorbis conversion
+
+JRPG Style UI Sounds (Cursor, Confirm) — KillaMaaki
+https://opengameart.org/content/jrpg-style-ui-sounds
+CC BY 3.0 — https://creativecommons.org/licenses/by/3.0/
+Alterações: Gain 0.75; limiter; 44.1kHz mono PCM16 conversion; files renamed sfx_select and sfx_confirm
+
+Demais efeitos: síntese procedural original do projeto, com reamostragem e quantização para estética retro.
+
+Voz: Guardião do Elo, personagem narrador original. Kokoro-82M v1.0, voz pm_santa, pt-BR, speed 0.91.
+Pesos: https://huggingface.co/hexgrad/Kokoro-82M — Apache License 2.0.
+Runtime de geração: https://github.com/thewh1teagle/kokoro-onnx — MIT.
+Falas geradas localmente antes do build; somente os Ogg estão no APK. Nenhuma voz de ator foi clonada.
+A geração segue o caminho local e as recomendações de mixagem de https://github.com/dev-isaacmello/extreme-motion-design (MIT).

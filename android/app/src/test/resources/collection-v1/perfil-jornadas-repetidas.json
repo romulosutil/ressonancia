@@ -1,0 +1,227 @@
+{
+    "schemaVersion": 1,
+    "collection": {
+        "unlocked": {
+            "RHEN": [
+                "IMPACTO_ALVORECER",
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA",
+                "CORTE_SOLAR",
+                "BRADO_RUBRO"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "VEU_ESPELHADO",
+                "NEVASCA_FINA"
+            ]
+        },
+        "diamonds": 200,
+        "lastDeck": {
+            "RHEN": [
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA",
+                "CORTE_SOLAR"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "NEVASCA_FINA"
+            ]
+        },
+        "rewardedVictoryIds": [
+            "journey:adv_fx3_a:101:act1:vila",
+            "journey:adv_fx3_a:101:act2:caravana",
+            "journey:adv_fx3_a:101:act2:bonus_caravana",
+            "journey:adv_fx3_a:101:act4:sentinela",
+            "journey:adv_fx3_a:101:act5:kael",
+            "journey:adv_fx3_a:101:complete",
+            "journey:adv_fx3_b:202:act1:vila",
+            "journey:adv_fx3_b:202:act2:caravana",
+            "journey:adv_fx3_b:202:act2:bonus_caravana",
+            "journey:adv_fx3_b:202:act4:sentinela",
+            "journey:adv_fx3_b:202:act5:kael",
+            "journey:adv_fx3_b:202:complete",
+            "journey:adv_fx3_c:303:act1:rastros",
+            "journey:adv_fx3_c:303:act4:ravinas",
+            "journey:adv_fx3_c:303:act5:kael",
+            "journey:adv_fx3_c:303:complete",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act1:vila",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act2:caravana",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act2:bonus_caravana",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act4:sentinela",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act5:kael",
+            "journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:complete"
+        ],
+        "purchaseIds": [
+            "buy_fx3_corte_solar",
+            "buy_fx3_nevasca_fina",
+            "buy_fx3_brado_rubro"
+        ],
+        "lastBridge": "PONTE_FLAMEJANTE"
+    },
+    "ledger": [
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:act1:vila",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:act2:caravana",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:act2:bonus_caravana",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "CARAVAN"
+        },
+        {
+            "entryId": "shop:buy_fx3_corte_solar",
+            "origin": "SHOP",
+            "amount": -20,
+            "reason": "carta:corte_solar"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:act4:sentinela",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "ELITE"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:act5:kael",
+            "origin": "GAME",
+            "amount": 25,
+            "reason": "BOSS"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_a:101:complete",
+            "origin": "GAME",
+            "amount": 20,
+            "reason": "JOURNEY_COMPLETE"
+        },
+        {
+            "entryId": "oneoff:first_kael_victory",
+            "origin": "ACHIEVEMENT",
+            "amount": 10,
+            "reason": "first_kael_victory"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:act1:vila",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:act2:caravana",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:act2:bonus_caravana",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "CARAVAN"
+        },
+        {
+            "entryId": "shop:buy_fx3_nevasca_fina",
+            "origin": "SHOP",
+            "amount": -40,
+            "reason": "carta:nevasca_fina"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:act4:sentinela",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "ELITE"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:act5:kael",
+            "origin": "GAME",
+            "amount": 25,
+            "reason": "BOSS"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_b:202:complete",
+            "origin": "GAME",
+            "amount": 20,
+            "reason": "JOURNEY_COMPLETE"
+        },
+        {
+            "entryId": "oneoff:first_unison",
+            "origin": "ACHIEVEMENT",
+            "amount": 10,
+            "reason": "first_unison"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_c:303:act1:rastros",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_c:303:act4:ravinas",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_c:303:act5:kael",
+            "origin": "GAME",
+            "amount": 25,
+            "reason": "BOSS"
+        },
+        {
+            "entryId": "reward:journey:adv_fx3_c:303:complete",
+            "origin": "GAME",
+            "amount": 20,
+            "reason": "JOURNEY_COMPLETE"
+        },
+        {
+            "entryId": "shop:buy_fx3_brado_rubro",
+            "origin": "SHOP",
+            "amount": -40,
+            "reason": "carta:brado_rubro"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act1:vila",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act2:caravana",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act2:bonus_caravana",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "CARAVAN"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act4:sentinela",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "ELITE"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:act5:kael",
+            "origin": "GAME",
+            "amount": 25,
+            "reason": "BOSS"
+        },
+        {
+            "entryId": "reward:journey:remote_7f3c2a10-5b6d-4e21-9a3f-0c4d5e6f7a03:complete",
+            "origin": "GAME",
+            "amount": 20,
+            "reason": "JOURNEY_COMPLETE"
+        }
+    ]
+}

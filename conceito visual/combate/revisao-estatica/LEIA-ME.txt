@@ -1,0 +1,9 @@
+Eco-Lobo — revisão estática para avaliação de anatomia
+22 de outubro de 2026
+
+Arquivo: eco-lobo-montado-estatico-r1.png
+Edição raster feita com image_gen integrado, usando o atlas existente e a captura da montagem 0.1.16 como referências. Segunda passagem para reduzir cabeça/cauda e revisar conexões. É uma recomposição com retoques gerados, não uma captura de um rig Android corrigido.
+
+Objetivo: corpo alinhado, cabeça proporcional, quatro membros distintos em postura parada, patas sustentando o peso num plano de chão comum e encaixes de pelagem contínuos.
+
+Status: prévia estática para avaliação do usuário. Nenhuma animação, código do renderizador, recurso empacotado, número de versão ou APK foi alterado. Esta arte não comprova correção do contato na arena ou de movimento em execução.

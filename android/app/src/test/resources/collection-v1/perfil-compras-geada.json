@@ -1,0 +1,109 @@
+{
+    "schemaVersion": 1,
+    "collection": {
+        "unlocked": {
+            "RHEN": [
+                "IMPACTO_ALVORECER",
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA",
+                "CORTE_SOLAR",
+                "PONTE_DE_GEADA"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "VEU_ESPELHADO",
+                "LANCA_DE_CRISTAL",
+                "PONTE_DE_GEADA"
+            ]
+        },
+        "diamonds": 35,
+        "lastDeck": {
+            "RHEN": [
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA",
+                "CORTE_SOLAR"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "LANCA_DE_CRISTAL"
+            ]
+        },
+        "rewardedVictoryIds": [
+            "journey:adv_fx2_geada_a:20261102:act1:vila",
+            "journey:adv_fx2_geada_a:20261102:act2:caravana",
+            "journey:adv_fx2_geada_a:20261102:act2:bonus_caravana",
+            "journey:adv_fx2_geada_a:20261102:act4:sentinela",
+            "journey:adv_fx2_geada_a:20261102:act5:kael",
+            "journey:adv_fx2_geada_a:20261102:complete"
+        ],
+        "purchaseIds": [
+            "buy_fx2_corte_solar",
+            "buy_fx2_lanca_de_cristal"
+        ],
+        "lastBridge": "PONTE_DE_GEADA"
+    },
+    "ledger": [
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:act1:vila",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:act2:caravana",
+            "origin": "GAME",
+            "amount": 5,
+            "reason": "COMMON"
+        },
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:act2:bonus_caravana",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "CARAVAN"
+        },
+        {
+            "entryId": "shop:buy_fx2_corte_solar",
+            "origin": "SHOP",
+            "amount": -20,
+            "reason": "carta:corte_solar"
+        },
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:act4:sentinela",
+            "origin": "GAME",
+            "amount": 10,
+            "reason": "ELITE"
+        },
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:act5:kael",
+            "origin": "GAME",
+            "amount": 25,
+            "reason": "BOSS"
+        },
+        {
+            "entryId": "reward:journey:adv_fx2_geada_a:20261102:complete",
+            "origin": "GAME",
+            "amount": 20,
+            "reason": "JOURNEY_COMPLETE"
+        },
+        {
+            "entryId": "oneoff:first_kael_victory",
+            "origin": "ACHIEVEMENT",
+            "amount": 10,
+            "reason": "first_kael_victory"
+        },
+        {
+            "entryId": "oneoff:first_unison",
+            "origin": "ACHIEVEMENT",
+            "amount": 10,
+            "reason": "first_unison"
+        },
+        {
+            "entryId": "shop:buy_fx2_lanca_de_cristal",
+            "origin": "SHOP",
+            "amount": -40,
+            "reason": "carta:lanca_de_cristal"
+        }
+    ]
+}

@@ -1,0 +1,231 @@
+# PT2 — harness dupla local
+
+- seeds: 401..800 (400 aventuras) · tempo 55s
+- resultados: {DEFEAT_TREATABLE=31, VICTORY=369}
+- rotas: {VILA=198, RASTROS=202} · fogueira: {DESCANSAR=206, PREPARAR_PONTE=194}
+- turnos resolvidos: 5509 · comandos: 75655
+
+## Resultados por perfil (Rhen+Ilsa)
+- BRIDGE_HEAVY+BRIDGE_HEAVY: {VICTORY=16} turnos médios 12,0
+- BRIDGE_HEAVY+GREEDY: {VICTORY=16} turnos médios 8,8
+- BRIDGE_HEAVY+MERGE_ALWAYS: {VICTORY=16} turnos médios 8,6
+- BRIDGE_HEAVY+NEVER_COOP: {VICTORY=16} turnos médios 8,8
+- BRIDGE_HEAVY+RANDOM: {VICTORY=16} turnos médios 13,8
+- GREEDY+BRIDGE_HEAVY: {VICTORY=16} turnos médios 9,0
+- GREEDY+GREEDY: {VICTORY=16} turnos médios 8,2
+- GREEDY+MERGE_ALWAYS: {VICTORY=16} turnos médios 7,6
+- GREEDY+NEVER_COOP: {VICTORY=16} turnos médios 8,1
+- GREEDY+RANDOM: {VICTORY=16} turnos médios 11,4
+- MERGE_ALWAYS+BRIDGE_HEAVY: {VICTORY=16} turnos médios 9,1
+- MERGE_ALWAYS+GREEDY: {VICTORY=16} turnos médios 8,1
+- MERGE_ALWAYS+MERGE_ALWAYS: {VICTORY=16} turnos médios 8,0
+- MERGE_ALWAYS+NEVER_COOP: {VICTORY=16} turnos médios 8,4
+- MERGE_ALWAYS+RANDOM: {VICTORY=16} turnos médios 11,9
+- NEVER_COOP+BRIDGE_HEAVY: {VICTORY=16} turnos médios 9,6
+- NEVER_COOP+GREEDY: {VICTORY=16} turnos médios 8,1
+- NEVER_COOP+MERGE_ALWAYS: {VICTORY=16} turnos médios 7,9
+- NEVER_COOP+NEVER_COOP: {VICTORY=16} turnos médios 8,9
+- NEVER_COOP+RANDOM: {VICTORY=16} turnos médios 11,2
+- RANDOM+BRIDGE_HEAVY: {DEFEAT_TREATABLE=15, VICTORY=1} turnos médios 50,2
+- RANDOM+GREEDY: {VICTORY=16} turnos médios 17,6
+- RANDOM+MERGE_ALWAYS: {VICTORY=16} turnos médios 18,6
+- RANDOM+NEVER_COOP: {VICTORY=16} turnos médios 21,7
+- RANDOM+RANDOM: {DEFEAT_TREATABLE=16} turnos médios 48,9
+
+## Contadores
+- adventures = 400
+- adventures.BRIDGE_HEAVY+BRIDGE_HEAVY = 16
+- adventures.BRIDGE_HEAVY+GREEDY = 16
+- adventures.BRIDGE_HEAVY+MERGE_ALWAYS = 16
+- adventures.BRIDGE_HEAVY+NEVER_COOP = 16
+- adventures.BRIDGE_HEAVY+RANDOM = 16
+- adventures.GREEDY+BRIDGE_HEAVY = 16
+- adventures.GREEDY+GREEDY = 16
+- adventures.GREEDY+MERGE_ALWAYS = 16
+- adventures.GREEDY+NEVER_COOP = 16
+- adventures.GREEDY+RANDOM = 16
+- adventures.MERGE_ALWAYS+BRIDGE_HEAVY = 16
+- adventures.MERGE_ALWAYS+GREEDY = 16
+- adventures.MERGE_ALWAYS+MERGE_ALWAYS = 16
+- adventures.MERGE_ALWAYS+NEVER_COOP = 16
+- adventures.MERGE_ALWAYS+RANDOM = 16
+- adventures.NEVER_COOP+BRIDGE_HEAVY = 16
+- adventures.NEVER_COOP+GREEDY = 16
+- adventures.NEVER_COOP+MERGE_ALWAYS = 16
+- adventures.NEVER_COOP+NEVER_COOP = 16
+- adventures.NEVER_COOP+RANDOM = 16
+- adventures.RANDOM+BRIDGE_HEAVY = 16
+- adventures.RANDOM+GREEDY = 16
+- adventures.RANDOM+MERGE_ALWAYS = 16
+- adventures.RANDOM+NEVER_COOP = 16
+- adventures.RANDOM+RANDOM = 16
+- campfire.DESCANSAR = 188
+- campfire.PREPARAR_PONTE = 181
+- commands = 75655
+- defeats = 108
+- duo.bridgeToFallenPartner = 11
+- duo.inTransitFailure.partnerBridgedThisTurn=true = 264
+- excessDiscards = 99
+- excessDiscards.fallenHero = 1
+- friction.BRIDGE_SENT_TO_FALLEN_PARTNER = 11
+- friction.EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.brasaFromEarlierOwnMerge = 2712
+- friction.EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.earlierOwnHitOrStatus = 706
+- friction.EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.freeMoveChangedStack = 202
+- friction.EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.other = 14
+- friction.MOVE_MERGE_BADGE_WRONG = 451
+- friction.OFFER_BREAKS_OWN_EARLIER_ACTION = 56
+- friction.PARTNER_BRIDGE_LOCKS_PLANNED_CARD = 264
+- friction.RESONANCE_CONTRIBUTION_WRONG = 4
+- friction.RESONANCE_HEADLINE_CLAIMS_STUN = 5
+- friction.RESONANCE_PLAYBACK_HP_WRONG = 83
+- friction.VALIDATOR_ACCEPTS_NON_OFFERED_FAILING_ACTION = 4
+- heroTurns = 10931
+- idem.checks = 8485
+- inv.cardsChecked = 1749264
+- inv.checks = 76055
+- midCombatRestarts = 31
+- offer.breaksEarlier.previewWarns=true = 56
+- offer.isoChecks = 36222
+- offers.applied = 44477
+- offers.applied.BRIDGE = 2484
+- offers.applied.FREE_DISCARD = 8255
+- offers.applied.FREE_MOVE = 7739
+- offers.applied.PAID_MOVE = 7037
+- offers.applied.PLAY = 18096
+- offers.applied.ULTIMATE = 866
+- offers.enumerated = 1631234
+- outcome.DEFEAT_TREATABLE = 31
+- outcome.VICTORY = 369
+- prev.damageChecks = 15534
+- prev.evalVsPlan.checked = 15407
+- prev.evalVsPlan.diff = 3634
+- prev.evalVsPlan.diff.brasaFromEarlierOwnMerge = 2712
+- prev.evalVsPlan.diff.earlierOwnHitOrStatus = 706
+- prev.evalVsPlan.diff.freeMoveChangedStack = 202
+- prev.evalVsPlan.diff.other = 14
+- prev.mergeChecks = 14751
+- prev.mergeMismatch.FREE_MOVE = 360
+- prev.mergeMismatch.FREE_MOVE.paidBefore=true.replacedSameCard=false.hadM=false = 360
+- prev.mergeMismatch.PAID_MOVE = 91
+- prev.mergeMismatch.PAID_MOVE.paidBefore=true.replacedSameCard=true.hadM=false = 28
+- prev.mergeMismatch.PAID_MOVE.paidBefore=true.replacedSameCard=true.hadM=true = 63
+- prev.planChecks = 10931
+- prev.slotChecks = 33849
+- prev.sparkChecks = 10931
+- probe.nonOffered = 11195
+- probe.nonOffered.accepted = 26
+- probe.nonOffered.acceptedAndWorks = 22
+- real.actionFailed.ORIGIN_IN_PARTNER_HAND = 20
+- real.actionFailed.ORIGIN_IN_TRANSIT = 264
+- real.actionFailed.ORIGIN_NOT_IN_HAND = 10
+- real.resonance = 83
+- real.resonance.contributionMismatch = 4
+- real.resonance.playbackHpMismatch = 83
+- replay.commandsCompared = 75655
+- replay.runs = 400
+- report.checks = 400
+- route.RASTROS = 181
+- route.VILA = 188
+- save.afterResolutionBeforePlayback = 5509
+- save.afterRetry = 108
+- save.afterVictory = 769
+- save.awaitingExcessDiscard = 99
+- save.defeat = 108
+- save.firstPlanConfirmed = 5422
+- save.midVote = 800
+- save.partialPlan = 14770
+- save.random = 1665
+- save.victoryPending = 769
+- save.voteUnlocked = 800
+- turns.byPhase.AWAITING_EXCESS_DISCARD = 95
+- turns.byPhase.DEFEAT = 108
+- turns.byPhase.PLANNING = 4537
+- turns.byPhase.VICTORY = 769
+- turnsResolved = 5509
+- ux.bridgeOfferedWhilePartnerFallen = 69
+- ux.turnsWithNoActionPlanned = 19
+- votes.disagree = 500
+- votes.tieBrokenByLeader = 337
+
+## Violações (0)
+
+## Fricções (4512)
+### MOVE_MERGE_BADGE_WRONG (451, seeds distintas 184)
+- seed 401: node=ENCONTRO_ROTA turn=1 :: ILSA FREE_MOVE VEU_ESPELHADO destino 'Após #1 Prisão de Cristal' prometia fusão=false, resolução (sem parceiro) fundiu=true; M=ilsa_veu_espelhado_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_1)) pagos=[PAID_MOVE:ilsa_ponte_flamejante_2, PASS:null, PASS:null]
+- seed 401: node=COMBATE_KAEL turn=3 :: ILSA FREE_MOVE VEU_ESPELHADO destino 'Após #1 Ponte Flamejante' prometia fusão=false, resolução (sem parceiro) fundiu=true; M=ilsa_veu_espelhado_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_ponte_flamejante_1)) pagos=[PAID_MOVE:ilsa_elo_inspiracao_2, PAID_MOVE:rhen_ponte_flamejante_1, PASS:null]
+- seed 401: node=COMBATE_KAEL turn=9 :: RHEN FREE_MOVE PONTE_FLAMEJANTE destino 'Após #1 Investida Rubra' prometia fusão=true, resolução (sem parceiro) fundiu=false; M=rhen_ponte_flamejante_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_investida_rubra_1)) pagos=[PAID_MOVE:rhen_postura_leao_2, PAID_MOVE:rhen_investida_rubra_1, PAID_MOVE:rhen_ponte_flamejante_3]
+- seed 401: node=COMBATE_KAEL turn=4 :: RHEN FREE_MOVE PONTE_FLAMEJANTE destino 'Após #2 Postura do Leão' prometia fusão=false, resolução (sem parceiro) fundiu=true; M=rhen_ponte_flamejante_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_postura_leao_2)) pagos=[PLAY:rhen_investida_rubra_1, PAID_MOVE:rhen_investida_rubra_2, PASS:null]
+- seed 403: node=ENCONTRO_ROTA turn=3 :: RHEN FREE_MOVE INVESTIDA_RUBRA destino 'Após #2 Impacto do Alvorecer' prometia fusão=true, resolução (sem parceiro) fundiu=false; M=rhen_investida_rubra_3->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_impacto_alvorecer_3)) pagos=[BRIDGE:rhen_ponte_flamejante_1, PASS:null, PASS:null]
+- seed 403: node=COMBATE_KAEL turn=8 :: ILSA FREE_MOVE PONTE_FLAMEJANTE destino 'Após #2 Prisão de Cristal' prometia fusão=false, resolução (sem parceiro) fundiu=true; M=ilsa_ponte_flamejante_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_3)) pagos=[PAID_MOVE:rhen_ponte_flamejante_2, PLAY:ilsa_veu_espelhado_2, PASS:null]
+### BRIDGE_SENT_TO_FALLEN_PARTNER (11, seeds distintas 10)
+- seed 401: node=COMBATE_KAEL turn=14 :: ILSA enviou Ponte [ilsa_ponte_flamejante_1, rhen_ponte_flamejante_3, rhen_ponte_flamejante_2] para RHEN Caído: cartas presas na mão de quem não age
+- seed 511: node=COMBATE_KAEL turn=15 :: ILSA enviou Ponte [ilsa_ponte_flamejante_3, ilsa_ponte_flamejante_1, ilsa_ponte_flamejante_2] para RHEN Caído: cartas presas na mão de quem não age
+- seed 528: node=COMBATE_KAEL turn=12 :: RHEN enviou Ponte [rhen_ponte_flamejante_1, rhen_ponte_flamejante_3, rhen_ponte_flamejante_2] para ILSA Caído: cartas presas na mão de quem não age
+- seed 536: node=COMBATE_KAEL turn=17 :: RHEN enviou Ponte [rhen_ponte_flamejante_1, rhen_ponte_flamejante_2] para ILSA Caído: cartas presas na mão de quem não age
+- seed 556: node=COMBATE_KAEL turn=14 :: RHEN enviou Ponte [rhen_ponte_flamejante_1, rhen_ponte_flamejante_3] para ILSA Caído: cartas presas na mão de quem não age
+- seed 641: node=COMBATE_KAEL turn=15 :: RHEN enviou Ponte [rhen_ponte_flamejante_1, rhen_ponte_flamejante_3, rhen_ponte_flamejante_2] para ILSA Caído: cartas presas na mão de quem não age
+### EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.brasaFromEarlierOwnMerge (2712, seeds distintas 377)
+- seed 401: node=COMBATE_KAEL turn=12 :: RHEN IMPACTO_ALVORECER:GOLD slot 3 botão de alvo=29 prévia do plano=31; plano=[PLAY:rhen_ponte_flamejante_1, PLAY:rhen_postura_leao_1, PLAY:rhen_impacto_alvorecer_3] M=rhen_investida_rubra_2
+- seed 401: node=COMBATE_KAEL turn=13 :: RHEN INVESTIDA_RUBRA:BRONZE slot 2 botão de alvo=9 prévia do plano=10; plano=[PLAY:rhen_investida_rubra_2, PLAY:rhen_investida_rubra_3, PASS:null] M=rhen_postura_leao_2
+- seed 402: node=ENCONTRO_ROTA turn=2 :: RHEN IMPACTO_ALVORECER:BRONZE slot 1 botão de alvo=12 prévia do plano=13; plano=[PLAY:rhen_impacto_alvorecer_3, PASS:null, PASS:null] M=rhen_postura_leao_3
+- seed 402: node=COMBATE_KAEL turn=3 :: RHEN IMPACTO_ALVORECER:BRONZE slot 2 botão de alvo=13 prévia do plano=14; plano=[PLAY:rhen_ponte_flamejante_2, PLAY:rhen_impacto_alvorecer_2, PASS:null] M=rhen_impacto_alvorecer_2
+- seed 402: node=COMBATE_KAEL turn=3 :: RHEN INVESTIDA_RUBRA:SILVER slot 3 botão de alvo=13 prévia do plano=14; plano=[PLAY:rhen_ponte_flamejante_2, PLAY:rhen_impacto_alvorecer_2, PLAY:rhen_investida_rubra_2] M=rhen_impacto_alvorecer_2
+- seed 402: node=COMBATE_KAEL turn=4 :: RHEN IMPACTO_ALVORECER:BRONZE slot 1 botão de alvo=14 prévia do plano=15; plano=[PLAY:rhen_impacto_alvorecer_3, PASS:null, PASS:null] M=rhen_impacto_alvorecer_1
+### EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.earlierOwnHitOrStatus (706, seeds distintas 284)
+- seed 402: node=COMBATE_KAEL turn=7 :: RHEN PONTE_FLAMEJANTE:GOLD slot 2 botão de alvo=24 prévia do plano=26; plano=[PLAY:ilsa_ponte_flamejante_2, PLAY:rhen_ponte_flamejante_2, PASS:null] M=rhen_ponte_flamejante_1
+- seed 403: node=COMBATE_KAEL turn=10 :: ILSA PONTE_FLAMEJANTE:GOLD slot 3 botão de alvo=28 prévia do plano=30; plano=[PAID_MOVE:ilsa_veu_espelhado_3, PLAY:rhen_ponte_flamejante_2, PLAY:ilsa_ponte_flamejante_1] M=ilsa_ponte_flamejante_1
+- seed 404: node=COMBATE_KAEL turn=6 :: RHEN PONTE_FLAMEJANTE:SILVER slot 2 botão de alvo=19 prévia do plano=20; plano=[PLAY:ilsa_ponte_flamejante_2, PLAY:rhen_ponte_flamejante_3, PASS:null] M=rhen_postura_leao_1
+- seed 405: node=COMBATE_KAEL turn=7 :: ILSA PRISAO_CRISTAL:GOLD slot 3 botão de alvo=15 prévia do plano=16; plano=[PLAY:ilsa_ponte_flamejante_1, PLAY:ilsa_veu_espelhado_3, PLAY:ilsa_prisao_cristal_2] M=ilsa_veu_espelhado_3
+- seed 406: node=COMBATE_KAEL turn=3 :: ILSA PRISAO_CRISTAL:SILVER slot 2 botão de alvo=10 prévia do plano=11; plano=[PLAY:ilsa_ponte_flamejante_3, PLAY:ilsa_prisao_cristal_1, PASS:null] M=ilsa_prisao_cristal_1
+- seed 406: node=COMBATE_KAEL turn=4 :: ILSA PRISAO_CRISTAL:BRONZE slot 2 botão de alvo=8 prévia do plano=9; plano=[PLAY:ilsa_ponte_flamejante_2, PLAY:ilsa_prisao_cristal_2, PASS:null] M=ilsa_elo_inspiracao_2
+### OFFER_BREAKS_OWN_EARLIER_ACTION (56, seeds distintas 26)
+- seed 403: node=COMBATE_KAEL turn=2 :: RHEN nova FREE_MOVE rhen_postura_leao_1 (slot M) faz a ação já planejada no slot 2 (BRIDGE rhen_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=rhen_postura_leao_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_postura_leao_3)) pagos=[BRIDGE:rhen_ponte_flamejante_3, BRIDGE:rhen_ponte_flamejante_2, PASS:null]
+- seed 403: node=COMBATE_KAEL turn=2 :: RHEN nova PLAY rhen_impacto_alvorecer_3 (slot 3) faz a ação já planejada no slot 2 (BRIDGE rhen_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=rhen_postura_leao_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_postura_leao_3)) pagos=[BRIDGE:rhen_ponte_flamejante_3, BRIDGE:rhen_ponte_flamejante_2, PLAY:rhen_impacto_alvorecer_3]
+- seed 438: node=COMBATE_KAEL turn=1 :: RHEN nova FREE_MOVE rhen_investida_rubra_2 (slot M) faz a ação já planejada no slot 2 (BRIDGE rhen_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=rhen_investida_rubra_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_investida_rubra_1)) pagos=[BRIDGE:rhen_ponte_flamejante_3, BRIDGE:rhen_ponte_flamejante_2, PASS:null]
+- seed 438: node=COMBATE_KAEL turn=1 :: RHEN nova PLAY rhen_investida_rubra_1 (slot 3) faz a ação já planejada no slot 2 (BRIDGE rhen_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=rhen_investida_rubra_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=rhen_investida_rubra_1)) pagos=[BRIDGE:rhen_ponte_flamejante_3, BRIDGE:rhen_ponte_flamejante_2, PLAY:rhen_investida_rubra_1]
+- seed 451: node=ENCONTRO_ROTA turn=2 :: ILSA nova FREE_MOVE ilsa_elo_inspiracao_1 (slot M) faz a ação já planejada no slot 2 (PLAY ilsa_prisao_cristal_2) falhar: ORIGIN_NOT_IN_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=ilsa_elo_inspiracao_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_3)) pagos=[PLAY:ilsa_prisao_cristal_1, PLAY:ilsa_prisao_cristal_2, PASS:null]
+- seed 451: node=ENCONTRO_ROTA turn=2 :: ILSA nova PAID_MOVE ilsa_veu_espelhado_1 (slot 3) faz a ação já planejada no slot 2 (PLAY ilsa_prisao_cristal_2) falhar: ORIGIN_NOT_IN_HAND; prévia do plano avisa=true; oferta tinha aviso? não há campo; M=ilsa_elo_inspiracao_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_3)) pagos=[PLAY:ilsa_prisao_cristal_1, PLAY:ilsa_prisao_cristal_2, PAID_MOVE:ilsa_veu_espelhado_1]
+### EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.freeMoveChangedStack (202, seeds distintas 108)
+- seed 405: node=ENCONTRO_ROTA turn=1 :: RHEN PONTE_FLAMEJANTE:SILVER slot 1 botão de alvo=15 prévia do plano=9; plano=[PLAY:rhen_ponte_flamejante_2, PASS:null, PASS:null] M=rhen_postura_leao_1
+- seed 410: node=COMBATE_KAEL turn=5 :: RHEN PONTE_FLAMEJANTE:GOLD slot 1 botão de alvo=26 prévia do plano=16; plano=[PLAY:rhen_ponte_flamejante_2, ULTIMATE:null, PASS:null] M=rhen_impacto_alvorecer_2
+- seed 411: node=COMBATE_KAEL turn=3 :: RHEN IMPACTO_ALVORECER:SILVER slot 1 botão de alvo=19 prévia do plano=13; plano=[PLAY:rhen_impacto_alvorecer_2, PAID_MOVE:rhen_impacto_alvorecer_3, PASS:null] M=ilsa_ponte_flamejante_3
+- seed 421: node=ENCONTRO_ROTA turn=1 :: ILSA PRISAO_CRISTAL:GOLD slot 1 botão de alvo=14 prévia do plano=8; plano=[PLAY:ilsa_prisao_cristal_1, PAID_MOVE:ilsa_veu_espelhado_1, PASS:null] M=ilsa_veu_espelhado_1
+- seed 423: node=ENCONTRO_ROTA turn=2 :: ILSA PRISAO_CRISTAL:SILVER slot 1 botão de alvo=10 prévia do plano=8; plano=[PLAY:ilsa_prisao_cristal_2, PLAY:rhen_ponte_flamejante_2, PASS:null] M=ilsa_ponte_flamejante_1
+- seed 423: node=COMBATE_KAEL turn=1 :: ILSA PONTE_FLAMEJANTE:GOLD slot 2 botão de alvo=28 prévia do plano=19; plano=[PAID_MOVE:ilsa_prisao_cristal_1, PLAY:ilsa_ponte_flamejante_3, PASS:null] M=ilsa_ponte_flamejante_3
+### RESONANCE_PLAYBACK_HP_WRONG (83, seeds distintas 83)
+- seed 407: node=COMBATE_KAEL turn=6 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+- seed 410: node=COMBATE_KAEL turn=6 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+- seed 414: node=COMBATE_KAEL turn=6 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+- seed 415: node=COMBATE_KAEL turn=6 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+- seed 419: node=COMBATE_KAEL turn=5 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+- seed 425: node=COMBATE_KAEL turn=6 :: Kael, General das Cinzas: reprodução mostra −100 Vida nos passos da Ressonância; Vida realmente perdida 50 (Guarda 0, excesso 0)
+### PARTNER_BRIDGE_LOCKS_PLANNED_CARD (264, seeds distintas 133)
+- seed 408: node=ENCONTRO_ROTA turn=3 :: ILSA slot 2 PLAY rhen_ponte_flamejante_2: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 408: node=COMBATE_KAEL turn=3 :: ILSA slot 1 PLAY rhen_ponte_flamejante_1: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 408: node=COMBATE_KAEL turn=6 :: ILSA slot 2 PLAY rhen_ponte_flamejante_1: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 411: node=COMBATE_KAEL turn=5 :: RHEN slot 3 PAID_MOVE ilsa_ponte_flamejante_1: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 411: node=COMBATE_KAEL turn=12 :: RHEN slot 3 BRIDGE rhen_ponte_flamejante_1: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 412: node=COMBATE_KAEL turn=4 :: RHEN slot 1 PLAY ilsa_ponte_flamejante_2: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+### EVAL_TARGET_DAMAGE_DIFFERS_FROM_PLAN_PREVIEW.other (14, seeds distintas 12)
+- seed 424: node=COMBATE_KAEL turn=4 :: ILSA PONTE_FLAMEJANTE:GOLD slot 1 botão de alvo=33 prévia do plano=15; plano=[PLAY:ilsa_ponte_flamejante_3, PAID_MOVE:ilsa_prisao_cristal_1, PASS:null] M=null
+- seed 447: node=COMBATE_KAEL turn=4 :: ILSA PONTE_FLAMEJANTE:SILVER slot 1 botão de alvo=20 prévia do plano=14; plano=[PLAY:ilsa_ponte_flamejante_1, PAID_MOVE:ilsa_prisao_cristal_2, PASS:null] M=null
+- seed 504: node=ENCONTRO_ROTA turn=2 :: ILSA PRISAO_CRISTAL:SILVER slot 1 botão de alvo=10 prévia do plano=8; plano=[PLAY:ilsa_prisao_cristal_1, PASS:null, PASS:null] M=null
+- seed 522: node=COMBATE_KAEL turn=4 :: ILSA PRISAO_CRISTAL:SILVER slot 1 botão de alvo=10 prévia do plano=8; plano=[PLAY:ilsa_prisao_cristal_2, ULTIMATE:null, PASS:null] M=null
+- seed 523: node=COMBATE_KAEL turn=3 :: ILSA PONTE_FLAMEJANTE:GOLD slot 1 botão de alvo=30 prévia do plano=14; plano=[PLAY:rhen_ponte_flamejante_1, PAID_MOVE:ilsa_prisao_cristal_1, PASS:null] M=null
+- seed 621: node=COMBATE_KAEL turn=9 :: ILSA PRISAO_CRISTAL:GOLD slot 1 botão de alvo=14 prévia do plano=8; plano=[PLAY:ilsa_prisao_cristal_3, PLAY:ilsa_ponte_flamejante_3, PASS:null] M=null
+### VALIDATOR_ACCEPTS_NON_OFFERED_FAILING_ACTION (4, seeds distintas 4)
+- seed 441: node=COMBATE_KAEL turn=14 :: ILSA PLAY(Rhen está Caído e não pode receber Elo de Inspiração.) PLAY ilsa_elo_inspiracao_2 aceito por validatePlannedAction no slot 1 e falha sem interferência: TARGET_HERO_FALLEN
+- seed 501: node=COMBATE_KAEL turn=11 :: ILSA PLAY(Rhen está Caído e não pode receber Elo de Inspiração.) PLAY ilsa_elo_inspiracao_1 aceito por validatePlannedAction no slot 1 e falha sem interferência: TARGET_HERO_FALLEN
+- seed 516: node=COMBATE_KAEL turn=14 :: ILSA PLAY(Rhen está Caído e não pode receber Elo de Inspiração.) PLAY ilsa_elo_inspiracao_1 aceito por validatePlannedAction no slot 1 e falha sem interferência: TARGET_HERO_FALLEN
+- seed 641: node=COMBATE_KAEL turn=16 :: ILSA PLAY(Rhen está Caído e não pode receber Elo de Inspiração.) PLAY ilsa_elo_inspiracao_1 aceito por validatePlannedAction no slot 1 e falha sem interferência: TARGET_HERO_FALLEN
+### RESONANCE_HEADLINE_CLAIMS_STUN (5, seeds distintas 5)
+- seed 475: node=COMBATE_KAEL turn=5 :: Ressonância em Kael, General das Cinzas sem Atordoar aplicado (alvo vivo depois=false, fase=VICTORY), mas o resumo afirma intenção cancelada
+- seed 495: node=COMBATE_KAEL turn=5 :: Ressonância em Kael, General das Cinzas sem Atordoar aplicado (alvo vivo depois=false, fase=VICTORY), mas o resumo afirma intenção cancelada
+- seed 644: node=COMBATE_KAEL turn=6 :: Ressonância em Kael, General das Cinzas sem Atordoar aplicado (alvo vivo depois=false, fase=VICTORY), mas o resumo afirma intenção cancelada
+- seed 667: node=COMBATE_KAEL turn=5 :: Ressonância em Kael, General das Cinzas sem Atordoar aplicado (alvo vivo depois=false, fase=VICTORY), mas o resumo afirma intenção cancelada
+- seed 747: node=COMBATE_KAEL turn=5 :: Ressonância em Kael, General das Cinzas sem Atordoar aplicado (alvo vivo depois=false, fase=VICTORY), mas o resumo afirma intenção cancelada
+### RESONANCE_CONTRIBUTION_WRONG (4, seeds distintas 4)
+- seed 475: node=COMBATE_KAEL turn=5 :: resumo de contribuição resonanceDamage=50; golpe real Vida 39 + Guarda 0 (excesso 11)
+- seed 644: node=COMBATE_KAEL turn=6 :: resumo de contribuição resonanceDamage=50; golpe real Vida 10 + Guarda 0 (excesso 40)
+- seed 667: node=COMBATE_KAEL turn=5 :: resumo de contribuição resonanceDamage=50; golpe real Vida 24 + Guarda 0 (excesso 26)
+- seed 747: node=COMBATE_KAEL turn=5 :: resumo de contribuição resonanceDamage=50; golpe real Vida 13 + Guarda 0 (excesso 37)

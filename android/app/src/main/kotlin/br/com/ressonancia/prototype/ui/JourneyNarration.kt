@@ -1,0 +1,225 @@
+package br.com.ressonancia.prototype.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import br.com.ressonancia.core.adventure.JourneyDirector
+import br.com.ressonancia.core.model.AdventureState
+import br.com.ressonancia.core.model.JourneyPhase
+import br.com.ressonancia.core.model.PuzzleKind
+import br.com.ressonancia.prototype.audio.NarrationPlaybackState
+import kotlinx.coroutines.delay
+
+/**
+ * What a narrated screen needs from the app shell (MainActivity): the voice's playback state, the "Voz" preference, reduced motion and
+ * the calls into [br.com.ressonancia.prototype.audio.SoundEffectsManager]. The default does nothing (UI tests, previews).
+ */
+internal data class NarrationHooks(
+    val state: NarrationPlaybackState = NarrationPlaybackState(),
+    val enabled: Boolean = true,
+    val reducedMotion: Boolean = false,
+    /** (scene key, raw resource, restart) = SoundEffectsManager.playNarration. */
+    val onNarrate: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    val onStop: () -> Unit = {},
+    val onToggle: (Boolean) -> Unit = {}
+)
+
+/** Act scene id of the journey (JourneyAct.sceneId) -> its narration clip (provas-e-bencaos-0.5 section 4). */
+internal fun journeySceneClipId(sceneId: String): String? = when (sceneId) {
+    "taverna_do_elo" -> "j_taverna"
+    "estrada_das_brasas" -> "j_estrada"
+    "acampamento" -> "j_acampamento"
+    "ruinas_da_sentinela" -> "j_ruinas"
+    "portao_de_cinzas" -> "j_portao"
+    else -> null
+}
+
+/**
+ * The clip a journey step speaks: the act scene, the Prova intro (the seals' failure line once the turns ran out), the blessing pick
+ * and the end. Loan, merchant, deck and fight have no voice. B4.10: the recorded voice is the Presente's; an act of another era
+ * (Voltéria) has no clip, so its scene, its Provas (the Circuito and the Antenas, not the swamp and the seals) and its end show only the
+ * caption, with no voice button. The blessing pick speaks of no place and keeps its clip.
+ */
+internal fun journeyNarrationClipId(adventure: AdventureState): String? {
+    val journey = adventure.journey ?: return null
+    val presente = adventure.journeyEraId()?.let { it == br.com.ressonancia.core.content.EraCatalogue.PRESENTE } ?: true
+    if (!presente && journey.phase != JourneyPhase.PERK_PICK) return null
+    return when (journey.phase) {
+        JourneyPhase.SCENE -> journeySceneClipId(JourneyDirector.currentAct(adventure).sceneId)
+        JourneyPhase.PUZZLE -> when (journey.puzzle?.kind) {
+            PuzzleKind.PANTANO -> "j_pantano"
+            PuzzleKind.SELOS -> if (JourneyDirector.currentPuzzle(adventure, withHint = false)?.mustGiveUp == true) "j_selos_falha" else "j_selos"
+            null -> null
+        }
+        JourneyPhase.PERK_PICK -> "j_bencao"
+        JourneyPhase.FINISHED -> "j_fim"
+        JourneyPhase.LOAN_PICK, JourneyPhase.POST_FIGHT_LOAN_PICK, JourneyPhase.MERCHANT, JourneyPhase.DECK, JourneyPhase.COMBAT -> null
+    }
+}
+
+/** Where the caption is (ms into the clip) and how far the slow scene motion went (0 under reduced motion). */
+internal data class NarrationPlayhead(val positionMs: Int, val progress: Float)
+
+/**
+ * The narrator clock shared by the classic scene and every journey screen: starts [clip] when the scene opens (if the voice is on),
+ * follows the real playback position when it plays, keeps a quiet clock otherwise (so the caption still advances), and under reduced
+ * motion changes the caption only when the next sentence starts. [stopOnLeave] stops this scene's voice when the screen goes away.
+ */
+@Composable
+internal fun rememberNarrationPlayhead(
+    sceneKey: String,
+    clip: NarrationClip?,
+    narration: NarrationPlaybackState,
+    narrationEnabled: Boolean,
+    reducedMotionEnabled: Boolean,
+    onNarrate: (String, Int, Boolean) -> Unit,
+    stopOnLeave: (() -> Unit)? = null
+): NarrationPlayhead {
+    val duration = clip?.durationMs ?: 12000
+    val quietMotion = remember(sceneKey) { Animatable(0f) }
+    var lastVoiceProgress by remember(sceneKey) { mutableFloatStateOf(0f) }
+    if (narration.key == sceneKey) SideEffect {
+        lastVoiceProgress = (narration.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    }
+    LaunchedEffect(sceneKey, narrationEnabled) {
+        if (clip != null && narrationEnabled) onNarrate(sceneKey, clip.resource, true)
+    }
+    if (stopOnLeave != null) {
+        val playingKey by rememberUpdatedState(narration.key)
+        val stop by rememberUpdatedState(stopOnLeave)
+        DisposableEffect(sceneKey) { onDispose { if (playingKey == sceneKey) stop() } }
+    }
+    LaunchedEffect(sceneKey, reducedMotionEnabled, narration.key) {
+        if (!reducedMotionEnabled && narration.key != sceneKey) {
+            quietMotion.snapTo(lastVoiceProgress)
+            quietMotion.animateTo(1f, tween((duration * (1f - lastVoiceProgress)).toInt().coerceAtLeast(1), easing = LinearEasing))
+        }
+    }
+    // Reduced motion must not freeze the caption on its first sentence when no voice is playing: the clock keeps running (the image
+    // does not move: progress is 0) and only changes state when the next sentence starts.
+    var reducedCaptionMs by remember(sceneKey) { mutableIntStateOf(0) }
+    LaunchedEffect(sceneKey, reducedMotionEnabled, narration.key) {
+        if (reducedMotionEnabled && clip != null && narration.key != sceneKey) {
+            var at = maxOf(reducedCaptionMs, (lastVoiceProgress * clip.durationMs).toInt())
+            reducedCaptionMs = at
+            while (true) {
+                val next = clip.nextCaptionStartAfter(at) ?: break
+                delay((next - at).toLong())
+                at = next
+                reducedCaptionMs = at
+            }
+        }
+    }
+    val position = when {
+        narration.key == sceneKey -> narration.positionMs
+        reducedMotionEnabled -> reducedCaptionMs
+        else -> (quietMotion.value * duration).toInt()
+    }
+    val progress = if (reducedMotionEnabled) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
+    return NarrationPlayhead(position, progress)
+}
+
+/**
+ * The narrator line of a journey screen: the caption in sync with the voice, ▶/Ⅱ and the same "Voz ligada/desligada" switch as the
+ * classic scenes. Speaks [clipId] when the screen opens and stops when it leaves. Without a clip, only [captionOnlyPt] (if any).
+ */
+@Composable
+internal fun JourneyNarratorBar(
+    sceneKey: String,
+    clipId: String?,
+    hooks: NarrationHooks,
+    modifier: Modifier = Modifier,
+    captionColor: androidx.compose.ui.graphics.Color = LocalWorldVisualTheme.current.text,
+    maxCaptionLines: Int = 2,
+    /** B4.10: the caption shown alone (no voice, no ▶ nor "Voz") when the step has no clip; null shows nothing then. */
+    captionOnlyPt: String? = null
+) {
+    val narrator = rememberJourneyNarrator(sceneKey, clipId, hooks)
+    if (narrator == null) {
+        if (captionOnlyPt != null) Text("“$captionOnlyPt”", color = captionColor, fontSize = 13.sp, lineHeight = 17.sp, fontStyle = FontStyle.Italic,
+            maxLines = maxCaptionLines + 2, overflow = TextOverflow.Ellipsis,
+            modifier = modifier.fillMaxWidth().testTag("narrator-caption-only"))
+        return
+    }
+    Row(modifier.fillMaxWidth().testTag("journey-narrator"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        JourneyNarratorCaption(narrator, Modifier.weight(1f).heightIn(min = 34.dp).padding(end = 2.dp), captionColor, maxCaptionLines)
+        JourneyNarratorControls(narrator)
+    }
+}
+
+/** One journey screen's narrator: the clip, where its caption is and whether this scene's voice is playing. */
+internal class JourneyNarrator(val sceneKey: String, val clip: NarrationClip, val playhead: NarrationPlayhead, val playing: Boolean, val hooks: NarrationHooks)
+
+/** Starts/follows the narration of [clipId] for [sceneKey] (see [rememberNarrationPlayhead]); null when the step has no voice. */
+@Composable
+internal fun rememberJourneyNarrator(sceneKey: String, clipId: String?, hooks: NarrationHooks): JourneyNarrator? {
+    val clip = clipId?.let { NarrationAssets.clips[it] } ?: return null
+    val playhead = rememberNarrationPlayhead(sceneKey, clip, hooks.state, hooks.enabled, hooks.reducedMotion, hooks.onNarrate, hooks.onStop)
+    return JourneyNarrator(sceneKey, clip, playhead, hooks.state.key == sceneKey && hooks.state.isPlaying, hooks)
+}
+
+/** The caption in sync with the voice (TalkBack reads it politely as it changes). */
+@Composable
+internal fun JourneyNarratorCaption(
+    narrator: JourneyNarrator,
+    modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = LocalWorldVisualTheme.current.text,
+    maxLines: Int = 2,
+    fontSize: TextUnit = 13.sp,
+    lineHeight: TextUnit = 17.sp
+) {
+    Text("“${narrator.clip.captionAt(narrator.playhead.positionMs)}”", color = color, fontSize = fontSize, lineHeight = lineHeight,
+        fontStyle = FontStyle.Italic, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.testTag("narrator-caption").semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+/** ▶/Ⅱ and the "Voz ligada/desligada" switch, both with 48 dp touch targets. [compactVoice] trims the switch's side padding. */
+@Composable
+internal fun JourneyNarratorControls(narrator: JourneyNarrator, compactVoice: Boolean = false) {
+    val world = LocalWorldVisualTheme.current
+    val hooks = narrator.hooks
+    IconButton(onClick = { if (hooks.enabled) hooks.onNarrate(narrator.sceneKey, narrator.clip.resource, false) else hooks.onToggle(true) },
+        modifier = Modifier.size(48.dp).testTag("narrator-play").semantics { contentDescription = if (narrator.playing) "Pausar mestre" else "Ouvir mestre" }) {
+        Text(if (narrator.playing) "Ⅱ" else "▶", color = world.accent, fontSize = 16.sp)
+    }
+    TextButton(onClick = { hooks.onToggle(!hooks.enabled) },
+        contentPadding = if (compactVoice) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding,
+        modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("narrator-voice")) {
+        Text(if (hooks.enabled) "Voz ligada" else "Voz desligada", fontSize = 11.sp, maxLines = 1)
+    }
+}

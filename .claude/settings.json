@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "pwsh -NoProfile -File \"$env:CLAUDE_PROJECT_DIR\\scripts\\hooks\\check-roadmap.ps1\"",
+            "timeout": 30,
+            "statusMessage": "Conferindo roadmap e mapa"
+          }
+        ]
+      }
+    ]
+  }
+}

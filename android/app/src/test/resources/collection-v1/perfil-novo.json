@@ -1,0 +1,34 @@
+{
+    "schemaVersion": 1,
+    "collection": {
+        "unlocked": {
+            "RHEN": [
+                "IMPACTO_ALVORECER",
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "VEU_ESPELHADO"
+            ]
+        },
+        "diamonds": 0,
+        "lastDeck": {
+            "RHEN": [
+                "IMPACTO_ALVORECER",
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA"
+            ],
+            "ILSA": [
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "VEU_ESPELHADO"
+            ]
+        },
+        "rewardedVictoryIds": [],
+        "purchaseIds": [],
+        "lastBridge": "PONTE_FLAMEJANTE"
+    },
+    "ledger": []
+}

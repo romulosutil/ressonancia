@@ -1,0 +1,21 @@
+Método: image_gen integrado (edição raster; sem CLI).
+
+PROMPT INICIAL
+Use case: compositing / precise-object-edit.
+Asset type: ONE corrected static game sprite of Eco-Lobo, a neutral standing pose for anatomy approval BEFORE rigging or animation.
+Input image 1: existing separated painted sprite parts, authoritative character/style reference to reassemble.
+Input image 2: existing WRONG assembly. Correct its anatomy; do not preserve its twisted pose, giant head, mismatched feet heights or deformed legs.
+
+Reassemble and carefully retouch these parts into ONE coherent anatomically credible quadruped wolf. Preserve the reference identity: charcoal ash-grey layered fur, glowing orange ember fissures, amber eyes, pointed ears, snarling muzzle, bushy ember tail, detailed hand-painted fantasy game finish. Keep the established character, rather than redesigning it.
+
+Anatomy and pose are the priority: a STILL natural weight-bearing stance, all FOUR paws visibly touching ONE shared flat ground plane. Show all four complete legs distinctly, none hidden behind another and no lifted paw. Two forelegs attach under the left/front chest and scapulae; two hindlegs attach to the right/rear pelvis, natural canine thigh/stifle/hock proportions, no curved rubber shins. Bilateral pairs have consistent lengths and size. A long natural canine torso with aligned spine, broad but believable chest, narrower waist, hips at a coherent height, no barrel distortion. Head correctly sized for an adult wolf (not giant), centered naturally on a connected neck aligned with shoulders. No tilted or dislocated body, no disconnected joints, no duplicated limbs or extra paws. Smooth fur overlaps across all connections with coherent light and perspective.
+
+Framing: full body 3/4 SIDE view, facing left/front, about 25 degrees toward viewer from a side-on view, camera near shoulder height so anatomy and all four paws can be read. Subtle fore/aft and lateral spacing separates the four paws without turning this into a walking pose. Natural relaxed standing tail extends from sacrum behind rump, gently curved, not a giant vertical spiral. Both near paws share the lower ground baseline; both far paws share a slightly higher baseline by very subtle coherent ground-plane perspective, NOT a raised rear end. Pads and toes bear weight with level soles. Add only four small soft dark semitransparent CONTACT SHADOWS directly under each planted paw, joined by a faint ground shadow; no floating elliptical shadow separated below the paws.
+
+Transparent alpha background, no scenery, no solid floor slab, no UI, no text, no labels, no anatomy diagram, no atlas, no motion blur, no animation. ONE assembled wolf centered, comfortably filling a square or landscape canvas with modest transparent margins. Deliver a polished static transparent sprite, NOT a new cutout sheet.
+
+PROMPT DE REFINO
+Edit the attached assembled Eco-Lobo static sprite. Keep the exact identity, high-quality painted charcoal fur, orange ember fissures, amber eyes, full-body standing view and separated FOUR planted legs. This is a final anatomical polish for a STATIC approval sprite.
+Make the head 20 percent smaller relative to the torso, including ears and cheek mane, and smoothly reconnect its neck to shoulders. Keep natural adult wolf proportions and an aligned spine. Make the raised bushy tail 25 percent smaller/lighter in visual mass with a natural gently lifted curve from the rump. Preserve a broad credible wolf chest and natural canine limbs. All four paws must be weight-bearing on one shared flat ground plane, toes flat and spread, NO lifted paw. The two near paws share the same baseline, the two far paws share a slightly higher baseline, in coherent shallow perspective. Each paw visibly meets a tiny soft tight semitransparent contact shadow that starts exactly at its sole; no floating gap. Do not shift into a stride or walking pose.
+Remove ALL large black/grey/brown background haze, atmospheric vignette, ember bloom outside the silhouette and smoky glow. Only the isolated fully opaque wolf plus four tiny translucent contact shadows on otherwise CLEAN fully transparent alpha. Transparent padding around complete ears, tail and paws, no clipping. No solid backdrop, no scenery, no floor slab, no text, no UI. ONE single full-body static sprite.
+

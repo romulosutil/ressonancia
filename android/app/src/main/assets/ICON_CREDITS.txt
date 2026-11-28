@@ -1,0 +1,19 @@
+Ressonância 0.1.6 — icon attribution
+
+All five icons below are by Lorc, from Game-icons.net, licensed under CC BY 3.0.
+Author: https://lorcblog.blogspot.com/
+License: https://creativecommons.org/licenses/by/3.0/
+
+Crossed swords: https://game-icons.net/1x1/lorc/crossed-swords.html
+Checked shield: https://game-icons.net/1x1/lorc/checked-shield.html
+Snowflake 2: https://game-icons.net/1x1/lorc/snowflake-2.html
+Embraced energy: https://game-icons.net/1x1/lorc/embrassed-energy.html
+Linked rings: https://game-icons.net/1x1/lorc/linked-rings.html
+
+Changes: SVG paths converted to Android VectorDrawable; colors supplied by the
+world theme, scaled and inset into function badges. No endorsement is implied.
+Original SVGs are included in assets/icons/.
+
+Function mapping: attack / defense / control / inspiration and ultimate / bridge.
+The snowflake indicates the Control card family; it does not claim that a Bronze
+Prisão de Cristal freezes. Effects and eligibility come from the rules catalogue.

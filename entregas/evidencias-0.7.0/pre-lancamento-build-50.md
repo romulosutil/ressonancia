@@ -1,0 +1,10 @@
+# Pré-lançamento do build 50
+
+Consulta em 26/11/2026 à Play Console do Ressonância (`br.com.ressonancia.game`).
+
+- A [versão 50 no Alpha](https://play.google.com/console/u/0/developers/6759171071905571011/app/4972098522465445094/tracks/4700794464944448341/releases/2/details) está disponível para a lista Autor desde 11h14. O mesmo artefato foi carregado primeiro no Teste interno, publicado lá às 01h04 e depois selecionado no Alpha.
+- O [Explorador](https://play.google.com/console/u/0/developers/6759171071905571011/app/4972098522465445094/app-bundle-explorer?artifactId=4860255313956642127) mostra um único upload do `50.aab`, às 01h03, usado em duas versões de faixa. O pacote está ativo e a Play reconhece 18.197 dispositivos compatíveis, API 26+ e quatro arquiteturas. A promoção reutilizou um artefato existente.
+- A [visão geral de pré-lançamento](https://play.google.com/console/u/0/developers/6759171071905571011/app/4972098522465445094/pre-launch-report/overview) continua com a tela padrão de envio de artefato. Ela não mostra execução em andamento, falha de execução ou resultados. Em Configurações, credenciais e roteiro Robo são opcionais. O jogo abre pela atividade principal e funciona sem conta.
+- O Explorador indica verificação automática do instalador aplicada pela Play. A documentação trata falhas de licenciamento como uma limitação do que o robô consegue navegar, com resultados ainda previstos. A tela vazia por si só não aponta essa proteção como causa.
+
+**Conclusão:** a Play Console não informa por que o relatório do build 50 ainda não está disponível. A ajuda oficial liga o disparo a novos uploads, condicionado à capacidade do laboratório, e admite atrasos de várias horas. Reutilizar o `50.aab` no Alpha pode ter deixado de disparar uma nova execução. A Console não confirma essa hipótese. A orientação após dois dias é subir outro artefato para disparar uma nova execução. O build 52 permite fazer esse teste em um futuro upload direto ao Alpha. A lista MVP continua desmarcada até avaliar o relatório. [Ajuda oficial da Google Play](https://support.google.com/googleplay/android-developer/answer/9842757?hl=pt-BR)

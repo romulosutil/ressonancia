@@ -1,0 +1,52 @@
+{
+  "cards": 11,
+  "projectRoleIcons": 11,
+  "visibleRankLabels": 0,
+  "roles": [
+    "attack",
+    "defense",
+    "support"
+  ],
+  "alignment": [
+    {
+      "name": "Corte Solar",
+      "centerError": 0.0078125,
+      "fits": true,
+      "transform": "none"
+    },
+    {
+      "name": "Postura do Leão",
+      "centerError": 0.0078125,
+      "fits": true,
+      "transform": "none"
+    },
+    {
+      "name": "Elo de Inspiração",
+      "centerError": 0.0078125,
+      "fits": true,
+      "transform": "none"
+    },
+    {
+      "name": "Pulso Astral",
+      "centerError": 0.0078125,
+      "fits": true,
+      "transform": "none"
+    },
+    {
+      "name": "Impacto do Alvorecer",
+      "centerError": 0.0078125,
+      "fits": true,
+      "transform": "none"
+    }
+  ],
+  "widths": [
+    {
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "width": 320,
+      "overflow": false
+    }
+  ]
+}

@@ -1,0 +1,412 @@
+package br.com.ressonancia.prototype
+
+import android.os.Bundle
+import br.com.ressonancia.core.content.EraCatalogue
+import br.com.ressonancia.core.content.RulesetCatalogue
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import br.com.ressonancia.core.model.CombatDomainEvent
+import br.com.ressonancia.core.model.JourneyPhase
+import br.com.ressonancia.core.model.PlaybackSoundCue
+import br.com.ressonancia.prototype.audio.SoundEffectsManager
+import br.com.ressonancia.prototype.audio.musicSceneFor
+import br.com.ressonancia.prototype.audio.NarrationPlaybackState
+import br.com.ressonancia.prototype.persistence.CollectionRepository
+import br.com.ressonancia.prototype.persistence.SaveRepository
+import br.com.ressonancia.prototype.ui.*
+import java.io.File
+import br.com.ressonancia.prototype.remote.RemoteViewModel
+import br.com.ressonancia.prototype.remote.RemoteSessionRepository
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val storageDir = File(filesDir, "ressonancia_data")
+        val saveRepository = SaveRepository(storageDir)
+        val collectionRepository = CollectionRepository(storageDir)
+
+        setContent {
+            RessonanciaTheme {
+                val vm: RessonanciaViewModel = viewModel(
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                            return RessonanciaViewModel(saveRepository, collectionRepository) as T
+                        }
+                    }
+                )
+                RessonanciaAppRoot(viewModel = vm, storageDir = storageDir)
+            }
+        }
+        // D4-FIX: o "Capturar mais" do sistema derrubava o app dentro do ComposeScrollCaptureCallback (Compose 1.7); ver o guarda.
+        findViewById<android.view.View>(android.R.id.content).excludeDescendantsFromScrollCapture()
+    }
+}
+
+@Composable
+fun RessonanciaAppRoot(
+    viewModel: RessonanciaViewModel,
+    storageDir: File
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val uiState by viewModel.uiState.collectAsState()
+    val mapProgress = rememberJourneyMapProgress(uiState.adventure?.adventureId, uiState.adventure?.journey?.actIndex)
+    val remoteVm: RemoteViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            RemoteViewModel(RemoteSessionRepository(File(context.noBackupFilesDir, "remote"))) as T
+    })
+    val remoteUiState by remoteVm.state.collectAsState()
+
+    val soundManager = remember(context) {
+        SoundEffectsManager(context.applicationContext)
+    }
+
+    var narrationPlayback by remember { mutableStateOf(NarrationPlaybackState()) }
+    DisposableEffect(soundManager) {
+        soundManager.onNarrationStateChanged = { narrationPlayback = it }
+        onDispose { soundManager.onNarrationStateChanged = {} }
+    }
+    LaunchedEffect(uiState.currentScreen, uiState.adventure?.duoVoteState?.awaitingPassDeviceForVote, remoteUiState.room?.combat?.combatId) {
+        if ((uiState.currentScreen != AppScreen.ADVENTURE_SCENE && uiState.currentScreen != AppScreen.REMOTE_ROOM) ||
+            uiState.adventure?.duoVoteState?.awaitingPassDeviceForVote == true ||
+            (uiState.currentScreen == AppScreen.REMOTE_ROOM && remoteUiState.room?.combat != null))
+            soundManager.stopNarration()
+    }
+
+    val inLocalCombat = uiState.currentScreen == AppScreen.COMBAT && uiState.activeCombat != null
+    val remoteCombat = remoteUiState.room?.combat?.takeIf { uiState.currentScreen == AppScreen.REMOTE_ROOM }
+    val pending = uiState.activeTurnResolutionModal?.takeIf { inLocalCombat }
+    val cursor = uiState.activeTurnPlaybackStepIndex
+    val inPlayback = pending != null && cursor < pending.causeAndEffectSteps.size
+    val fight = if (inLocalCombat) {
+        pending?.presentationStartState?.takeIf { inPlayback } ?: uiState.activeCombat
+    } else null
+    val bossEnemies = fight?.enemies ?: remoteCombat?.enemies.orEmpty()
+    val bossAlive = bossEnemies.any { it.isAlive && EnemyVisualRegistry.of(it.kind).role == EnemyRole.CHEFE }
+    val playedBossPhase2 = inPlayback && pending?.causeAndEffectSteps.orEmpty().take(cursor)
+        .any { it.confirmedEvent is CombatDomainEvent.BossPhase2Entered }
+    val bossPhase = when {
+        !bossAlive -> 0
+        playedBossPhase2 || bossEnemies.any { it.isAlive && it.isPhase2 && EnemyVisualRegistry.of(it.kind).role == EnemyRole.CHEFE } -> 2
+        else -> 1
+    }
+    val eraId = when (uiState.currentScreen) {
+        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT -> uiState.adventure?.journeyEraId()
+        AppScreen.MODE_SETUP -> uiState.setupJourney.eraId
+        else -> null
+    }
+    val isTrial = uiState.currentScreen == AppScreen.ADVENTURE_SCENE && uiState.adventure?.journey?.phase == JourneyPhase.PUZZLE
+    val music = musicSceneFor(eraId == EraCatalogue.FUTURO_VOLTERIA, inLocalCombat || remoteCombat != null,
+        isTrial, bossPhase, fight?.overloadThisTurn == true)
+    LaunchedEffect(music) { soundManager.setMusicScene(music) }
+
+    LaunchedEffect(uiState.soundEffectsEnabled, uiState.musicAmbienceEnabled, uiState.narrationEnabled) {
+        soundManager.updatePreferences(
+            sfxEnabled = uiState.soundEffectsEnabled,
+            musicEnabled = uiState.musicAmbienceEnabled,
+            voiceEnabled = uiState.narrationEnabled
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, soundManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> soundManager.onAppForegrounded()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> soundManager.onAppBackgrounded()
+                Lifecycle.Event.ON_DESTROY -> soundManager.release()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) soundManager.onAppForegrounded()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            soundManager.release()
+        }
+    }
+
+    val playCue: (PlaybackSoundCue) -> Unit = remember(soundManager) {
+        { cue -> soundManager.playCue(cue) }
+    }
+    val enemySfx: (String) -> Unit = remember(soundManager) { { name -> soundManager.playNamed(name) } }
+
+    // Test-only advanced option from "Mais": the seed the next new journey starts with.
+    var testSeedText by rememberSaveable { mutableStateOf(DEFAULT_TEST_SEED_TEXT) }
+    var homeEntranceSeen by rememberSaveable { mutableStateOf(false) }
+    // Training, report/options and the remote pair test are opened from "Mais" and return there.
+    val backTarget = when (uiState.currentScreen) {
+        AppScreen.REFERENCE_SCENARIOS, AppScreen.REPORT_AND_SETTINGS, AppScreen.REMOTE_ROOM -> AppScreen.MORE
+        else -> AppScreen.HOME
+    }
+    BackHandler(enabled = uiState.currentScreen != AppScreen.HOME) {
+        playCue(PlaybackSoundCue.SELECT)
+        viewModel.navigateTo(backTarget)
+    }
+
+    // The boss entrance only plays in the real app (UI tests that compose screens directly never see it); named sounds go to the manager.
+    // The world of the era on screen (B4.9): a journey of Voltéria (and its setup screen) wears Voltéria's palette; the rest is Solvarra.
+    val eraTheme = worldThemeForEra(eraId)
+    val densityDpi = androidx.compose.ui.platform.LocalConfiguration.current.densityDpi
+    val artwork = remember(context.resources, densityDpi) { BattleArtwork(context.resources) }
+    val nextBattle = uiState.activeTurnResolutionModal?.presentationStartState ?: uiState.activeCombat
+    val battleAssets = worldThemeForEra(uiState.adventure?.journeyEraId()).assets
+    PrepareBattleArtwork(artwork, battleAssets, nextBattle, uiState.adventure?.journeySceneId())
+    val battleSfx = remember(soundManager) { soundManager::playTactical }
+    val stopBattleSfx = remember(soundManager) { soundManager::stopTactical }
+    CompositionLocalProvider(LocalBossIntroEnabled provides true, LocalEnemySfx provides enemySfx,
+        LocalBattleSfx provides battleSfx, LocalStopBattleSfx provides stopBattleSfx,
+        LocalBattleArtwork provides artwork) {
+    RessonanciaTheme(eraTheme) {
+    when (uiState.currentScreen) {
+        AppScreen.REMOTE_ROOM -> {
+            if (!uiState.debugToolsEnabled) {
+                viewModel.navigateTo(AppScreen.MORE)
+            } else {
+                RemoteRoomScreen(remoteVm, viewModel,
+                    onBack = { viewModel.navigateTo(AppScreen.MORE) }, onPlaySoundCue = playCue,
+                    narration = narrationPlayback, onNarrate = soundManager::playNarration, onStopNarration = soundManager::stopNarration)
+            }
+        }
+        AppScreen.HOME -> {
+            val playEntrance = remember { !homeEntranceSeen }
+            LaunchedEffect(Unit) { homeEntranceSeen = true }
+            HomeScreen(
+                uiState = uiState,
+                onContinueClick = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.continueSavedAdventure()
+                },
+                onNewAdventureClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.openJourneySetup()
+                },
+                onVolteriaClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.openJourneySetup(br.com.ressonancia.core.content.JourneyCatalogue.VOLTERIA_ID)
+                },
+                onMoreClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.MORE)
+                },
+                onJournalClick = { viewModel.navigateTo(AppScreen.VICTORY_JOURNAL) },
+                onOpenCollection = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.COLLECTION)
+                },
+                diamonds = uiState.diamonds,
+                playEntrance = playEntrance
+            )
+        }
+
+        AppScreen.COLLECTION -> {
+            val collectionRules = when {
+                uiState.playtestRulesEnabled && uiState.debugToolsEnabled -> br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
+                uiState.j4TechniquesEnabled || !uiState.debugToolsEnabled -> br.com.ressonancia.core.content.RulesetCatalogue.closedTestJourneyRuleset
+                else -> br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
+            }
+            CollectionScreen(
+                collection = uiState.collection,
+                notice = uiState.collectionNotice,
+                onPurchase = viewModel::purchaseCard,
+                onSaveDeck = { decks, bridge -> viewModel.saveDeckChoice(decks, bridge, collectionRules) },
+                readOnly = uiState.collectionReadOnly,
+                onBack = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.HOME)
+                },
+                onPlaySoundCue = playCue,
+                chronicle = uiState.chronicle,
+                onRewriteChronicle = viewModel::rewriteChronicle,
+                codexSeen = uiState.codexSeen,
+                volteriaUnlocked = uiState.volteriaUnlocked,
+                rules = collectionRules
+            )
+        }
+
+        AppScreen.MORE -> {
+            MoreScreen(
+                playtestRulesEnabled = uiState.playtestRulesEnabled,
+                onBack = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.HOME)
+                },
+                onReferenceScenariosClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.REFERENCE_SCENARIOS)
+                },
+                onReportAndSettingsClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.REPORT_AND_SETTINGS)
+                },
+                onRemoteClick = { viewModel.navigateTo(AppScreen.REMOTE_ROOM) },
+                onPlaytestRulesChange = viewModel::setPlaytestRulesEnabled,
+                seedText = testSeedText,
+                onSeedChange = { testSeedText = it },
+                onPlaySoundCue = playCue,
+                j4TechniquesEnabled = uiState.j4TechniquesEnabled,
+                onJ4TechniquesChange = viewModel::setJ4TechniquesEnabled,
+                j4UnlockAllTechniquesForTest = uiState.j4UnlockAllTechniquesForTest,
+                onJ4UnlockAllTechniquesChange = viewModel::setJ4UnlockAllTechniquesForTest,
+                showRemoteMultiplayer = uiState.debugToolsEnabled,
+                showDebugTools = uiState.debugToolsEnabled
+            )
+        }
+
+        AppScreen.MODE_SETUP -> {
+            ModeAndHeroSetupScreen(
+                onStartAdventure = { mode, hero, seed ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    // "Nova jornada" inicia 5.0-J.4 por padrão no Teste Fechado #1 (em debug, chaves alternam J.2/T.3); Voltéria segue em J.2.
+                    viewModel.startSetupJourney(mode, hero, seed)
+                },
+                onBack = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.HOME)
+                },
+                onPlaySoundCue = playCue,
+                // A journey that is over has nothing left to lose: no "replace the save" question (one save only, B4.2).
+                hasValidSave = uiState.startReplacesSavedAdventure,
+                playtestRulesEnabled = uiState.playtestRulesEnabled,
+                seedText = if (uiState.debugToolsEnabled) testSeedText else "",
+                journey = uiState.setupJourney,
+                notice = uiState.setupNoticePt,
+                j4TechniquesEnabled = uiState.j4TechniquesEnabled,
+                showDebugTools = uiState.debugToolsEnabled
+            )
+        }
+
+        AppScreen.ADVENTURE_SCENE -> {
+            val adv = uiState.adventure
+            if (adv == null) {
+                viewModel.navigateTo(AppScreen.HOME)
+            } else if (adv.journey != null) {
+                JourneyAdventureHost(uiState, viewModel, playCue, NarrationHooks(
+                    state = narrationPlayback,
+                    enabled = uiState.narrationEnabled,
+                    reducedMotion = uiState.reducedMotionEnabled,
+                    onNarrate = soundManager::playNarration,
+                    onStop = soundManager::stopNarration,
+                    onToggle = viewModel::setNarrationEnabled
+                ), mapProgress = mapProgress)
+            } else {
+                AdventureSceneScreen(
+                    adventure = adv,
+                    tipContent = {
+                        FirstMatchTipPrompt(nextAdventureTip(uiState), viewModel::acknowledgeFirstMatchTip, viewModel::dismissFirstMatchTips)
+                    },
+                    endingContent = {
+                        if (adv.currentNode == br.com.ressonancia.core.model.AdventureNodeId.ENCERRAMENTO) {
+                            VictoryRewardSummary(uiState.victoryProgress, adventure = adv)
+                            GameOutlinedButton(onClick = { viewModel.navigateTo(AppScreen.VICTORY_JOURNAL) }) {
+                                androidx.compose.material3.Text("Abrir Diário da dupla")
+                            }
+                        }
+                    },
+                    reducedMotionEnabled = uiState.reducedMotionEnabled,
+                    narrationEnabled = uiState.narrationEnabled,
+                    narration = narrationPlayback,
+                    onNarrate = soundManager::playNarration,
+                    onToggleNarration = viewModel::setNarrationEnabled,
+                    onSelectOption = { optId ->
+                        playCue(PlaybackSoundCue.CONFIRM)
+                        viewModel.selectNarrativeOptionInSoloOrConfirm(optId)
+                    },
+                    onUnlockDuoVotePass = {
+                        playCue(PlaybackSoundCue.CONFIRM)
+                        viewModel.unlockDuoNarrativeVotePassScreen()
+                    },
+                    onStartNewAdventureFromEnding = {
+                        playCue(PlaybackSoundCue.CONFIRM)
+                        viewModel.restartEntireAdventure()
+                    },
+                    onReturnHome = {
+                        playCue(PlaybackSoundCue.SELECT)
+                        viewModel.navigateTo(AppScreen.HOME)
+                    }
+                )
+            }
+        }
+
+        AppScreen.COMBAT -> {
+            if (uiState.activeCombat == null) {
+                viewModel.navigateTo(AppScreen.ADVENTURE_SCENE)
+            } else {
+                CombatScreen(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    onPlaySoundCue = playCue
+                )
+            }
+        }
+
+        AppScreen.REFERENCE_SCENARIOS -> {
+            ReferenceScenariosScreen(
+                onLaunchScenario = { scenarioCode, mode, hero ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.startReferenceScenario(scenarioCode, mode, hero)
+                },
+                onBack = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.MORE)
+                },
+                onPlaySoundCue = playCue,
+                hasValidSave = uiState.hasValidSave
+            )
+        }
+
+        AppScreen.VICTORY_JOURNAL -> VictoryJournalScreen(
+            uiState.victoryProgress,
+            // Profile screen: the bestiary quotes the ruleset of the adventure in progress, or the one a new adventure would use.
+            uiState.adventure?.let { RulesetCatalogue.configFor(it) }
+                ?: PlaytestRules.forNewAdventure(uiState.playtestRulesEnabled, uiState.j4TechniquesEnabled)
+        ) {
+            viewModel.navigateTo(AppScreen.HOME)
+        }
+
+        AppScreen.REPORT_AND_SETTINGS -> {
+            ReportAndSettingsScreen(
+                uiState = uiState,
+                onRestartTips = viewModel::restartFirstMatchTips,
+                storageDir = storageDir,
+                onToggleReducedMotion = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.setReducedMotion(it)
+                },
+                onToggleAccessibleHandList = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.setAccessibleHandListMode(it)
+                },
+                onToggleSoundEffects = { enabled ->
+                    viewModel.setSoundEffectsEnabled(enabled)
+                    if (enabled) playCue(PlaybackSoundCue.SELECT)
+                },
+                onToggleMusicAmbience = { enabled ->
+                    viewModel.setMusicAmbienceEnabled(enabled)
+                },
+                onToggleNarration = viewModel::setNarrationEnabled,
+                onChangePlaybackSpeed = { speed ->
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.setPlaybackSpeedMultiplier(speed)
+                },
+                onBack = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.MORE)
+                }
+            )
+        }
+    }
+    }
+    }
+}

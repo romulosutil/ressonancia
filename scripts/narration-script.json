@@ -1,0 +1,26 @@
+{
+  "voice": "pm_santa",
+  "language": "pt-br",
+  "speed": 0.91,
+  "character": "Guardião do Elo, narrador original idoso e sereno",
+  "lineFormat": "Each line is a caption string, or {\"text\": caption, \"speak\": respelling read by the TTS only}.",
+  "clips": [
+    {"id": "tavern", "lines": ["O Sino do Alvorecer se partiu.", "Rhen e Ilsa, seus caminhos se cruzam agora.", "A vila pede socorro.", "Nas montanhas, as cinzas guardam outra pista."]},
+    {"id": "camp_vila", "lines": ["Os Ecos recuaram. A vila respira outra vez.", "Diante da fogueira, escolham.", "Recuperar as forças... ou preparar a Ponte para o que virá."]},
+    {"id": "camp_rastros", "lines": ["A Sentinela caiu. O rastro de cinzas leva ao portão.", "Diante da fogueira, escolham.", "Recuperar as forças... ou preparar a Ponte para o que virá."]},
+    {"id": "gate_rest", "lines": ["As feridas se fecharam.", "Sob o sino partido, Kael aguarda.", "Duas Faíscas... um só destino."]},
+    {"id": "gate_bridge", "lines": ["A Ponte está preparada.", "Sob o sino partido, Kael aguarda.", "Confiem no elo que os trouxe até aqui."]},
+    {"id": "end_vila", "lines": ["Kael caiu.", "Na vila que vocês protegeram, o sino torna a soar.", "Esta vitória nasceu da coragem de lutar juntos."]},
+    {"id": "end_rastros", "lines": ["Kael caiu.", "O caminho das cinzas termina aqui.", "Vocês seguiram o rastro... e encontraram a força do próprio elo."]},
+    {"id": "j_taverna", "lines": ["O Sino do Alvorecer rachou no alto da serra.", {"text": "Rhen e Ilsa sentem as cinzas frias chegando.", "speak": "Rén e Ilsa sentem as cinzas frias chegando."}, "Na vila, os Ecos cercam as casas.", "Rastros pesados sobem rumo ao Portão de Cinzas."]},
+    {"id": "j_estrada", "lines": ["A estrada para o norte arde com brasas que não apagam.", "Uma caravana, cercada pelos Ecos, pede escolta.", "Adiante, um atalho cruza o pântano... e algo reluz sob a lama."]},
+    {"id": "j_acampamento", "lines": ["Uma clareira abrigada, com brasas antigas ainda quentes.", "Do outro lado do vale, as Ruínas da Sentinela recortam o céu.", "Há tempo para um só cuidado. Escolham com calma."]},
+    {"id": "j_ruinas", "lines": ["Colunas partidas cercam um pátio de pedra.", "No centro, a Sentinela Ancestral guarda a passagem.", "Pelas ravinas, o caminho é mais longo... e menos vigiado."]},
+    {"id": "j_portao", "lines": ["Sob a torre do sino rachado, Kael aguarda.", "O General das Cinzas apoia a espada na pedra.", "O caminho que vocês escolheram decide como ele vai lutar."]},
+    {"id": "j_pantano", "lines": ["Na névoa, o gelo de Ilsa abre caminho sobre a água.", {"text": "A brasa de Rhen queima os espinheiros.", "speak": "A brasa de Rén queima os espinheiros."}, "Mas o fogo derrete o gelo... pensem na ordem.", "E, sob a lama, algo reluz."]},
+    {"id": "j_selos", "lines": ["Três anéis de pedra guardam a passagem.", "Girar um anel faz o vizinho girar ao contrário.", "Cada giro range na pedra.", "Alinhem os selos antes que a Sentinela desperte."]},
+    {"id": "j_selos_falha", "lines": ["Os selos rangem uma última vez...", "A Sentinela Ancestral desperta."]},
+    {"id": "j_bencao", "lines": ["O elo entre vocês cresce.", "Escolham uma bênção para levar adiante."]},
+    {"id": "j_fim", "lines": ["Kael caiu.", "No alto da serra, o Sino do Alvorecer volta a soar.", "As cinzas assentam... e o elo de vocês segue mais forte."]}
+  ]
+}

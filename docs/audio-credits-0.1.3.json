@@ -1,0 +1,202 @@
+[
+  {
+    "title": "16-bit - Battle Theme I (loop)",
+    "author": "HydroGene",
+    "source": "https://opengameart.org/content/16-bit-battle-theme-i",
+    "download": "https://opengameart.org/sites/default/files/battle_theme_i.zip",
+    "license": "CC0 1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Loop without intro; gain 0.7; peak limiter; Ogg Vorbis conversion",
+    "verified": "2026-10-21"
+  },
+  {
+    "title": "SNES RPG Overworld (revised II)",
+    "author": "Emma_MA",
+    "source": "https://opengameart.org/node/63525",
+    "download": "https://opengameart.org/sites/default/files/SNES%20RPG%20overworld%20loop%20II.wav",
+    "license": "CC0 1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Revised licensed-instruments version; gain 0.85; peak limiter; Ogg Vorbis conversion",
+    "verified": "2026-10-21"
+  },
+  {
+    "title": "JRPG Style UI Sounds (Cursor, Confirm)",
+    "author": "KillaMaaki",
+    "source": "https://opengameart.org/content/jrpg-style-ui-sounds",
+    "download": "https://opengameart.org/sites/default/files/JRPG_UI.zip",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0/",
+    "modifications": "Gain 0.75; limiter; 44.1kHz mono PCM16 conversion; files renamed sfx_select and sfx_confirm",
+    "verified": "2026-10-21"
+  },
+  {
+    "title": "Guardião do Elo — sete falas originais",
+    "author": "Texto original do projeto; síntese Kokoro-82M/pm_santa",
+    "source": "https://huggingface.co/hexgrad/Kokoro-82M",
+    "runtime_source": "https://github.com/thewh1teagle/kokoro-onnx",
+    "license": "Apache-2.0 (model weights); MIT (inference wrapper)",
+    "modifications": "Portuguese, speed0.91; local generation; EQ, compressor, loudness normalization; mono 24kHz Ogg",
+    "verified": "2026-10-21",
+    "clips": [
+      {
+        "id": "tavern",
+        "durationMs": 10700,
+        "lines": [
+          {
+            "text": "O Sino do Alvorecer se partiu.",
+            "startMs": 0,
+            "endMs": 2027
+          },
+          {
+            "text": "Rhen e Ilsa, seus caminhos se cruzam agora.",
+            "startMs": 2307,
+            "endMs": 5187
+          },
+          {
+            "text": "A vila pede socorro.",
+            "startMs": 5467,
+            "endMs": 7109
+          },
+          {
+            "text": "Nas montanhas, as cinzas guardam outra pista.",
+            "startMs": 7389,
+            "endMs": 10397
+          }
+        ],
+        "sha256": "87e7993efcd45f967ed0086e942147cd7607d195325fb5b33772772613c02ed1"
+      },
+      {
+        "id": "camp_vila",
+        "durationMs": 9600,
+        "lines": [
+          {
+            "text": "Os Ecos recuaram. A vila respira outra vez.",
+            "startMs": 0,
+            "endMs": 2987
+          },
+          {
+            "text": "Diante da fogueira, escolham.",
+            "startMs": 3267,
+            "endMs": 5272
+          },
+          {
+            "text": "Recuperar as forÃ§as... ou preparar a Ponte para o que virÃ¡.",
+            "startMs": 5552,
+            "endMs": 9221
+          }
+        ],
+        "sha256": "bbc0a5fc95f729db9bcb6a4045d947652474e62b8e2307bae00fbac743f298e3"
+      },
+      {
+        "id": "camp_rastros",
+        "durationMs": 10100,
+        "lines": [
+          {
+            "text": "A Sentinela caiu. O rastro de cinzas leva ao portÃ£o.",
+            "startMs": 0,
+            "endMs": 3563
+          },
+          {
+            "text": "Diante da fogueira, escolham.",
+            "startMs": 3843,
+            "endMs": 5848
+          },
+          {
+            "text": "Recuperar as forÃ§as... ou preparar a Ponte para o que virÃ¡.",
+            "startMs": 6128,
+            "endMs": 9797
+          }
+        ],
+        "sha256": "e4e0aa674b791052a7d0a2dd27012ad03f1b7ba001e86edc35e95ea6fc9653e4"
+      },
+      {
+        "id": "gate_rest",
+        "durationMs": 7100,
+        "lines": [
+          {
+            "text": "As feridas se fecharam.",
+            "startMs": 0,
+            "endMs": 1813
+          },
+          {
+            "text": "Sob o sino partido, Kael aguarda.",
+            "startMs": 2093,
+            "endMs": 4440
+          },
+          {
+            "text": "Duas FaÃ­scas... um sÃ³ destino.",
+            "startMs": 4720,
+            "endMs": 6789
+          }
+        ],
+        "sha256": "7ec2513add697e0822f2d2c0eae23b047605c7f0003828257061feca8b7ef020"
+      },
+      {
+        "id": "gate_bridge",
+        "durationMs": 7300,
+        "lines": [
+          {
+            "text": "A Ponte estÃ¡ preparada.",
+            "startMs": 0,
+            "endMs": 1728
+          },
+          {
+            "text": "Sob o sino partido, Kael aguarda.",
+            "startMs": 2008,
+            "endMs": 4355
+          },
+          {
+            "text": "Confiem no elo que os trouxe atÃ© aqui.",
+            "startMs": 4635,
+            "endMs": 7003
+          }
+        ],
+        "sha256": "615cb1e544bc5feb503a7984fb5a32c33f0ced8b9cb7763d6319481eecd7d7f7"
+      },
+      {
+        "id": "end_vila",
+        "durationMs": 8500,
+        "lines": [
+          {
+            "text": "Kael caiu.",
+            "startMs": 0,
+            "endMs": 1024
+          },
+          {
+            "text": "Na vila que vocÃªs protegeram, o sino torna a soar.",
+            "startMs": 1304,
+            "endMs": 4632
+          },
+          {
+            "text": "Esta vitÃ³ria nasceu da coragem de lutar juntos.",
+            "startMs": 4912,
+            "endMs": 8197
+          }
+        ],
+        "sha256": "59e95b7fc1e7dd95a9e0bf90474f05b911235afe6d0a4cb9f0d7683154b721a3"
+      },
+      {
+        "id": "end_rastros",
+        "durationMs": 7900,
+        "lines": [
+          {
+            "text": "Kael caiu.",
+            "startMs": 0,
+            "endMs": 1024
+          },
+          {
+            "text": "O caminho das cinzas termina aqui.",
+            "startMs": 1304,
+            "endMs": 3523
+          },
+          {
+            "text": "VocÃªs seguiram o rastro... e encontraram a forÃ§a do prÃ³prio elo.",
+            "startMs": 3803,
+            "endMs": 7600
+          }
+        ],
+        "sha256": "f18b27cef987b8e274109a2d1060ac2902c177b7c458e58a268f802555e3f6f9"
+      }
+    ]
+  }
+]

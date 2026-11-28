@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Mantém coleção v2, .bak, Crônica e saves exclusivamente locais no aparelho. -->
+        <exclude domain="file" path="ressonancia_data" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="ressonancia_data" />
+    </device-transfer>
+</data-extraction-rules>

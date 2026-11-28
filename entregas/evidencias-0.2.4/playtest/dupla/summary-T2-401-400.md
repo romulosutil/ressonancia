@@ -1,0 +1,161 @@
+# PT2 — harness dupla local
+
+- seeds: 401..800 (400 aventuras) · regras 5.0-T.2 · tempo 92s
+- resultados: {DEFEAT_TREATABLE=44, VICTORY=356}
+- rotas: {VILA=198, RASTROS=202} · fogueira: {DESCANSAR=189, PREPARAR_PONTE=211}
+- turnos resolvidos: 6026 · comandos: 84747
+
+## Resultados por perfil (Rhen+Ilsa)
+- BRIDGE_HEAVY+BRIDGE_HEAVY: {VICTORY=16} turnos médios 12,9
+- BRIDGE_HEAVY+GREEDY: {VICTORY=16} turnos médios 8,8
+- BRIDGE_HEAVY+MERGE_ALWAYS: {VICTORY=16} turnos médios 9,6
+- BRIDGE_HEAVY+NEVER_COOP: {VICTORY=16} turnos médios 9,8
+- BRIDGE_HEAVY+RANDOM: {VICTORY=15, DEFEAT_TREATABLE=1} turnos médios 17,9
+- GREEDY+BRIDGE_HEAVY: {VICTORY=16} turnos médios 9,3
+- GREEDY+GREEDY: {VICTORY=16} turnos médios 8,4
+- GREEDY+MERGE_ALWAYS: {VICTORY=16} turnos médios 8,7
+- GREEDY+NEVER_COOP: {VICTORY=16} turnos médios 8,5
+- GREEDY+RANDOM: {VICTORY=16} turnos médios 13,9
+- MERGE_ALWAYS+BRIDGE_HEAVY: {VICTORY=16} turnos médios 10,6
+- MERGE_ALWAYS+GREEDY: {VICTORY=16} turnos médios 9,1
+- MERGE_ALWAYS+MERGE_ALWAYS: {VICTORY=16} turnos médios 9,3
+- MERGE_ALWAYS+NEVER_COOP: {VICTORY=16} turnos médios 9,4
+- MERGE_ALWAYS+RANDOM: {VICTORY=15, DEFEAT_TREATABLE=1} turnos médios 18,6
+- NEVER_COOP+BRIDGE_HEAVY: {VICTORY=16} turnos médios 9,6
+- NEVER_COOP+GREEDY: {VICTORY=16} turnos médios 8,1
+- NEVER_COOP+MERGE_ALWAYS: {VICTORY=16} turnos médios 8,6
+- NEVER_COOP+NEVER_COOP: {VICTORY=16} turnos médios 9,3
+- NEVER_COOP+RANDOM: {VICTORY=16} turnos médios 13,1
+- RANDOM+BRIDGE_HEAVY: {DEFEAT_TREATABLE=15, VICTORY=1} turnos médios 44,1
+- RANDOM+GREEDY: {VICTORY=15, DEFEAT_TREATABLE=1} turnos médios 21,5
+- RANDOM+MERGE_ALWAYS: {DEFEAT_TREATABLE=9, VICTORY=7} turnos médios 33,8
+- RANDOM+NEVER_COOP: {VICTORY=15, DEFEAT_TREATABLE=1} turnos médios 24,0
+- RANDOM+RANDOM: {DEFEAT_TREATABLE=16} turnos médios 39,8
+
+## Contadores
+- adventures = 400
+- adventures.BRIDGE_HEAVY+BRIDGE_HEAVY = 16
+- adventures.BRIDGE_HEAVY+GREEDY = 16
+- adventures.BRIDGE_HEAVY+MERGE_ALWAYS = 16
+- adventures.BRIDGE_HEAVY+NEVER_COOP = 16
+- adventures.BRIDGE_HEAVY+RANDOM = 16
+- adventures.GREEDY+BRIDGE_HEAVY = 16
+- adventures.GREEDY+GREEDY = 16
+- adventures.GREEDY+MERGE_ALWAYS = 16
+- adventures.GREEDY+NEVER_COOP = 16
+- adventures.GREEDY+RANDOM = 16
+- adventures.MERGE_ALWAYS+BRIDGE_HEAVY = 16
+- adventures.MERGE_ALWAYS+GREEDY = 16
+- adventures.MERGE_ALWAYS+MERGE_ALWAYS = 16
+- adventures.MERGE_ALWAYS+NEVER_COOP = 16
+- adventures.MERGE_ALWAYS+RANDOM = 16
+- adventures.NEVER_COOP+BRIDGE_HEAVY = 16
+- adventures.NEVER_COOP+GREEDY = 16
+- adventures.NEVER_COOP+MERGE_ALWAYS = 16
+- adventures.NEVER_COOP+NEVER_COOP = 16
+- adventures.NEVER_COOP+RANDOM = 16
+- adventures.RANDOM+BRIDGE_HEAVY = 16
+- adventures.RANDOM+GREEDY = 16
+- adventures.RANDOM+MERGE_ALWAYS = 16
+- adventures.RANDOM+NEVER_COOP = 16
+- adventures.RANDOM+RANDOM = 16
+- campfire.DESCANSAR = 165
+- campfire.PREPARAR_PONTE = 191
+- commands = 84747
+- defeats = 170
+- duo.inTransitFailure.partnerBridgedThisTurn=true = 259
+- excessDiscards = 85
+- friction.OFFER_BREAKS_OWN_EARLIER_ACTION.warned = 148
+- friction.PARTNER_BRIDGE_LOCKS_PLANNED_CARD = 259
+- heroTurns = 11858
+- idem.checks = 9024
+- inv.cardsChecked = 1967784
+- inv.checks = 85147
+- midCombatRestarts = 31
+- offer.breaksEarlier.offerWarns=true = 148
+- offer.breaksEarlier.preexisting = 112
+- offer.breaksEarlier.previewWarns=true = 148
+- offer.isoChecks = 45507
+- offers.applied = 51176
+- offers.applied.BRIDGE = 2618
+- offers.applied.FREE_DISCARD = 5669
+- offers.applied.FREE_MOVE = 8831
+- offers.applied.PAID_MOVE = 14159
+- offers.applied.PLAY = 18906
+- offers.applied.ULTIMATE = 993
+- offers.enumerated = 1940828
+- outcome.DEFEAT_TREATABLE = 44
+- outcome.VICTORY = 356
+- prev.damageChecks = 16465
+- prev.evalVsPlan.checked = 15370
+- prev.mergeChecks = 22941
+- prev.planChecks = 11858
+- prev.slotChecks = 37133
+- prev.sparkChecks = 11858
+- probe.nonOffered = 12457
+- real.actionFailed.ORIGIN_IN_PARTNER_HAND = 130
+- real.actionFailed.ORIGIN_IN_TRANSIT = 259
+- real.actionFailed.ORIGIN_NOT_IN_HAND = 12
+- real.eloRankIncompatible.previewWarned=true = 196
+- real.resonance = 107
+- replay.commandsCompared = 84747
+- replay.runs = 400
+- report.checks = 400
+- route.RASTROS = 176
+- route.VILA = 180
+- save.afterResolutionBeforePlayback = 6026
+- save.afterRetry = 157
+- save.afterVictory = 756
+- save.awaitingExcessDiscard = 85
+- save.defeat = 170
+- save.firstPlanConfirmed = 5832
+- save.midVote = 800
+- save.partialPlan = 17079
+- save.random = 1832
+- save.victoryPending = 756
+- save.voteUnlocked = 800
+- t2x.campfireTextChecks = 400
+- t2x.enemyHit.rawEqualsAnnounced = 4990
+- t2x.enemyHit.rawEqualsOtherComponent(provocar) = 202
+- t2x.fallenRecoveredAfterVictory.COMBATE_KAEL = 15
+- t2x.fallenRecoveredAfterVictory.ENCONTRO_ROTA = 1
+- t2x.helpChecks = 400
+- t2x.heroFallen.ILSA = 180
+- t2x.heroFallen.RHEN = 176
+- t2x.intentChecks = 92689
+- t2x.intentDamageChecks = 105582
+- t2x.resolutionChecks = 6026
+- t2x.resonance = 107
+- t2x.resonance.raw=100 = 107
+- t2x.retries.COMBATE_KAEL.DEFEAT = 125
+- t2x.retries.COMBATE_KAEL.PLANNING = 5
+- t2x.retries.ENCONTRO_ROTA.DEFEAT = 1
+- t2x.retries.ENCONTRO_ROTA.PLANNING = 26
+- t2x.sceneTextChecks = 1556
+- t2x.stateChecks = 85147
+- turns.byPhase.AWAITING_EXCESS_DISCARD = 83
+- turns.byPhase.DEFEAT = 170
+- turns.byPhase.PLANNING = 5017
+- turns.byPhase.VICTORY = 756
+- turnsResolved = 6026
+- ux.turnsWithNoActionPlanned = 27
+- votes.disagree = 500
+- votes.tieBrokenByLeader = 336
+
+## Violações (0)
+
+## Fricções (407)
+### OFFER_BREAKS_OWN_EARLIER_ACTION.warned (148, seeds distintas 104)
+- seed 401: node=COMBATE_KAEL turn=5 :: ILSA nova FREE_MOVE ilsa_prisao_cristal_1 (slot M) faz a ação já planejada no slot 3 (PAID_MOVE ilsa_veu_espelhado_2) falhar: ORIGIN_NOT_IN_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 2 sairia Prata (antes Bronze).; M=ilsa_prisao_cristal_1->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_veu_espelhado_3)) pagos=[PAID_MOVE:ilsa_ponte_flamejante_1, PLAY:ilsa_veu_espelhado_3, PAID_MOVE:ilsa_veu_espelhado_2]
+- seed 412: node=ENCONTRO_ROTA turn=1 :: ILSA nova FREE_MOVE ilsa_veu_espelhado_1 (slot M) faz a ação já planejada no slot 3 (BRIDGE ilsa_ponte_flamejante_3) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 3 falharia.; M=ilsa_veu_espelhado_1->MoveDestination(moveTarget=ToStart) pagos=[BRIDGE:ilsa_ponte_flamejante_1, BRIDGE:ilsa_ponte_flamejante_2, BRIDGE:ilsa_ponte_flamejante_3]
+- seed 412: node=COMBATE_KAEL turn=4 :: ILSA nova FREE_MOVE ilsa_prisao_cristal_3 (slot M) faz a ação já planejada no slot 2 (BRIDGE ilsa_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 2 falharia.; M=ilsa_prisao_cristal_3->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_veu_espelhado_3)) pagos=[BRIDGE:ilsa_ponte_flamejante_3, BRIDGE:ilsa_ponte_flamejante_2, BRIDGE:ilsa_ponte_flamejante_1]
+- seed 412: node=COMBATE_KAEL turn=6 :: ILSA nova FREE_MOVE ilsa_veu_espelhado_2 (slot M) faz a ação já planejada no slot 2 (BRIDGE ilsa_ponte_flamejante_3) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 2 falharia.; M=ilsa_veu_espelhado_2->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_2)) pagos=[BRIDGE:ilsa_ponte_flamejante_1, BRIDGE:ilsa_ponte_flamejante_3, PASS:null]
+- seed 413: node=COMBATE_KAEL turn=2 :: ILSA nova FREE_MOVE ilsa_prisao_cristal_3 (slot M) faz a ação já planejada no slot 2 (BRIDGE ilsa_ponte_flamejante_3) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 2 falharia.; M=ilsa_prisao_cristal_3->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_elo_inspiracao_3)) pagos=[BRIDGE:ilsa_ponte_flamejante_2, BRIDGE:ilsa_ponte_flamejante_3, BRIDGE:rhen_ponte_flamejante_2]
+- seed 414: node=ENCONTRO_ROTA turn=1 :: ILSA nova FREE_MOVE ilsa_elo_inspiracao_3 (slot M) faz a ação já planejada no slot 2 (BRIDGE ilsa_ponte_flamejante_2) falhar: ORIGIN_IN_PARTNER_HAND; prévia do plano avisa=true; aviso na oferta=sua ação 2 falharia.; M=ilsa_elo_inspiracao_3->MoveDestination(moveTarget=AfterAnchor(anchorPhysicalCardId=ilsa_prisao_cristal_3)) pagos=[BRIDGE:ilsa_ponte_flamejante_1, BRIDGE:ilsa_ponte_flamejante_2, PASS:null]
+### PARTNER_BRIDGE_LOCKS_PLANNED_CARD (259, seeds distintas 134)
+- seed 408: node=ENCONTRO_ROTA turn=3 :: ILSA slot 2 PLAY rhen_ponte_flamejante_2: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 408: node=COMBATE_KAEL turn=5 :: ILSA slot 3 PLAY rhen_ponte_flamejante_2: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 411: node=ENCONTRO_ROTA turn=6 :: RHEN slot 2 PAID_MOVE rhen_ponte_flamejante_1: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 412: node=COMBATE_KAEL turn=3 :: RHEN slot 3 PLAY ilsa_ponte_flamejante_3: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 413: node=ENCONTRO_ROTA turn=2 :: RHEN slot 1 BRIDGE rhen_ponte_flamejante_3: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta
+- seed 413: node=ENCONTRO_ROTA turn=3 :: ILSA slot 2 BRIDGE rhen_ponte_flamejante_2: Ponte do parceiro fundiu na pilha e deixou-a Em trânsito; ação gasta

@@ -1,0 +1,95 @@
+# Continuidade cruzada T.1 (saves do motor 0.2.3) -> código 0.2.4
+
+- seeds: 401..460 (60 aventuras T.1 geradas pelo motor 0.2.3)
+- pontos de retomada (saves 0.2.3 lidos e jogados até o fim no código novo): 713
+- por ponto: {apos-tentar-de-novo=10, caido=7, combate1-t1-rascunho=60, combate1-t2-um-confirmado=55, combate1-t3-reproducao-pendente=1, derrota=10, fogueira=60, fogueira-voto-parcial=60, inicio=60, kael-fase2=50, kael-furia=14, kael-inicio=60, kael-t3-rascunho=50, kael-t5-reproducao-pendente=46, taverna-voto-parcial=60, vitoria-pendente=110}
+- aventuras novas após as retomadas: 20 (esperado T.2)
+
+## Contadores
+- cross.commands = 50701
+- cross.newT2.outcome.DEFEAT_END = 4
+- cross.newT2.outcome.VICTORY = 16
+- cross.outcome.DEFEAT_END = 10
+- cross.outcome.VICTORY = 50
+- cross.reencodeIdentical = 713
+- cross.turns = 8278
+- t2x.campfireTextChecks = 496
+- t2x.enemyHit.rawEqualsAnnounced = 7960
+- t2x.enemyHit.rawEqualsOtherComponent(provocar) = 99
+- t2x.fallenRecoveredAfterVictory.COMBATE_KAEL = 1
+- t2x.helpChecks = 793
+- t2x.heroFallen.ILSA = 400
+- t2x.heroFallen.RHEN = 400
+- t2x.intentChecks = 47268
+- t2x.intentDamageChecks = 60736
+- t2x.resolutionChecks = 8278
+- t2x.resonance = 330
+- t2x.resonance.raw=100 = 9
+- t2x.resonance.raw=50 = 321
+- t2x.retries.COMBATE_KAEL.DEFEAT = 272
+- t2x.sceneTextChecks = 1844
+- t2x.stateChecks = 51494
+
+## Violações (0)
+
+## Por seed
+- 401 VICTORY passos=65 pontos=12 digest=44f0445762cfc5d7
+- 402 DEFEAT_END passos=190 pontos=13 digest=fa7d31f1dea69dd3
+- 403 VICTORY passos=58 pontos=11 digest=c8707a05984d865a
+- 404 VICTORY passos=65 pontos=12 digest=c6494f226a535916
+- 405 VICTORY passos=87 pontos=13 digest=1186612b5814b5dc
+- 406 VICTORY passos=65 pontos=12 digest=23f8fddc7869f422
+- 407 VICTORY passos=72 pontos=12 digest=04d5718b6ee7b793
+- 408 DEFEAT_END passos=178 pontos=12 digest=62cf9397e959a020
+- 409 VICTORY passos=65 pontos=12 digest=3c221cefebe2f46f
+- 410 VICTORY passos=65 pontos=12 digest=80f2998b7ccf2e3e
+- 411 VICTORY passos=81 pontos=13 digest=1f04cf123e00be01
+- 412 VICTORY passos=65 pontos=12 digest=5164547fdbda7aa0
+- 413 VICTORY passos=65 pontos=12 digest=9ed4eae24620302a
+- 414 DEFEAT_END passos=190 pontos=13 digest=51713942e80bc9de
+- 415 VICTORY passos=65 pontos=12 digest=eba9032cc09100dd
+- 416 VICTORY passos=72 pontos=12 digest=b56d5aa1f5933a7f
+- 417 VICTORY passos=81 pontos=12 digest=6c77627b864de5cd
+- 418 VICTORY passos=58 pontos=11 digest=250bb3437caebf9b
+- 419 VICTORY passos=65 pontos=12 digest=9f65395f617dc882
+- 420 DEFEAT_END passos=181 pontos=13 digest=311e5b47ff1eb793
+- 421 VICTORY passos=51 pontos=10 digest=068d8895907688df
+- 422 VICTORY passos=65 pontos=12 digest=d0146c1046f37160
+- 423 VICTORY passos=87 pontos=13 digest=e171354de67c62b1
+- 424 VICTORY passos=58 pontos=11 digest=501e988429dc2dfc
+- 425 VICTORY passos=58 pontos=11 digest=f93db81270de1d31
+- 426 DEFEAT_END passos=196 pontos=13 digest=27dcae4178b65ed7
+- 427 VICTORY passos=65 pontos=11 digest=57c1b4687b57ef38
+- 428 VICTORY passos=65 pontos=12 digest=06870ef586ad1e62
+- 429 VICTORY passos=81 pontos=12 digest=f9a107b5a4b4c5da
+- 430 VICTORY passos=58 pontos=11 digest=d25e2aade5580470
+- 431 VICTORY passos=58 pontos=11 digest=d154cfc4cf231cf7
+- 432 DEFEAT_END passos=178 pontos=12 digest=3d41ba4ac2590fe7
+- 433 VICTORY passos=65 pontos=12 digest=a1c6db35528b2009
+- 434 VICTORY passos=65 pontos=12 digest=f76c9b801b65a08e
+- 435 VICTORY passos=81 pontos=12 digest=c49545a1fd57ad8d
+- 436 VICTORY passos=58 pontos=11 digest=0ce4d6e732b9a54e
+- 437 VICTORY passos=65 pontos=12 digest=185f8725646def8b
+- 438 DEFEAT_END passos=190 pontos=13 digest=46695d81eb2fe9ea
+- 439 VICTORY passos=58 pontos=11 digest=29f79a6943a93a75
+- 440 VICTORY passos=65 pontos=12 digest=af19cabe103c038f
+- 441 VICTORY passos=81 pontos=13 digest=6ce65982b93d3697
+- 442 VICTORY passos=58 pontos=11 digest=94ca9901041cf3f3
+- 443 VICTORY passos=65 pontos=12 digest=fbd88e227ae16637
+- 444 DEFEAT_END passos=181 pontos=13 digest=ca45aa28a13ccd00
+- 445 VICTORY passos=58 pontos=11 digest=de54bb19dbea2a99
+- 446 VICTORY passos=65 pontos=12 digest=76be154db71f2ba6
+- 447 VICTORY passos=75 pontos=12 digest=dad737e2e5f878c3
+- 448 VICTORY passos=65 pontos=12 digest=0946516c4f2f86e0
+- 449 VICTORY passos=58 pontos=11 digest=bf7417d1cc00669e
+- 450 DEFEAT_END passos=172 pontos=12 digest=fd6cd45b5c4170b8
+- 451 VICTORY passos=65 pontos=12 digest=376d08b1bea179b9
+- 452 VICTORY passos=58 pontos=11 digest=74345caa54a61bb3
+- 453 VICTORY passos=75 pontos=12 digest=03ecaa56f9d39ead
+- 454 VICTORY passos=65 pontos=12 digest=e410608101dfc202
+- 455 VICTORY passos=65 pontos=11 digest=87fdeb157418e67b
+- 456 DEFEAT_END passos=196 pontos=13 digest=96fd5d883d4c09e9
+- 457 VICTORY passos=65 pontos=12 digest=243d9ad45772304d
+- 458 VICTORY passos=51 pontos=10 digest=a919b6e3ac188be4
+- 459 VICTORY passos=87 pontos=13 digest=c72d5959f2d5c579
+- 460 VICTORY passos=58 pontos=11 digest=d6a66a4ac555db6e

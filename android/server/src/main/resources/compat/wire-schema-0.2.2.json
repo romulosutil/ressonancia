@@ -1,0 +1,2486 @@
+{
+    "types": {
+        "br.com.ressonancia.core.model.ActionFailureReason": {
+            "kind": "ENUM",
+            "values": [
+                "HERO_FALLEN",
+                "ORIGIN_NOT_IN_HAND",
+                "ORIGIN_IN_PARTNER_HAND",
+                "ORIGIN_IN_TRANSIT",
+                "FREE_MOVE_UNAVAILABLE_SOOT",
+                "FREE_MOVE_ALREADY_USED",
+                "SAME_ORIGIN_AND_ANCHOR",
+                "ANCHOR_MISSING_MOVED_TO_END",
+                "NOT_A_BRIDGE_CARD",
+                "ELO_LIMIT_EXCEEDED",
+                "TARGET_HERO_FALLEN",
+                "PROMOTION_TARGET_NOT_IN_HAND",
+                "PROMOTION_TARGET_IN_TRANSIT",
+                "PROMOTION_TARGET_RANK_INCOMPATIBLE",
+                "ULTIMATE_NOT_READY",
+                "NO_LIVING_ENEMIES"
+            ]
+        },
+        "br.com.ressonancia.core.model.ActionPreviewDetail": {
+            "kind": "CLASS",
+            "fields": {
+                "isValidInPreview": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "modifierBreakdownPt": {
+                    "type": "List<kotlin.String>",
+                    "optional": true
+                },
+                "predictedDamage": {
+                    "type": "kotlin.Int?",
+                    "optional": true
+                },
+                "slotLabel": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "summaryPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "verb": {
+                    "type": "br.com.ressonancia.core.model.ActionVerb",
+                    "optional": false
+                },
+                "warningsPt": {
+                    "type": "List<kotlin.String>",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.ActionTarget": {
+            "kind": "SEALED",
+            "subtypes": [
+                "br.com.ressonancia.core.model.ActionTarget.EnemyTarget",
+                "br.com.ressonancia.core.model.ActionTarget.HeroTarget",
+                "br.com.ressonancia.core.model.ActionTarget.MoveDestination",
+                "br.com.ressonancia.core.model.ActionTarget.None",
+                "br.com.ressonancia.core.model.ActionTarget.PromotionTargets"
+            ]
+        },
+        "br.com.ressonancia.core.model.ActionTarget.EnemyTarget": {
+            "kind": "CLASS",
+            "fields": {
+                "enemyInstanceId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.ActionTarget.HeroTarget": {
+            "kind": "CLASS",
+            "fields": {
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.ActionTarget.MoveDestination": {
+            "kind": "CLASS",
+            "fields": {
+                "moveTarget": {
+                    "type": "br.com.ressonancia.core.model.MoveTarget",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.ActionTarget.None": {
+            "kind": "OBJECT",
+            "fields": {}
+        },
+        "br.com.ressonancia.core.model.ActionTarget.PromotionTargets": {
+            "kind": "CLASS",
+            "fields": {
+                "targetPhysicalCardIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.ActionVerb": {
+            "kind": "ENUM",
+            "values": [
+                "FREE_MOVE",
+                "PAID_MOVE",
+                "PLAY",
+                "BRIDGE",
+                "ULTIMATE",
+                "PASS"
+            ]
+        },
+        "br.com.ressonancia.core.model.AdventureNodeId": {
+            "kind": "ENUM",
+            "values": [
+                "TAVERNA_DO_ELO",
+                "ENCONTRO_ROTA",
+                "FOGUEIRA",
+                "PORTAO_DE_CINZAS",
+                "COMBATE_KAEL",
+                "ENCERRAMENTO"
+            ]
+        },
+        "br.com.ressonancia.core.model.AnnouncedDamageComponent": {
+            "kind": "CLASS",
+            "fields": {
+                "appliesSoot": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "basePlusFuriaDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "targetHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CampfireChoice": {
+            "kind": "ENUM",
+            "values": [
+                "DESCANSAR",
+                "PREPARAR_PONTE"
+            ]
+        },
+        "br.com.ressonancia.core.model.CardAbilityId": {
+            "kind": "ENUM",
+            "values": [
+                "CORTE_SOLAR",
+                "IMPACTO_ALVORECER",
+                "POSTURA_LEAO",
+                "INVESTIDA_RUBRA",
+                "PRISAO_CRISTAL",
+                "ELO_INSPIRACAO",
+                "VEU_ESPELHADO",
+                "PONTE_FLAMEJANTE"
+            ]
+        },
+        "br.com.ressonancia.core.model.CardMotion": {
+            "kind": "CLASS",
+            "fields": {
+                "destinationOwnerByPhysicalCardId": {
+                    "type": "Map<kotlin.String,br.com.ressonancia.core.model.HeroId>",
+                    "optional": true
+                },
+                "from": {
+                    "type": "br.com.ressonancia.core.model.CardMotionEndpoint",
+                    "optional": false
+                },
+                "physicalCardIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "to": {
+                    "type": "br.com.ressonancia.core.model.CardMotionEndpoint",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CardMotionEndpoint": {
+            "kind": "CLASS",
+            "fields": {
+                "handIndex": {
+                    "type": "kotlin.Int?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId?",
+                    "optional": true
+                },
+                "slotLabel": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "zone": {
+                    "type": "br.com.ressonancia.core.model.CardMotionZone",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CardMotionZone": {
+            "kind": "ENUM",
+            "values": [
+                "DRAW_PILE",
+                "HAND",
+                "ACTION_SLOT",
+                "DISCARD_PILE",
+                "EXILE_PILE"
+            ]
+        },
+        "br.com.ressonancia.core.model.CardMovementAnimationKind": {
+            "kind": "ENUM",
+            "values": [
+                "NONE",
+                "DRAW",
+                "MOVE",
+                "MERGE",
+                "PROMOTE",
+                "BRIDGE_SEND",
+                "PLAY",
+                "DISCARD",
+                "EXILE"
+            ]
+        },
+        "br.com.ressonancia.core.model.CardRank": {
+            "kind": "ENUM",
+            "values": [
+                "BRONZE",
+                "SILVER",
+                "GOLD"
+            ]
+        },
+        "br.com.ressonancia.core.model.CardType": {
+            "kind": "ENUM",
+            "values": [
+                "ATTACK",
+                "POSTURE",
+                "CONTROL",
+                "INSPIRATION",
+                "GUARD",
+                "BRIDGE",
+                "ULTIMATE"
+            ]
+        },
+        "br.com.ressonancia.core.model.CauseAndEffectEntry": {
+            "kind": "CLASS",
+            "fields": {
+                "actorHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId?",
+                    "optional": true
+                },
+                "cancelledIntention": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "cardMovementKind": {
+                    "type": "br.com.ressonancia.core.model.CardMovementAnimationKind",
+                    "optional": true
+                },
+                "causeTitlePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "confirmedEvent": {
+                    "type": "br.com.ressonancia.core.model.CombatDomainEvent?",
+                    "optional": true
+                },
+                "damageToGuard": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "damageToHp": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "effectSummaryPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyAnimationState": {
+                    "type": "br.com.ressonancia.core.model.EnemyVisualAnimationState",
+                    "optional": true
+                },
+                "guardGained": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "physicalCardIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": true
+                },
+                "slotLabel": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "soundCue": {
+                    "type": "br.com.ressonancia.core.model.PlaybackSoundCue",
+                    "optional": true
+                },
+                "sparksGained": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "stepIndex": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "targetEnemyId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "targetHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId?",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent": {
+            "kind": "SEALED",
+            "subtypes": [
+                "br.com.ressonancia.core.model.CombatDomainEvent.ActionExecuted",
+                "br.com.ressonancia.core.model.CombatDomainEvent.ActionFailed",
+                "br.com.ressonancia.core.model.CombatDomainEvent.BossChargeChanged",
+                "br.com.ressonancia.core.model.CombatDomainEvent.BossPhase2Entered",
+                "br.com.ressonancia.core.model.CombatDomainEvent.BridgeTransferred",
+                "br.com.ressonancia.core.model.CombatDomainEvent.CalmariaTriggered",
+                "br.com.ressonancia.core.model.CombatDomainEvent.CardDiscarded",
+                "br.com.ressonancia.core.model.CombatDomainEvent.CardDrawn",
+                "br.com.ressonancia.core.model.CombatDomainEvent.CardPromoted",
+                "br.com.ressonancia.core.model.CombatDomainEvent.CombatEnded",
+                "br.com.ressonancia.core.model.CombatDomainEvent.ControlBlockedByResistance",
+                "br.com.ressonancia.core.model.CombatDomainEvent.DamageDealtToEnemy",
+                "br.com.ressonancia.core.model.CombatDomainEvent.DamageDealtToHero",
+                "br.com.ressonancia.core.model.CombatDomainEvent.DebuffAppliedOrBlockedOnHero",
+                "br.com.ressonancia.core.model.CombatDomainEvent.DeckReshuffled",
+                "br.com.ressonancia.core.model.CombatDomainEvent.DoubleResonanceTriggered",
+                "br.com.ressonancia.core.model.CombatDomainEvent.EnemyDefeated",
+                "br.com.ressonancia.core.model.CombatDomainEvent.GuardGainedByEnemy",
+                "br.com.ressonancia.core.model.CombatDomainEvent.GuardGainedByHero",
+                "br.com.ressonancia.core.model.CombatDomainEvent.GuardRemovedBeforeHit",
+                "br.com.ressonancia.core.model.CombatDomainEvent.HandMerged",
+                "br.com.ressonancia.core.model.CombatDomainEvent.HeroFallen",
+                "br.com.ressonancia.core.model.CombatDomainEvent.InspiredExpiredAndMerged",
+                "br.com.ressonancia.core.model.CombatDomainEvent.PlayedStackDiscarded",
+                "br.com.ressonancia.core.model.CombatDomainEvent.PromotionInvalid",
+                "br.com.ressonancia.core.model.CombatDomainEvent.SparkGainRefused",
+                "br.com.ressonancia.core.model.CombatDomainEvent.SparkGained",
+                "br.com.ressonancia.core.model.CombatDomainEvent.StackExiled",
+                "br.com.ressonancia.core.model.CombatDomainEvent.StatusAppliedToEnemy",
+                "br.com.ressonancia.core.model.CombatDomainEvent.TurnStarted"
+            ]
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.ActionExecuted": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId?",
+                    "optional": true
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "originPhysicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "precedingHandMergesCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "resolvedRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank?",
+                    "optional": true
+                },
+                "slotLabel": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "summaryPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "verb": {
+                    "type": "br.com.ressonancia.core.model.ActionVerb",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.ActionFailed": {
+            "kind": "CLASS",
+            "fields": {
+                "costSpent": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "originPhysicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "precedingOutcomeEventsCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "reason": {
+                    "type": "br.com.ressonancia.core.model.ActionFailureReason",
+                    "optional": false
+                },
+                "slotLabel": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "verb": {
+                    "type": "br.com.ressonancia.core.model.ActionVerb",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.BossChargeChanged": {
+            "kind": "CLASS",
+            "fields": {
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "newCharge": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "oldCharge": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "reasonPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "specialMitigationPoints": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.BossPhase2Entered": {
+            "kind": "CLASS",
+            "fields": {
+                "currentHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "thresholdHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.BridgeTransferred": {
+            "kind": "CLASS",
+            "fields": {
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "fromHero": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "memberIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "mergedWithReceiverBridge": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "receiverMergesCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "resultingRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                },
+                "senderMergesCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "toHero": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.CalmariaTriggered": {
+            "kind": "CLASS",
+            "fields": {
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "refusedByCap": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "sparkGranted": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.CardDiscarded": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "isExcessDiscard": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "memberIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "physicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "rankBeforeDiscard": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.CardDrawn": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "mergesTriggered": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "physicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.CardPromoted": {
+            "kind": "CLASS",
+            "fields": {
+                "fromRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                },
+                "targetHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "targetPhysicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "toRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.CombatEnded": {
+            "kind": "CLASS",
+            "fields": {
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "victory": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.ControlBlockedByResistance": {
+            "kind": "CLASS",
+            "fields": {
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.DamageDealtToEnemy": {
+            "kind": "CLASS",
+            "fields": {
+                "absorbedByGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "damageAccountingVersion": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "hpLost": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "isReaction": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "isResonance": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "overkillDamage": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "rawDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "receivedDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "remainingGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "remainingHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "sourceHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId?",
+                    "optional": false
+                },
+                "sourceLabelPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "targetEnemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "targetNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.DamageDealtToHero": {
+            "kind": "CLASS",
+            "fields": {
+                "absorbedByGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "damageAccountingVersion": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "hpLost": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "overkillDamage": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "rawDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "receivedDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "remainingGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "remainingHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "sourceEnemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "sourceNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "targetHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.DebuffAppliedOrBlockedOnHero": {
+            "kind": "CLASS",
+            "fields": {
+                "blockedByImmunity": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "blockedByVeilProtection": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "debuffNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.DeckReshuffled": {
+            "kind": "CLASS",
+            "fields": {
+                "cardsCount": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.DoubleResonanceTriggered": {
+            "kind": "CLASS",
+            "fields": {
+                "fixedDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "stunned": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "targetEnemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "targetNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.EnemyDefeated": {
+            "kind": "CLASS",
+            "fields": {
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.GuardGainedByEnemy": {
+            "kind": "CLASS",
+            "fields": {
+                "amount": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "newGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.GuardGainedByHero": {
+            "kind": "CLASS",
+            "fields": {
+                "amount": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "newGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "sourcePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.GuardRemovedBeforeHit": {
+            "kind": "CLASS",
+            "fields": {
+                "removedGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "targetEnemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "targetNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.HandMerged": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "fromDrawOrUninspire": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "memberIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "resultingRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.HeroFallen": {
+            "kind": "CLASS",
+            "fields": {
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.InspiredExpiredAndMerged": {
+            "kind": "CLASS",
+            "fields": {
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "mergesCount": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.PlayedStackDiscarded": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "memberIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "precedingOutcomeEventsCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "slotLabel": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.PromotionInvalid": {
+            "kind": "CLASS",
+            "fields": {
+                "reason": {
+                    "type": "br.com.ressonancia.core.model.ActionFailureReason",
+                    "optional": false
+                },
+                "targetHeroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "targetPhysicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.SparkGainRefused": {
+            "kind": "CLASS",
+            "fields": {
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "reasonPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "refusedByTurnCap": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "sourcePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.SparkGained": {
+            "kind": "CLASS",
+            "fields": {
+                "careerSparks": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "newSparks": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "sourcePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.StackExiled": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardMotion": {
+                    "type": "br.com.ressonancia.core.model.CardMotion?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "memberIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.StatusAppliedToEnemy": {
+            "kind": "CLASS",
+            "fields": {
+                "detailPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "statusNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatDomainEvent.TurnStarted": {
+            "kind": "CLASS",
+            "fields": {
+                "initiative": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.CombatPhase": {
+            "kind": "ENUM",
+            "values": [
+                "PLANNING",
+                "AWAITING_EXCESS_DISCARD",
+                "VICTORY",
+                "DEFEAT"
+            ]
+        },
+        "br.com.ressonancia.core.model.CombatResultSummary": {
+            "kind": "CLASS",
+            "fields": {
+                "attemptId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "combatId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "ilsaEndHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "nodeId": {
+                    "type": "br.com.ressonancia.core.model.AdventureNodeId",
+                    "optional": false
+                },
+                "rhenEndHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "turnsTaken": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "victory": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.EncounterProposal": {
+            "kind": "CLASS",
+            "fields": {
+                "encounterId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemies": {
+                    "type": "List<br.com.ressonancia.core.model.EnemyKind>",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.EnemyCombatState": {
+            "kind": "CLASS",
+            "fields": {
+                "charge": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "currentIntention": {
+                    "type": "br.com.ressonancia.core.model.EnemyIntention",
+                    "optional": false
+                },
+                "cycleStep": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "guard": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "hasShatter": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "hp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "instanceId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "isControlledThisTurn": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "kind": {
+                    "type": "br.com.ressonancia.core.model.EnemyKind",
+                    "optional": false
+                },
+                "lastNormalIntentionId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "maxHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "permanentAttackBonus": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "positionIndex": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "resistanceUntilEndOfTurn": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "scorchStacks": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "scorchTurnsRemaining": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "specialMitigationPoints": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "targetsLowestHp": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.EnemyIntention": {
+            "kind": "CLASS",
+            "fields": {
+                "damageComponents": {
+                    "type": "List<br.com.ressonancia.core.model.AnnouncedDamageComponent>",
+                    "optional": true
+                },
+                "guardGain": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "immediateChargeGain": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "intentionId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "isCancelled": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "isSpecial": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "permanentAttackBuffGain": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "targetRule": {
+                    "type": "br.com.ressonancia.core.model.IntentionTargetRule",
+                    "optional": true
+                },
+                "titlePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.EnemyKind": {
+            "kind": "ENUM",
+            "values": [
+                "ECO_LOBO",
+                "SENTINELA_LASCA",
+                "KAEL"
+            ]
+        },
+        "br.com.ressonancia.core.model.EnemyVisualAnimationState": {
+            "kind": "ENUM",
+            "values": [
+                "IDLE",
+                "PREPARE_INTENTION",
+                "ATTACKING",
+                "HIT_IMPACT",
+                "GUARD_UP",
+                "CONTROLLED",
+                "PHASE_2_TRANSITION",
+                "DEFEATED"
+            ]
+        },
+        "br.com.ressonancia.core.model.ExiledCardRecord": {
+            "kind": "CLASS",
+            "fields": {
+                "exiledAtTurn": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "physicalCard": {
+                    "type": "br.com.ressonancia.core.model.PhysicalCard",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.HandStack": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardType": {
+                    "type": "br.com.ressonancia.core.model.CardType",
+                    "optional": false
+                },
+                "inTransit": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "inspired": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "members": {
+                    "type": "List<br.com.ressonancia.core.model.PhysicalCard>",
+                    "optional": false
+                },
+                "rank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.HeroCombatState": {
+            "kind": "CLASS",
+            "fields": {
+                "careerSparksGained": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "discardPile": {
+                    "type": "List<br.com.ressonancia.core.model.PhysicalCard>",
+                    "optional": true
+                },
+                "drawPile": {
+                    "type": "List<br.com.ressonancia.core.model.PhysicalCard>",
+                    "optional": true
+                },
+                "exilePile": {
+                    "type": "List<br.com.ressonancia.core.model.ExiledCardRecord>",
+                    "optional": true
+                },
+                "firstUltimateReadyTurn": {
+                    "type": "kotlin.Int?",
+                    "optional": true
+                },
+                "firstUltimateUsedTurn": {
+                    "type": "kotlin.Int?",
+                    "optional": true
+                },
+                "guard": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "hand": {
+                    "type": "List<br.com.ressonancia.core.model.HandStack>",
+                    "optional": true
+                },
+                "hasProvoke": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "hasSootCurrentTurn": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "hasSootNextTurn": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "hp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "maxHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "nextAttackBonusFixed": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "postureCounterAttack": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "postureDamageReductionPct": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "postureDebuffImmunity": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "sparks": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "sparksGainedThisTurn": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "sparksRefusedByCapThisCombat": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "ultimateExpiredCount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "ultimateState": {
+                    "type": "br.com.ressonancia.core.model.UltimateState",
+                    "optional": true
+                },
+                "ultimateTurnsRemaining": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "usedUltimateThisTurn": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "veilDebuffProtection": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "veilReflection": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "weakenAmount": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.HeroId": {
+            "kind": "ENUM",
+            "values": [
+                "RHEN",
+                "ILSA"
+            ]
+        },
+        "br.com.ressonancia.core.model.HeroTurnContribution": {
+            "kind": "CLASS",
+            "fields": {
+                "actionsExecuted": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "bridgeCardsSent": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "damageAbsorbedByOwnGuard": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "damageToEnemyGuard": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "damageToEnemyHp": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "guardGrantedOrGained": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "intentionsCancelled": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "mergesTriggered": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "overkillDamageToEnemy": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "promotionsGranted": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "sparksGained": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.HeroTurnPlan": {
+            "kind": "CLASS",
+            "fields": {
+                "botPolicyVersion": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "freeDiscardPhysicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "freeMove": {
+                    "type": "br.com.ressonancia.core.model.PlannedAction?",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "isConfirmed": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "paidActions": {
+                    "type": "List<br.com.ressonancia.core.model.PlannedAction>",
+                    "optional": true
+                },
+                "pings": {
+                    "type": "List<br.com.ressonancia.core.model.PingType>",
+                    "optional": true
+                },
+                "promotionRequest": {
+                    "type": "br.com.ressonancia.core.model.PromotionRequest?",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.IntentionTargetRule": {
+            "kind": "ENUM",
+            "values": [
+                "NONE",
+                "HIGHEST_HP",
+                "LOWEST_HP",
+                "ALL_STANDING",
+                "HIGHEST_HP_AND_OTHER"
+            ]
+        },
+        "br.com.ressonancia.core.model.MoveTarget": {
+            "kind": "SEALED",
+            "subtypes": [
+                "br.com.ressonancia.core.model.MoveTarget.AfterAnchor",
+                "br.com.ressonancia.core.model.MoveTarget.ToStart"
+            ]
+        },
+        "br.com.ressonancia.core.model.MoveTarget.AfterAnchor": {
+            "kind": "CLASS",
+            "fields": {
+                "anchorPhysicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.MoveTarget.ToStart": {
+            "kind": "OBJECT",
+            "fields": {}
+        },
+        "br.com.ressonancia.core.model.PartnerCardPublicView": {
+            "kind": "CLASS",
+            "fields": {
+                "cardType": {
+                    "type": "br.com.ressonancia.core.model.CardType",
+                    "optional": false
+                },
+                "inTransit": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "inspired": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "memberPhysicalIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "positionIndex": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "primaryPhysicalId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "rank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.PartnerPublicState": {
+            "kind": "CLASS",
+            "fields": {
+                "guard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "handView": {
+                    "type": "List<br.com.ressonancia.core.model.PartnerCardPublicView>",
+                    "optional": false
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "hp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "isFallen": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "maxHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "pings": {
+                    "type": "List<br.com.ressonancia.core.model.PingType>",
+                    "optional": false
+                },
+                "planConfirmed": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "promotionRequest": {
+                    "type": "br.com.ressonancia.core.model.PromotionRequest?",
+                    "optional": true
+                },
+                "sparks": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "ultimateState": {
+                    "type": "br.com.ressonancia.core.model.UltimateState",
+                    "optional": false
+                },
+                "ultimateTurnsRemaining": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.PhysicalCard": {
+            "kind": "CLASS",
+            "fields": {
+                "abilityId": {
+                    "type": "br.com.ressonancia.core.model.CardAbilityId",
+                    "optional": false
+                },
+                "cardType": {
+                    "type": "br.com.ressonancia.core.model.CardType",
+                    "optional": false
+                },
+                "id": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "owner": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.PingType": {
+            "kind": "ENUM",
+            "values": [
+                "ULTIMATE_READY",
+                "FREEZE",
+                "BRIDGE",
+                "DEFEND",
+                "ATTACK",
+                "HEAL"
+            ]
+        },
+        "br.com.ressonancia.core.model.PlanPreview": {
+            "kind": "CLASS",
+            "fields": {
+                "actionPreviews": {
+                    "type": "List<br.com.ressonancia.core.model.ActionPreviewDetail>",
+                    "optional": false
+                },
+                "disclaimerPt": {
+                    "type": "kotlin.String",
+                    "optional": true
+                },
+                "heroId": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "predictedSparksGainedOwnActions": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "simulatedHandAfterPlan": {
+                    "type": "List<br.com.ressonancia.core.model.HandStack>",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.PlannedAction": {
+            "kind": "CLASS",
+            "fields": {
+                "originPhysicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "target": {
+                    "type": "br.com.ressonancia.core.model.ActionTarget",
+                    "optional": true
+                },
+                "verb": {
+                    "type": "br.com.ressonancia.core.model.ActionVerb",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.PlaybackSoundCue": {
+            "kind": "ENUM",
+            "values": [
+                "SELECT",
+                "CONFIRM",
+                "DRAW",
+                "MERGE",
+                "BRIDGE",
+                "PROMOTE",
+                "ATTACK",
+                "DEFENSE",
+                "CONTROL",
+                "ULTIMATE_RESONANCE",
+                "ENEMY_HIT",
+                "PHASE_2",
+                "VICTORY",
+                "DEFEAT"
+            ]
+        },
+        "br.com.ressonancia.core.model.PromotionRequest": {
+            "kind": "CLASS",
+            "fields": {
+                "actionSlotNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "targetPhysicalCardIds": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.RouteChoice": {
+            "kind": "ENUM",
+            "values": [
+                "VILA",
+                "RASTROS"
+            ]
+        },
+        "br.com.ressonancia.core.model.SceneOptionProposal": {
+            "kind": "CLASS",
+            "fields": {
+                "effectId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "labelPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "mechanicalConsequencePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "narrativeDescriptionPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "optionId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.TurnContributionSummary": {
+            "kind": "CLASS",
+            "fields": {
+                "agencyHeadlinePt": {
+                    "type": "kotlin.String",
+                    "optional": true
+                },
+                "ilsa": {
+                    "type": "br.com.ressonancia.core.model.HeroTurnContribution",
+                    "optional": true
+                },
+                "resonanceDamage": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "resonanceTriggered": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "rhen": {
+                    "type": "br.com.ressonancia.core.model.HeroTurnContribution",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.model.UltimateState": {
+            "kind": "ENUM",
+            "values": [
+                "INACTIVE",
+                "READY"
+            ]
+        },
+        "br.com.ressonancia.core.model.ValidatedScene": {
+            "kind": "CLASS",
+            "fields": {
+                "encounterProposal": {
+                    "type": "br.com.ressonancia.core.model.EncounterProposal?",
+                    "optional": true
+                },
+                "narrativeTextPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "options": {
+                    "type": "List<br.com.ressonancia.core.model.SceneOptionProposal>",
+                    "optional": true
+                },
+                "sceneId": {
+                    "type": "br.com.ressonancia.core.model.AdventureNodeId",
+                    "optional": false
+                },
+                "sourceBadgePt": {
+                    "type": "kotlin.String",
+                    "optional": true
+                },
+                "titlePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteAdventureInfo": {
+            "kind": "CLASS",
+            "fields": {
+                "adventureId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "campfire": {
+                    "type": "br.com.ressonancia.core.model.CampfireChoice?",
+                    "optional": false
+                },
+                "ilsaHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "ilsaMaxHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "rhenHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "rhenMaxHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "route": {
+                    "type": "br.com.ressonancia.core.model.RouteChoice?",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteBattleSnapshot": {
+            "kind": "CLASS",
+            "fields": {
+                "attemptId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "combatId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemies": {
+                    "type": "List<br.com.ressonancia.core.model.EnemyCombatState>",
+                    "optional": false
+                },
+                "initiative": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "ownHero": {
+                    "type": "br.com.ressonancia.core.model.HeroCombatState",
+                    "optional": false
+                },
+                "partner": {
+                    "type": "br.com.ressonancia.core.model.PartnerPublicState",
+                    "optional": false
+                },
+                "phase": {
+                    "type": "br.com.ressonancia.core.model.CombatPhase",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteCombatView": {
+            "kind": "CLASS",
+            "fields": {
+                "attemptId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "bridgeBonusDamageFixed": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "bridgeNotes": {
+                    "type": "List<kotlin.String>",
+                    "optional": true
+                },
+                "cardEvaluations": {
+                    "type": "List<br.com.ressonancia.core.rules.CardActionEvaluation>",
+                    "optional": true
+                },
+                "combatId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemies": {
+                    "type": "List<br.com.ressonancia.core.model.EnemyCombatState>",
+                    "optional": false
+                },
+                "initiative": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "mergeOpportunities": {
+                    "type": "List<br.com.ressonancia.core.rules.HandMergeOpportunity>",
+                    "optional": true
+                },
+                "mustDiscard": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "ownHero": {
+                    "type": "br.com.ressonancia.core.model.HeroCombatState",
+                    "optional": false
+                },
+                "ownPlan": {
+                    "type": "br.com.ressonancia.core.model.HeroTurnPlan",
+                    "optional": false
+                },
+                "partner": {
+                    "type": "br.com.ressonancia.core.model.PartnerPublicState",
+                    "optional": false
+                },
+                "phase": {
+                    "type": "br.com.ressonancia.core.model.CombatPhase",
+                    "optional": false
+                },
+                "preview": {
+                    "type": "br.com.ressonancia.core.model.PlanPreview",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteCommand": {
+            "kind": "CLASS",
+            "fields": {
+                "context": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "expectedRevision": {
+                    "type": "kotlin.Long",
+                    "optional": false
+                },
+                "kind": {
+                    "type": "br.com.ressonancia.core.remote.RemoteCommandKind",
+                    "optional": false
+                },
+                "optionId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "physicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "plan": {
+                    "type": "br.com.ressonancia.core.model.HeroTurnPlan?",
+                    "optional": true
+                },
+                "requestId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "resultId": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteCommandKind": {
+            "kind": "ENUM",
+            "values": [
+                "DRAFT",
+                "CONFIRM",
+                "VOTE",
+                "ACK_RESULT",
+                "DISCARD",
+                "ADVANCE",
+                "RETRY"
+            ]
+        },
+        "br.com.ressonancia.core.remote.RemoteError": {
+            "kind": "CLASS",
+            "fields": {
+                "code": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "message": {
+                    "type": "kotlin.String",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemotePlayback": {
+            "kind": "CLASS",
+            "fields": {
+                "contribution": {
+                    "type": "br.com.ressonancia.core.model.TurnContributionSummary",
+                    "optional": false
+                },
+                "end": {
+                    "type": "br.com.ressonancia.core.remote.RemoteBattleSnapshot",
+                    "optional": false
+                },
+                "events": {
+                    "type": "List<br.com.ressonancia.core.model.CombatDomainEvent>",
+                    "optional": false
+                },
+                "headlines": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "resultId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "start": {
+                    "type": "br.com.ressonancia.core.remote.RemoteBattleSnapshot",
+                    "optional": false
+                },
+                "steps": {
+                    "type": "List<br.com.ressonancia.core.model.CauseAndEffectEntry>",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteRoomView": {
+            "kind": "CLASS",
+            "fields": {
+                "adventureInfo": {
+                    "type": "br.com.ressonancia.core.remote.RemoteAdventureInfo?",
+                    "optional": true
+                },
+                "awaitingResultAck": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "code": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "combat": {
+                    "type": "br.com.ressonancia.core.remote.RemoteCombatView?",
+                    "optional": true
+                },
+                "combatSummaries": {
+                    "type": "List<br.com.ressonancia.core.model.CombatResultSummary>",
+                    "optional": true
+                },
+                "contentVersion": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "context": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "hero": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "history": {
+                    "type": "List<br.com.ressonancia.core.remote.RemoteTurnSummary>",
+                    "optional": true
+                },
+                "narrativeLeader": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": false
+                },
+                "ownResultAck": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "ownVote": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "partnerJoined": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "partnerVoted": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "playback": {
+                    "type": "br.com.ressonancia.core.remote.RemotePlayback?",
+                    "optional": true
+                },
+                "protocolVersion": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "result": {
+                    "type": "br.com.ressonancia.core.remote.RemoteTurnSummary?",
+                    "optional": true
+                },
+                "revision": {
+                    "type": "kotlin.Long",
+                    "optional": false
+                },
+                "rulesetVersion": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "scene": {
+                    "type": "br.com.ressonancia.core.model.ValidatedScene",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RemoteTurnSummary": {
+            "kind": "CLASS",
+            "fields": {
+                "lines": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                },
+                "resultId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "turnNumber": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.remote.RoomRegistration": {
+            "kind": "CLASS",
+            "fields": {
+                "contentVersion": {
+                    "type": "kotlin.String",
+                    "optional": true
+                },
+                "hero": {
+                    "type": "br.com.ressonancia.core.model.HeroId",
+                    "optional": true
+                },
+                "protocolVersion": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "requestId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "rulesetVersion": {
+                    "type": "kotlin.String",
+                    "optional": true
+                }
+            }
+        },
+        "br.com.ressonancia.core.rules.CardActionEvaluation": {
+            "kind": "CLASS",
+            "fields": {
+                "bestMergeMoveOption": {
+                    "type": "br.com.ressonancia.core.rules.MoveDestinationOption?",
+                    "optional": false
+                },
+                "bridgeConsequencePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "bridgeCostLabelPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "bridgeInvalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "bridgeSummaryPt": {
+                    "type": "kotlin.String",
+                    "optional": true
+                },
+                "canFreeDiscard": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "canFreeMove": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "canPaidMove": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "canPlay": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "canSendBridge": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "cardNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyTargetPreviews": {
+                    "type": "List<br.com.ressonancia.core.rules.LegalEnemyTargetPreview>",
+                    "optional": false
+                },
+                "freeDiscardInvalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "freeMoveInvalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "inTransit": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "inspired": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "isBridgeCard": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "markedForFreeDiscard": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "moveDestinations": {
+                    "type": "List<br.com.ressonancia.core.rules.MoveDestinationOption>",
+                    "optional": false
+                },
+                "nextOpenPaidSlotIndex": {
+                    "type": "kotlin.Int?",
+                    "optional": false
+                },
+                "paidMoveInvalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "physicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "playConsequencePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "playCostLabelPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "playInvalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "promotionTargetPreviews": {
+                    "type": "List<br.com.ressonancia.core.rules.LegalPromotionTargetPreview>",
+                    "optional": false
+                },
+                "rank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                },
+                "scheduledSlotLabels": {
+                    "type": "List<kotlin.String>",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.rules.HandMergeOpportunity": {
+            "kind": "CLASS",
+            "fields": {
+                "anchorPhysicalCardId": {
+                    "type": "kotlin.String?",
+                    "optional": false
+                },
+                "canUseFreeMove": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "cardNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "grantsSpark": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "moveTarget": {
+                    "type": "br.com.ressonancia.core.model.MoveTarget",
+                    "optional": false
+                },
+                "originPhysicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "resultingRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.rules.LegalEnemyTargetPreview": {
+            "kind": "CLASS",
+            "fields": {
+                "currentGuard": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "currentHp": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "enemyId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "enemyNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "freezeBlockedByResistance": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "modifierBreakdownPt": {
+                    "type": "List<kotlin.String>",
+                    "optional": true
+                },
+                "predictedGuardAbsorbed": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "predictedHpLost": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "predictedOverkillDamage": {
+                    "type": "kotlin.Int",
+                    "optional": true
+                },
+                "predictedReceivedDamage": {
+                    "type": "kotlin.Int",
+                    "optional": false
+                },
+                "removesGuardBeforeHit": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "warningPt": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "willDefeatEnemy": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.rules.LegalPromotionTargetPreview": {
+            "kind": "CLASS",
+            "fields": {
+                "cardNamePt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "currentRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank",
+                    "optional": false
+                },
+                "invalidReasonPt": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "isEligible": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                },
+                "physicalCardId": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "promotedRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank?",
+                    "optional": false
+                }
+            }
+        },
+        "br.com.ressonancia.core.rules.MoveDestinationOption": {
+            "kind": "CLASS",
+            "fields": {
+                "grantsSpark": {
+                    "type": "kotlin.Boolean",
+                    "optional": true
+                },
+                "labelPt": {
+                    "type": "kotlin.String",
+                    "optional": false
+                },
+                "mergedCardNamePt": {
+                    "type": "kotlin.String?",
+                    "optional": true
+                },
+                "moveTarget": {
+                    "type": "br.com.ressonancia.core.model.MoveTarget",
+                    "optional": false
+                },
+                "resultingMergeRank": {
+                    "type": "br.com.ressonancia.core.model.CardRank?",
+                    "optional": true
+                },
+                "triggersMerge": {
+                    "type": "kotlin.Boolean",
+                    "optional": false
+                }
+            }
+        },
+        "kotlin.Boolean": {
+            "kind": "BOOLEAN"
+        },
+        "kotlin.Int": {
+            "kind": "INT"
+        },
+        "kotlin.Long": {
+            "kind": "LONG"
+        },
+        "kotlin.String": {
+            "kind": "STRING"
+        }
+    }
+}

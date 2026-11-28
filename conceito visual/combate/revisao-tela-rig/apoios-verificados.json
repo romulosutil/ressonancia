@@ -1,0 +1,26 @@
+[
+  {
+    "part": "hind-far",
+    "paintedSole": 897,
+    "ground": 897,
+    "gap": 0
+  },
+  {
+    "part": "fore-far",
+    "paintedSole": 944,
+    "ground": 944,
+    "gap": 0
+  },
+  {
+    "part": "hind-near",
+    "paintedSole": 940,
+    "ground": 940,
+    "gap": 0
+  },
+  {
+    "part": "fore-near",
+    "paintedSole": 964,
+    "ground": 964,
+    "gap": 0
+  }
+]

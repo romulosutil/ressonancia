@@ -1,0 +1,25 @@
+/* Reuse the painted Solvarra materials. Layout simplification must retain the art direction. */
+.phone{background:#101e29}
+.arena{height:600px}.heroes{top:521px}.deck-mark{top:584px}.hand-area{top:594px;height:191px}
+.enemy-label.near{top:452px}.enemy-label.far{top:398px}
+.enemy-track{height:7px;border-radius:0;box-shadow:0 1px 0 #d4ad7066,0 -1px 0 #392a1d,0 3px 6px #0009;position:relative;overflow:visible}
+.enemy-track:before,.enemy-track:after{content:'';position:absolute;top:-3px;width:6px;height:13px;background:linear-gradient(100deg,#715033,#e3bb79,#6c5234);clip-path:polygon(50% 0,100% 35%,75% 70%,50% 100%,0 60%,0 25%)}
+.enemy-track:before{left:-3px}.enemy-track:after{right:-3px;transform:scaleX(-1)}
+.intention{background:#12202bd9;border-radius:3px;padding:4px 7px;box-shadow:0 1px 0 #bb966d55,0 2px 6px #0005}
+.hero-track span,.hero.active .hero-track span{background:#83bba5}.hero.active .hero-title strong{color:#f4d39b}.portrait{border-radius:42%;border-width:1px}
+.card{width:119px;height:179px;left:calc(6px + var(--i)*60px);top:0;padding:0;background:none!important;border-radius:0;box-shadow:none;filter:drop-shadow(1px 4px 3px #000a)}
+.card:after{display:none}.card-inner{background:none;border-radius:0;position:absolute;inset:0;overflow:visible}
+.card-art{position:absolute;left:11%;top:8%;width:78%;height:64%;border-radius:48% 48% 0 0 /22% 22% 0 0;object-fit:cover;object-position:50% 20%}
+.painted-frame{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.card.bronze .painted-frame{filter:sepia(.8) saturate(1.1) hue-rotate(-17deg) brightness(.86)}
+.card.silver .painted-frame{filter:grayscale(.96) brightness(1.24)}
+.card.gold .painted-frame{filter:saturate(1.1) brightness(1.08)}
+.card-title{position:absolute;left:17%;top:76.5%;width:66%;height:15%;min-height:0;padding:0;border:0;font-size:12px;line-height:1.02;z-index:2;color:#f4e7ce;text-shadow:0 1px 2px #000}
+.card-value{display:none}.role{z-index:3;left:4.5%;top:4%;width:25px;height:25px;border-radius:50%;clip-path:none;border:1px solid #b58b55;box-shadow:inset 0 0 0 2px #322a21,0 1px 4px #0009;padding:0;background:#302719}
+.role svg{width:17px;height:17px}.role.attack{background:#592e23}.role.defense{background:#254459}.role.bridge{background:#5a4325}.role.support{background:#3a4d40}
+.card.selected{box-shadow:none;filter:drop-shadow(0 0 2px #ffe7a6) drop-shadow(0 6px 7px #000b)}
+.end-controls{bottom:17px;gap:10px}.confirm{background-color:transparent;border:0;border-radius:0;box-shadow:none;height:65px;font-size:20px;text-shadow:0 1px #fff1c077}
+.ultimate{border-radius:0;border:0;background-color:transparent;width:58px;height:58px}.menu-button{border-radius:0;border:0;background-color:transparent;box-shadow:none;width:48px;height:48px}
+.panel{border:0;border-radius:0;background-color:#192a35;padding:25px 23px;box-shadow:0 12px 45px #0008}.panel-card img{border:0}
+.menu-list button{border-radius:1px;border-color:#7d7666;background:#152832}
+.veil{background:linear-gradient(#0e1b2530,transparent 18%,transparent 53%,#10202b77 65%,#10202b 73%)}

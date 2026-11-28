@@ -1,0 +1,268 @@
+package br.com.ressonancia.prototype.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import br.com.ressonancia.core.content.RulesetCatalogue
+import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.R
+
+/** Quiet geometry leaves the painted metal silhouette and engraving in charge. */
+object GameShapes {
+    val Panel: CornerBasedShape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+    val Card: CornerBasedShape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+    val Button: CornerBasedShape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+    val Dialog: CornerBasedShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+}
+
+/**
+ * Colour tokens of the UI kit that do not depend on the world (world pigments stay in [WorldVisualTheme]).
+ */
+internal object GameColorTokens {
+    /**
+     * Outer rim of every card face (hand, queue, reader, playback, collection, deck). Aged gold, a step darker and less saturated than the
+     * frame's polished metal, so the silhouette reads as one metal piece on the dark arena and on light parchment alike. It replaced the
+     * painted near-black ink line and the dark backing that showed around the frame (the "black mark"). Selection keeps its own cream
+     * inner border ([GameCardFace] `selected`) and the accent frame of the deck screen, both distinct from this rim.
+     */
+    val CardRim = Color(0xFFB08D57)
+
+    /** Colour of the elevation shadow under a lifted or flying card: warm umber instead of the default black rectangle. */
+    val CardLiftShadow = Color(0xFF5A3A16)
+}
+
+/**
+ * Elevation shadow of a lifted/flying card face: follows the card's rounded silhouette (not the layer's rectangle, which drew a dark
+ * box around the frame) and uses the warm [GameColorTokens.CardLiftShadow].
+ */
+internal fun GraphicsLayerScope.cardLiftShadow() {
+    shape = GameShapes.Card
+    clip = false
+    ambientShadowColor = GameColorTokens.CardLiftShadow
+    spotShadowColor = GameColorTokens.CardLiftShadow
+}
+
+internal fun rankStars(rank: CardRank): String = rank.displayName
+
+/** Raised medallions share the painted frame's warm metal and retain live rank/type. */
+@Composable
+internal fun CardRankCrest(rank: CardRank, ultimate: Boolean = false, small: Boolean = false) {
+    val world = LocalWorldVisualTheme.current
+    val metal = world.rank(rank)
+    Box(Modifier.size(if (small) 24.dp else 34.dp)
+        .semantics { contentDescription = if (ultimate) "Supremo" else "Rank ${rank.displayName}" }
+        .background(world.background, androidx.compose.foundation.shape.CircleShape)
+        .border(1.dp, metal, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Text(if (ultimate) "U" else rank.displayName, color = metal,
+            fontSize = if (small) 6.sp else 8.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+internal fun CardRoleSeal(type: CardType, modifier: Modifier = Modifier) {
+    val world = LocalWorldVisualTheme.current
+    RoleIcon(type, modifier.background(Brush.radialGradient(listOf(world.role(type).copy(alpha = .7f), world.background)),
+        androidx.compose.foundation.shape.CircleShape)
+        .border(.8.dp, Brush.linearGradient(listOf(world.gold, world.bronze, world.gold)), androidx.compose.foundation.shape.CircleShape)
+        .padding(4.dp), world.text)
+}
+
+/** Maximum contrast for text on filled controls, independent of world pigments. */
+internal fun contentOn(color: Color): Color =
+    if (color.luminance() > .179f) Color.Black else Color.White
+
+/** Ornaments are drawn inside the measured bounds, preserving layout and input. */
+internal fun Modifier.gameFrame(
+    tint: Color,
+    shape: Shape = GameShapes.Panel,
+    selected: Boolean = false,
+    detailed: Boolean = true,
+    brush: Brush? = null
+): Modifier = drawWithCache {
+    val stroke = if (selected) 1.8.dp.toPx() else 1.dp.toPx()
+    val inset = stroke / 2
+    val frameSize = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f))
+    val outline = shape.createOutline(frameSize, layoutDirection, this)
+    val metal = brush ?: Brush.linearGradient(listOf(
+        tint.copy(alpha = tint.alpha * if (selected) 1f else .85f), tint.copy(alpha = tint.alpha * .30f), tint.copy(alpha = tint.alpha * .65f)),
+        Offset.Zero, Offset(size.width, size.height))
+    val innerInset = 3.5.dp.toPx()
+    val innerSize = Size((size.width - innerInset * 2).coerceAtLeast(0f), (size.height - innerInset * 2).coerceAtLeast(0f))
+    val inner = shape.createOutline(innerSize, layoutDirection, this)
+    val ornament = detailed && size.width >= 64.dp.toPx() && size.height >= 56.dp.toPx()
+    onDrawWithContent {
+        drawContent()
+        translate(inset, inset) { drawOutline(outline, metal, style = Stroke(stroke)) }
+        if (ornament) {
+            translate(innerInset, innerInset) { drawOutline(inner, tint.copy(alpha = tint.alpha * .18f), style = Stroke(.5.dp.toPx())) }
+            val cut = 10.dp.toPx()
+            val reach = 17.dp.toPx().coerceAtMost(size.width * .12f)
+            drawLine(tint.copy(alpha = .9f), Offset(cut, 1.5.dp.toPx()), Offset(cut + reach, 1.5.dp.toPx()), .8.dp.toPx())
+            drawLine(tint.copy(alpha = .7f), Offset(size.width - cut - reach, size.height - 1.5.dp.toPx()),
+                Offset(size.width - cut, size.height - 1.5.dp.toPx()), .8.dp.toPx())
+        }
+    }
+}
+
+internal fun roleLabel(type: CardType): String = when (type) {
+    CardType.ATTACK -> "Ataque"
+    CardType.POSTURE -> "Postura"
+    CardType.GUARD -> "Guarda"
+    CardType.CONTROL -> "Controle"
+    CardType.INSPIRATION -> "Inspiração"
+    CardType.BRIDGE -> "Ponte"
+    CardType.ULTIMATE -> "Supremo"
+}
+
+@Composable
+internal fun RoleIcon(type: CardType, modifier: Modifier = Modifier, tint: Color = LocalWorldVisualTheme.current.text) {
+    val resource = when (type) {
+        CardType.ATTACK -> R.drawable.ic_role_attack
+        CardType.POSTURE, CardType.GUARD -> R.drawable.ic_role_defense
+        CardType.CONTROL -> R.drawable.ic_role_control
+        CardType.INSPIRATION, CardType.ULTIMATE -> R.drawable.ic_role_inspiration
+        CardType.BRIDGE -> R.drawable.ic_role_bridge
+    }
+    Icon(painterResource(resource), roleLabel(type), modifier, tint = tint)
+}
+
+/** One face for the fan, queue, reader and playback. Tiny thumbnails omit type names. */
+@Composable
+internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
+    compact: Boolean = false, concealed: Boolean = false, selected: Boolean = false,
+    stateLabel: String? = null,
+    /** False leaves the plaque without the live title (the deck screen writes the name, readable, under the card). */
+    showTitle: Boolean = true,
+    /**
+     * 0.7.0 E1 (promoção e fusão no playback): nível que a carta tinha antes de subir. Com [artBlend] abaixo de 1 a arte desse nível
+     * fica embaixo e a do nível atual entra por cima ([cardArtLayers]). Null = sem troca, uma arte só.
+     */
+    artFromRank: CardRank? = null,
+    /** Opacidade da arte do nível atual sobre a de [artFromRank]: 0 = só a anterior, 1 = só a atual. */
+    artBlend: Float = 1f) {
+    val theme = LocalWorldVisualTheme.current
+    val type = when {
+        card.ultimate -> CardType.ULTIMATE
+        card.publicCardType != null || concealed -> card.publicCardType
+        else -> card.abilityId?.let { RulesetCatalogue.cardDefinition(it, card.rules).cardType } ?: CardType.ULTIMATE
+    }
+    val visibleName = if (concealed) "Carta da dupla" else card.name
+    // Arte do nível da carta (base quando o nível não tem arte própria, ou fora do combate: BattleCardVisual.baseArt).
+    val visibleAbility = card.abilityId.takeUnless { concealed }
+    val artLayers = visibleAbility?.let { id ->
+        cardArtLayers({ rank -> theme.assets.cardArtRes(id, rank) }, card.artRank, artFromRank.takeUnless { card.baseArt }, artBlend)
+    }
+    val artCrop = visibleAbility?.let { theme.assets.cardArtCrop(it) }
+    val art = artLayers?.let { replayCardArtPainter(it.topRes, artCrop) } ?: theme.assets.heroPainter(card.heroId)
+    // Uma carta escondida do parceiro não mostra ilustração: a do nível anterior nem é carregada.
+    val previousArt = artLayers?.underRes?.takeUnless { concealed }?.let { replayCardArtPainter(it, artCrop) }
+    BoxWithConstraints(modifier.semantics { contentDescription = "$visibleName, ${card.rank.displayName}" }, contentAlignment = Alignment.Center) {
+      val faceWidth = minOf(maxWidth, maxHeight / 1.5f)
+      BoxWithConstraints(Modifier.size(faceWidth, faceWidth * 1.5f)) {
+        val tiny = maxWidth < 34.dp
+        val small = maxWidth < 64.dp
+        val large = maxWidth >= 180.dp
+        // Approved Solvarra face: painted frame, one functional medallion and live horizontal title.
+        val cardWidth = maxWidth
+        val cardHeight = maxHeight
+        // The dark backing sits only behind the art window: across the whole face it showed through the frame's transparent margin as a
+        // dark band around every card (with the painted ink line, the "black mark"). Outside the frame silhouette the card is now clear.
+        Box(Modifier.offset(x = cardWidth * .045f, y = cardHeight * .045f).size(cardWidth * .91f, cardHeight * .78f)
+            .background(theme.background)) {
+            if (!concealed) {
+                // Troca de arte na promoção: a do nível anterior embaixo, a nova por cima, na mesma janela e com o mesmo recorte.
+                if (previousArt != null) Image(previousArt, null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize().testTag("card-art-previous"))
+                Image(art, "$visibleName · ilustração",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    alpha = if (previousArt != null) artLayers?.topAlpha ?: 1f else 1f,
+                    modifier = Modifier.fillMaxSize()
+                        .testTag("card-art:${card.abilityId?.name ?: "ULTIMATE"}"))
+            } else Image(theme.assets.heroPainter(card.heroId), null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .24f,
+                alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        }
+        Image(battleBitmapPainter(theme.assets.cardFrameRes),
+            if (card.ultimate) "Supremo" else "Rank ${card.rank.displayName}",
+            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+            colorFilter = paintedRankFilter(card.rank),
+            modifier = Modifier.fillMaxSize().testTag("card-rank:${card.physicalIds.firstOrNull() ?: card.name}"))
+        // Outer rim: the painted near-black outline of the frame, recoloured with the CardRim token (mask: scripts/art/make_card_rim_mask.py).
+        theme.assets.cardFrameRimRes?.let { rim ->
+            Image(battleBitmapPainter(rim), null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                colorFilter = ColorFilter.tint(GameColorTokens.CardRim), modifier = Modifier.fillMaxSize().testTag("card-rim"))
+        }
+        if (selected) Box(Modifier.fillMaxSize().padding(2.dp).border(2.dp, theme.text, GameShapes.Card)
+            .semantics { contentDescription = "Carta selecionada" })
+        if (!tiny) {
+            if (type != null) RoleIcon(type, Modifier.offset(x = cardWidth * .066f, y = cardHeight * .067f)
+                .size(cardWidth * .138f, cardHeight * .092f)
+                .testTag("card-role:${card.physicalIds.firstOrNull() ?: card.name}"), theme.text)
+            if (!small && showTitle) Box(Modifier.offset(x = cardWidth * .12f, y = cardHeight * .801f)
+                .size(cardWidth * .76f, cardHeight * .12f).clipToBounds(), contentAlignment = Alignment.Center) {
+                FittedCardTitle(if (concealed) type?.let(::roleLabel) ?: visibleName else visibleName, large)
+            }
+            if (!stateLabel.isNullOrEmpty() && !small) Text(stateLabel, color = theme.onParchment,
+                fontSize = if (large) 11.sp else 8.sp, lineHeight = if (large) 14.sp else 10.sp,
+                modifier = Modifier.align(Alignment.Center).background(theme.accent, GameShapes.Card).padding(horizontal = 4.dp, vertical = 2.dp))
+        }
+      }
+    }
+}
+
+/** Match the approved preview's metal treatments, filtering only the frame, never the art. */
+internal fun paintedRankFilter(rank: CardRank): ColorFilter? = when (rank) {
+    CardRank.GOLD -> null
+    CardRank.SILVER -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        .257f, .865f, .087f, 0f, -10.2f,
+        .257f, .865f, .087f, 0f, -10.2f,
+        .257f, .865f, .087f, 0f, -10.2f,
+        0f, 0f, 0f, 1f, 0f
+    )))
+    CardRank.BRONZE -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        .70f, .23f, .06f, 0f, 0f,
+        .16f, .61f, .07f, 0f, 0f,
+        .09f, .22f, .39f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )))
+}
+
+/** Measure live text inside the plaque; font scaling cannot push it into the filigree. */
+@Composable
+private fun FittedCardTitle(title: String, large: Boolean) {
+    val world = LocalWorldVisualTheme.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val bounds = with(density) { Constraints(maxWidth = maxWidth.roundToPx(), maxHeight = maxHeight.roundToPx()) }
+        val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+        val preferred = if (large) 16 else 10
+        val size = (preferred downTo 3).firstOrNull { value ->
+            !measurer.measure(title, base.copy(fontSize = value.sp, lineHeight = (value * 1.12f).sp),
+                maxLines = 1, softWrap = false, constraints = bounds).hasVisualOverflow
+        } ?: 3
+        Text(title, style = base.copy(fontSize = size.sp, lineHeight = (size * 1.12f).sp), maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().testTag("card-title"))
+    }
+}

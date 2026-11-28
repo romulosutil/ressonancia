@@ -1,0 +1,56 @@
+package br.com.ressonancia.prototype.ui
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.persistence.SaveRepository
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+class ApprovedCombatLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.waitForIdleSync()
+        val image = requireNotNull(instrument.uiAutomation.takeScreenshot())
+        val directory = File(instrument.targetContext.getExternalFilesDir(null), "approved-evidence").apply { mkdirs() }
+        try { File(directory,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) } }
+        finally { image.recycle() }
+    }
+
+    @Test fun naturalCombatUsesApprovedGroundedArtAndLabelsBelowEachEnemyWithoutChangingState() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val vm = RessonanciaViewModel(SaveRepository(File(context.cacheDir,"approved-${System.nanoTime()}").apply { mkdirs() }))
+        vm.startNewAdventure(GameMode.SOLO_BOT, HeroId.RHEN,20261019L)
+        vm.selectNarrativeOptionInSoloOrConfirm("vila")
+        compose.setContent { val state by vm.uiState.collectAsState(); RessonanciaTheme { CombatScreen(state,vm) } }
+        val before = vm.uiState.value.activeCombat!!
+        compose.onNodeWithTag("combat-menu").assertIsDisplayed()
+        compose.onNodeWithTag("combat-menu-move").assertDoesNotExist()
+        compose.onNodeWithTag("drop-slot:-1").assertDoesNotExist()
+        compose.onNodeWithText("Sua mão",substring=true).assertDoesNotExist()
+        for(enemy in before.enemies) {
+            val sprite = compose.onNodeWithTag("enemy-sprite:${enemy.instanceId}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val life = compose.onNodeWithTag("enemy-life:${enemy.instanceId}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Life belongs below the ground contact",life.top >= sprite.bottom-1f)
+            // 0.4.0: the wolf is no longer a 7-piece rig; like every enemy it is one painting with a contact shadow under the feet.
+            compose.onNodeWithTag("enemy-shadow:${enemy.instanceId}",useUnmergedTree=true).assertExists()
+        }
+        before.rhen.hand.forEach { card ->
+            compose.onNodeWithTag("card-role:${card.primaryPhysicalId}",useUnmergedTree=true).assertIsDisplayed()
+        }
+        compose.onNodeWithTag("action-budget",useUnmergedTree=true).assertContentDescriptionEquals("3 ações disponíveis")
+        capture("natural-wolves")
+        compose.onNodeWithTag("combat-menu").performClick()
+        compose.onNodeWithTag("combat-menu-move").assertIsDisplayed()
+        compose.onNodeWithText("Combinar").assertIsDisplayed()
+        capture("single-menu")
+        assertEquals(before,vm.uiState.value.activeCombat)
+    }
+}

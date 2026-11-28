@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Ressonancia" parent="android:Theme.Material.NoActionBar">
+        <!-- Cold-start fallback; RessonanciaTheme applies the active world at runtime. -->
+        <item name="android:windowBackground">#100D13</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#100D13</item>
+        <item name="android:statusBarColor">#100D13</item>
+        <item name="android:navigationBarColor">#100D13</item>
+    </style>
+</resources>
