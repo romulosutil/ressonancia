@@ -1,5 +1,6 @@
 package br.com.ressonancia.prototype.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -344,6 +348,8 @@ private fun optionPainter(adventure: AdventureState, option: SceneOptionProposal
     return remember(painter, tint) { TintedPainter(painter, tint.colorFilter) }
 }
 
+private val consequenceAccents = Regex("""(\+?\d+ Diamantes|Atravessou:|Com a relíquia:|Restaura toda a Vida|Cura \d+%)|Desistir:|Cada herói perde \d+%|Encontro contra""")
+
 /**
  * One choice of the scene. Tapping selects it; what it changes and the "Confirmar" button are pinned under the scrolling cards, so the choice is always one tap from commit. Used by the act
  * scene, the loaned-card pick and the blessing pick, so every choice states its consequence before it is final.
@@ -365,11 +371,11 @@ private fun JourneyChoiceCard(
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) world.accent else world.outline),
         modifier = Modifier.fillMaxWidth().testTag("scene-option:$tag").semantics { this.selected = selected }.clickable(onClick = onSelect)
     ) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.journeyInlay(world.accent, selected).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painter, null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(GameShapes.Card))
                 Column(Modifier.weight(1f)) {
-                    Text(title, color = world.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 19.sp)
+                    Text(title, fontFamily = GameDisplayFont, color = if (selected) world.accent else world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 19.sp)
                     if (caption != null) Text(caption, color = world.muted, fontSize = 11.sp, lineHeight = 13.sp)
                 }
                 if (badge != null) Text(badge, color = world.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -449,11 +455,11 @@ internal fun JourneySceneScreen(
     }
 
     Box(Modifier.fillMaxSize().background(world.background).testTag("narrated-scene")) {
-        Image(backdropPainter(world.assets.journeySceneBackgroundRes(act.sceneId)), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .62f), world.background.copy(alpha = .72f), world.background.copy(alpha = .96f)))))
+        Image(backdropPainter(world.assets.journeySceneBackgroundRes(act.sceneId)), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        JourneyAtmosphere(Modifier.fillMaxSize(), motionReduced || showMap || travelling)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).testTag("journey-scene"),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The narrator (0.5.0) must not push the options below the fold at 360x640 dp: its ▶/Ⅱ and "Voz" share the header row (already
+            // The narrator (0.5.0) must not push the options below the fold at 360x640 dp: its play/pause and "Voz" share the header row (already
             // 48 dp tall for "Início"; the blessings move under the act line) and the caption shares the Vida row, so it costs no extra row.
             val narrator = rememberJourneyNarrator(sceneKey, if (travelling) null else journeyNarrationClipId(adventure), narration)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -469,8 +475,8 @@ internal fun JourneySceneScreen(
                 onPlaySoundCue(PlaybackSoundCue.SELECT)
                 showMap = true
             }
-            val rhenLife = "♥ Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp}"
-            val ilsaLife = "♥ Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}"
+            val rhenLife = "Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp}"
+            val ilsaLife = "Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}"
             if (narrator != null) {
                 Row(Modifier.fillMaxWidth().testTag("journey-narrator"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -540,12 +546,24 @@ internal fun JourneySceneScreen(
             scene.options.firstOrNull { it.optionId == selectedId }?.let { chosen ->
                 Column(Modifier.fillMaxWidth().background(world.background.copy(alpha = .88f), GameShapes.Panel).padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("O que muda: ${optionConsequencePt(adventure, chosen, collection)}", color = world.text, fontSize = 12.sp, lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().testTag("journey-consequence"))
-                    volteriaChangesPt(adventure, chosen.optionId, volteriaUnlocked)?.let {
-                        Text(it, color = world.accent, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().testTag("journey-volteria-change"))
+                    Column(Modifier.fillMaxWidth().heightIn(max = 110.dp).verticalScroll(rememberScrollState())
+                        .journeyInlay(world.gold, true).padding(horizontal = 6.dp, vertical = 3.dp)) {
+                        val consequence = optionConsequencePt(adventure, chosen, collection)
+                        Text(buildAnnotatedString {
+                            withStyle(SpanStyle(color = world.gold, fontWeight = FontWeight.Bold)) { append("O que muda: ") }
+                            append(consequence)
+                            val start = length - consequence.length
+                            for (match in consequenceAccents.findAll(consequence)) {
+                                val color = if (match.groups[1] != null) world.gold else world.secondary
+                                addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold),
+                                    start + match.range.first, start + match.range.last + 1)
+                            }
+                        }, color = world.text, fontSize = 12.sp, lineHeight = 16.sp,
+                            modifier = Modifier.fillMaxWidth().testTag("journey-consequence"))
+                        volteriaChangesPt(adventure, chosen.optionId, volteriaUnlocked)?.let {
+                            Text(it, color = world.accent, fontSize = 12.sp, lineHeight = 16.sp,
+                                modifier = Modifier.fillMaxWidth().testTag("journey-volteria-change"))
+                        }
                     }
                     GameButton(onClick = { onSelectOption(chosen.optionId) }, enabled = choicesEnabled,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("journey-confirm:${chosen.optionId}")) { Text(confirmLabel) }
@@ -573,7 +591,7 @@ private fun PerkBlessingCard(tag: String, perk: JourneyPerk, selected: Boolean, 
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) color else color.copy(alpha = .55f)),
         modifier = Modifier.fillMaxWidth().testTag("scene-option:$tag").semantics { this.selected = selected }.clickable(onClick = onSelect)
     ) {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.journeyInlay(color, selected).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             PerkEmblem(perk, 52.dp, Modifier.testTag("perk-emblem:${perk.emblemKey}"))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -816,6 +834,29 @@ internal fun JourneyAdventureHost(
 ) {
     val adventure = uiState.adventure ?: return
     val journey = adventure.journey ?: return
+    val reduced = battleMotionReduced(narration.reducedMotion, systemAnimationsOff())
+    val route = journey.actIndex to journey.phase
+    AnimatedContent(route, transitionSpec = { gameSceneTransition(reduced, 210, 1) }, label = "journey-phase") { scene ->
+        val active = scene == route
+        var cached by remember { mutableStateOf(uiState) }
+        if (active) androidx.compose.runtime.SideEffect { cached = uiState }
+        Box(Modifier.fillMaxSize().departingScene(active)) {
+            JourneyPhaseContent(if (active) uiState else cached, viewModel, onPlaySoundCue,
+                if (active) narration else narration.copy(enabled = false), mapProgress)
+        }
+    }
+}
+
+@Composable
+private fun JourneyPhaseContent(
+    uiState: RessonanciaUiState,
+    viewModel: RessonanciaViewModel,
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit,
+    narration: NarrationHooks,
+    mapProgress: MutableIntState?
+) {
+    val adventure = uiState.adventure ?: return
+    val journey = adventure.journey ?: return
     val testLoanedCards = viewModel.testLoanedCardsFor(adventure, uiState.j4UnlockAllTechniquesForTest)
     when (journey.phase) {
         JourneyPhase.PUZZLE -> ProvaScreen(
@@ -871,6 +912,7 @@ internal fun JourneyAdventureHost(
         )
         // B5.9: the hero of the turn picks its técnica de Voltéria (Rhen, then Ilsa; in solo only the human hero).
         JourneyPhase.POST_FIGHT_LOAN_PICK -> JourneyPostFightLoanScreen(
+            reducedMotion = uiState.reducedMotionEnabled,
             adventure = adventure,
             notice = uiState.journeyNotice,
             onConfirm = { card ->

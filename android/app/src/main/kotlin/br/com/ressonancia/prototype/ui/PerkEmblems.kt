@@ -1,6 +1,11 @@
 package br.com.ressonancia.prototype.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import kotlin.math.ceil
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -68,9 +73,13 @@ internal fun perkAffinityLabelPt(affinity: PerkAffinity): String = when (affinit
 internal fun PerkEmblem(perk: JourneyPerk, size: Dp, modifier: Modifier = Modifier, describe: Boolean = true) {
     val tint = perkAffinityColor(perk.affinity)
     val shape = perkEmblemShape(perk.emblemKey)
-    Canvas(modifier.size(size).then(if (describe) Modifier.semantics { contentDescription = "Emblema: ${perk.namePt}" } else Modifier)) {
-        drawPerkMedallion(shape, tint)
-    }
+    Spacer(modifier.size(size).then(if (describe) Modifier.semantics { contentDescription = "Emblema: ${perk.namePt}" } else Modifier)
+        .drawWithCache {
+            val bounds = this.size
+            val image = ImageBitmap(ceil(bounds.width).toInt().coerceAtLeast(1), ceil(bounds.height).toInt().coerceAtLeast(1))
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(image), bounds) { drawPerkMedallion(shape, tint) }
+            onDrawBehind { drawImage(image) }
+        })
 }
 
 @Composable
@@ -79,10 +88,12 @@ internal fun PerkEmblem(id: JourneyPerkId, size: Dp, modifier: Modifier = Modifi
 
 /** A dark round medallion with a metal rim and the sigil in the affinity colour. */
 internal fun DrawScope.drawPerkMedallion(shape: PerkEmblemShape, tint: Color) {
-    val r = size.minDimension / 2
+    val radius = size.minDimension / 2
+    val r = radius * .83f
     val c = center
-    drawCircle(Brush.radialGradient(listOf(Color(0xFF26323F), Color(0xFF0E151D)), c, r), r, c)
-    drawCircle(Brush.linearGradient(listOf(tint, tint.copy(alpha = .35f), tint), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)),
+    drawCircle(Brush.radialGradient(listOf(tint, tint.copy(alpha = .53f), Color.Transparent), c, radius), radius, c)
+    drawCircle(Brush.radialGradient(listOf(androidx.compose.ui.graphics.lerp(tint, Color.DarkGray, .5f), Color(0xFF2D2A32), Color(0xFF0E151D)), c - Offset(.23f * r, .38f * r), r * 1.5f), r, c)
+    drawCircle(Brush.linearGradient(listOf(tint, Color(0xFFFFE5B5), tint, Color(0xFF3D2923), tint), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)),
         r - r * .06f, c, style = Stroke(r * .1f))
     drawCircle(tint.copy(alpha = .12f), r * .78f, c)
     drawSigil(shape, tint, c, r * .62f)

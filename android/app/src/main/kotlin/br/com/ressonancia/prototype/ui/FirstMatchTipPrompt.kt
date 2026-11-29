@@ -40,14 +40,15 @@ internal fun FirstMatchTipPrompt(tip: FirstMatchTip?, onAcknowledge: (String) ->
         return
     }
     Row(Modifier.fillMaxWidth().testTag("first-match-tip").semantics { contentDescription = tip.title }
-        .background(world.background.copy(alpha = .86f), GameShapes.Panel)
+        .border(1.dp, world.outline.copy(alpha = .5f), GameShapes.Panel)
+        .background(world.background.copy(alpha = .62f), GameShapes.Panel)
         .padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("? ${tip.title}", color = world.text, fontSize = 12.sp, lineHeight = 16.sp,
+        Text("? ${tip.title}", color = world.muted, fontSize = 12.sp, lineHeight = 15.sp,
             modifier = Modifier.weight(1f).clickable { expanded = true }
                 .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
                 .testTag("read-contextual-tip"))
         IconButton(onClick = { onAcknowledge(tip.key) }, modifier = Modifier.testTag("acknowledge-tip")
-            .semantics { contentDescription = "Entendi a dica" }) { Text("✓", color = world.accent, fontSize = 18.sp) }
+            .semantics { contentDescription = "Entendi a dica" }) { CombatGlyphIcon(CombatGlyph.DOWN, world.accent, Modifier.size(18.dp)) }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(width = 48.dp, height = 48.dp)
                 .semantics { contentDescription = "Opções das dicas" }) { Text("⋮", color = world.muted, fontSize = 20.sp) }

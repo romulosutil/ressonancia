@@ -102,11 +102,13 @@ internal fun DiamondBalanceChip(
 
 private val LEGACY_RETRY_SUMMARY_REGEX = Regex("""^Nova tentativa \(attempt_(\d+)\) com Vida cheia\.$""")
 
+private val retryId = Regex("""\battempt_(\d+)\b""")
+
 /** D4-13: traduz resumos legados (`attempt_N` / "Vida cheia") para texto amigável na tela inicial. */
 internal fun homeResumeSummaryPt(summaryPt: String): String =
     LEGACY_RETRY_SUMMARY_REGEX.matchEntire(summaryPt)?.let { match ->
         "Combate em andamento (tentativa ${match.groupValues[1]})."
-    } ?: summaryPt
+    } ?: retryId.replace(summaryPt) { "tentativa ${it.groupValues[1]}" }
 
 @Composable
 private fun HomeMenu(
@@ -149,7 +151,7 @@ private fun HomeMenu(
             }
         }
         if (adv != null && !finished) {
-            val rulesNote = if (PlaytestRules.isActive(adv.rulesetVersion)) " · Regras de teste" else ""
+            val rulesNote = if (BuildConfig.DEBUG && PlaytestRules.isActive(adv.rulesetVersion)) " · Regras de teste" else ""
             GameButton(onClick = onContinueClick, modifier = Modifier.fillMaxWidth().testTag("home-continue")) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Continuar aventura", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -956,9 +958,9 @@ fun ReportAndSettingsScreen(
                 TextButton(onClick = { showReportDetails = !showReportDetails }) {
                     Text(if (showReportDetails) "Ocultar conteúdo do relatório" else "O que consta no relatório?", color = world.accent)
                 }
-                if (report != null) PlaytestRulesBadge(report.rulesetVersion)
+                if (BuildConfig.DEBUG && report != null) PlaytestRulesBadge(report.rulesetVersion)
                 if (showReportDetails) Text(
-                    text = "Guarda o caminho da aventura, as tentativas e o que aconteceu nas jogadas: Centelhas, Supremos, combos e ações que falharam. Inclui a versão das regras (${report?.rulesetVersion ?: PlaytestRules.forNewAdventure(uiState.playtestRulesEnabled, uiState.j4TechniquesEnabled).rulesetVersion}) e o código de sessão para investigar problemas.",
+                    text = "Guarda o caminho da aventura, as tentativas e o que aconteceu nas jogadas: Centelhas, Supremos, combos e ações que falharam. Você escolhe quando compartilhar o relatório.",
                     color = world.text,
                     fontSize = 12.sp
                 )

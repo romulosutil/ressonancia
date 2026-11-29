@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.prototype.AppLinks
 import br.com.ressonancia.prototype.BuildConfig
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
@@ -30,7 +29,6 @@ import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
 @Composable
 internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
     val world = LocalWorldVisualTheme.current
-    val rules = RulesetCatalogue.closedTestJourneyRuleset
     val uriHandler = LocalUriHandler.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ExcludeDialogFromScrollCapture()
@@ -72,11 +70,6 @@ internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         fontFamily = GameDisplayFont
                     )
-                    Text(
-                        text = "Código da versão: ${BuildConfig.VERSION_CODE} · Regras da jornada: ${rules.rulesetVersion}",
-                        color = world.muted,
-                        fontSize = 13.sp
-                    )
                     EloDivider(Modifier.fillMaxWidth())
                     Text(
                         text = "Política de privacidade",
@@ -104,18 +97,6 @@ internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
                         lineHeight = 18.sp,
                         modifier = Modifier.testTag("about-privacy-policy-url")
                     )
-                    GameOutlinedButton(
-                        onClick = {
-                            // Sem navegador instalado, a URL continua visível no texto acima.
-                            runCatching { uriHandler.openUri(AppLinks.PRIVACY_POLICY_URL) }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("about-privacy-policy-link")
-                    ) {
-                        Text("Ler a política completa no navegador", fontWeight = FontWeight.SemiBold)
-                    }
                     EloDivider(Modifier.fillMaxWidth())
                     Text(
                         text = "Como enviar feedback no Teste Fechado",
@@ -132,13 +113,26 @@ internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
+                    GameButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Entendi", fontWeight = FontWeight.Bold)
+                    }
                 }
-                GameButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
+                GameOutlinedButton(
+                    onClick = {
+                        // Sem navegador instalado, a URL continua visível no texto acima.
+                        runCatching { uriHandler.openUri(AppLinks.PRIVACY_POLICY_URL) }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("about-privacy-policy-link")
                 ) {
-                    Text("Entendi", fontWeight = FontWeight.Bold)
+                    Text("Ler a política completa no navegador", fontWeight = FontWeight.SemiBold)
                 }
+
             }
         }
     }

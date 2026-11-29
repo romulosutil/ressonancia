@@ -167,6 +167,7 @@ class CollectionAndDeckScreensTest {
 
     @Test fun deckScreenForTwoHeroesFitsWithoutScrollingAndShowsFixedBridges() {
         compose.setContent { DeckHost(HeroId.entries) }
+        captureJourneyScreen("deck")
         assertNeedsNoScroll("deck-scroll")
         for (tag in listOf("deck-tab:RHEN", "deck-tab:ILSA", "deck-bridge", "deck-synergy-panel", "deck-confirm", "deck-card:IMPACTO_ALVORECER"))
             compose.onNodeWithTag(tag).assertIsDisplayed()
@@ -199,6 +200,8 @@ class CollectionAndDeckScreensTest {
     @Test fun synergyPanelUpdatesWhenTheDeckChanges() {
         compose.setContent { DeckHost(HeroId.entries) }
         compose.onNodeWithTag("deck-synergy-panel").assertIsDisplayed()
+        val linked = compose.onNodeWithTag("deck-card:IMPACTO_ALVORECER").fetchSemanticsNode()
+        assertTrue(linked.config[SemanticsProperties.ContentDescription].any { it.contains("em sinergia com Ilsa") })
         // Base decks already pair Ilsa's control with Rhen's attack; removing every Ilsa card leaves nothing to pair.
         compose.onNodeWithTag("deck-tab:ILSA").performClick()
         for (id in CollectionCatalogue.baseAbilities(HeroId.ILSA)) compose.onNodeWithTag("deck-card:${id.name}").performClick()

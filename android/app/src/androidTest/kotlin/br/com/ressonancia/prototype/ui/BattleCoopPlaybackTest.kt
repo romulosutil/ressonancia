@@ -24,13 +24,13 @@ import org.junit.Test
 class BattleCoopPlaybackTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun partnerPlayedCardIsRevealedWhileRemainingHandStaysConcealed() {
+    @Test fun partnerPlayedCardIsRevealedWithoutShowingPlayerMiniHands() {
         showIlsaAttack(reduced = false, progress = .65f)
         compose.onNodeWithTag("battle-effect-card").assertIsDisplayed()
         compose.onNodeWithText("Ilsa · Com você").assertIsDisplayed()
         assertEquals(1, compose.onAllNodesWithTag("card-art:PRISAO_CRISTAL", useUnmergedTree = true)
             .fetchSemanticsNodes().size)
-        assertTrue(compose.onAllNodesWithContentDescription("Carta da dupla, Bronze").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, compose.onAllNodesWithContentDescription("Carta da dupla, Bronze").fetchSemanticsNodes().size)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(context.getExternalFilesDir(null), "design-evidence").apply { mkdirs() }
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
@@ -59,7 +59,7 @@ class BattleCoopPlaybackTest {
         compose.setContent {
             RessonanciaTheme {
                 BattlefieldStage(frame.after, HeroId.RHEN, reduced, Modifier.fillMaxSize(),
-                    frame = frame, progress = { progress }, showHands = true)
+                    frame = frame, progress = { progress }, playbackMode = true)
             }
         }
     }

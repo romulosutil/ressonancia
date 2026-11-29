@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
@@ -14,8 +15,10 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
+import br.com.ressonancia.core.model.CombatDomainEvent
 import br.com.ressonancia.core.model.CombatState
 import br.com.ressonancia.core.model.HeroId
+import br.com.ressonancia.core.model.TurnResolutionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -24,7 +27,7 @@ internal val LocalBattleArtwork = staticCompositionLocalOf<BattleArtwork?> { nul
 
 /** Keeps the same bitmaps while the fight moves from planning to replay and then to the outcome. */
 internal class BattleArtwork(private val resources: Resources) {
-    private val images = object : LruCache<Int, Bitmap>(48 * 1024 * 1024) {
+    private val images = object : LruCache<Int, Bitmap>(64 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
     }
 
@@ -38,37 +41,56 @@ internal class BattleArtwork(private val resources: Resources) {
 }
 
 @Composable
-internal fun PrepareBattleArtwork(
+internal fun prepareBattleArtwork(
     artwork: BattleArtwork,
     assets: WorldVisualAssets,
     combat: CombatState?,
-    journeySceneId: String?
-) {
-    if (combat == null) return
+    journeySceneId: String?,
+    replay: TurnResolutionResult?
+): Boolean {
+    if (combat == null) return false
     val background = assets.combatBackdropRes(combat.enemies, journeySceneId)
-    val visiblePoses = combat.enemies.distinctBy { it.kind to it.isPhase2 }.map { enemy ->
-        assets.enemyVisualSpec(enemy.kind).art(if (enemy.isPhase2) EnemyPose.FASE2_ESPERA else EnemyPose.ESPERA)
-    }
-    val resources = buildSet {
-        add(assets.cardFrameRes)
-        assets.cardFrameRimRes?.let(::add)
-        add(assets.primaryButtonRes)
-        add(assets.slatePanelRes)
-        if (VolteriaBackdrop.ofRes(background) == null) add(background)
-        for (hero in HeroId.entries) add(assets.heroPortraitRes(hero))
-        for (pose in visiblePoses) {
-            add(pose.spriteRes)
-            pose.glowRes?.let(::add)
+    val enemies = combat.enemies.map { it.kind to it.isPhase2 }.distinct()
+    val enteringPhaseTwo = replay?.events?.any { it is CombatDomainEvent.BossPhase2Entered } == true
+    val resources = remember(assets, background, enemies, enteringPhaseTwo) {
+        buildSet {
+            fun addPose(spec: EnemyVisualSpec, pose: EnemyPose) {
+                val art = spec.art(pose)
+                add(art.spriteRes)
+                art.glowRes?.let(::add)
+            }
+            for ((kind, phaseTwo) in enemies) {
+                val spec = assets.enemyVisualSpec(kind)
+                addPose(spec, if (phaseTwo) EnemyPose.FASE2_ESPERA else EnemyPose.ESPERA)
+                addPose(spec, if (phaseTwo) EnemyPose.FASE2_PREPARO else EnemyPose.PREPARO)
+                addPose(spec, EnemyPose.GOLPE)
+                if (!phaseTwo) addPose(spec, EnemyPose.FERIDO)
+                if (enteringPhaseTwo && spec.role == EnemyRole.CHEFE) {
+                    addPose(spec, EnemyPose.FASE2_ESPERA)
+                    addPose(spec, EnemyPose.FASE2_PREPARO)
+                }
+            }
+            add(assets.cardFrameRes)
+            assets.cardFrameRimRes?.let(::add)
+            add(assets.primaryButtonRes)
+            add(assets.slatePanelRes)
+            add(VolteriaBackdrop.ofRes(background)?.combatPainting ?: background)
+            for (hero in HeroId.entries) add(assets.heroPortraitRes(hero))
+            addAll(br.com.ressonancia.prototype.ui.vfx.VFX_SPRITE_DRAWABLE_RES)
+            addAll(br.com.ressonancia.prototype.ui.vfx.ROLE_ICON_PAINTED_RES)
         }
     }
-    LaunchedEffect(artwork, resources) {
+    val prepared = remember(artwork, resources) { mutableStateOf(false) }
+    LaunchedEffect(prepared) {
         withContext(Dispatchers.IO) {
             for (resource in resources) {
                 ensureActive()
                 artwork.bitmap(resource)?.prepareToDraw()
             }
         }
+        prepared.value = true
     }
+    return prepared.value
 }
 
 @Composable

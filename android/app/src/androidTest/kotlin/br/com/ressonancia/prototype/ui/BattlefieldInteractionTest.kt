@@ -136,12 +136,13 @@ class BattlefieldInteractionTest {
         compose.onNodeWithTag("card-art:IMPACTO_ALVORECER", useUnmergedTree = true).assertExists()
     }
 
-    @Test fun playbackHandsKeepUnplayedPartnerCardsConcealed() {
+    @Test fun playbackStageOmitsPlayerMiniHands() {
         val state = ReferenceScenarios.createVisualCombatScenario()
         compose.setContent {
-            RessonanciaTheme { BattlefieldStage(state, HeroId.RHEN, true, Modifier.fillMaxSize(), showHands = true) }
+            RessonanciaTheme { BattlefieldStage(state, HeroId.RHEN, true, Modifier.fillMaxSize(), playbackMode = true) }
         }
-        assertEquals(6, compose.onAllNodesWithContentDescription("Carta da dupla, Bronze").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription("Carta da dupla, Bronze").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithContentDescription("Prisão de Cristal, Bronze").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription("Impacto do Alvorecer, Bronze").fetchSemanticsNodes().size)
     }
 }

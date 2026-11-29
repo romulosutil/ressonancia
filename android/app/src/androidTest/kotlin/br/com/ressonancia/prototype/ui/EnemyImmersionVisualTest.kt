@@ -56,7 +56,7 @@ class EnemyImmersionVisualTest {
             val style = world.assets.ambientParticleStyle(backdrop)
             var floorY by remember { mutableFloatStateOf(0f) }
             Box(Modifier.size(360.dp, 640.dp).background(world.background)) {
-                BattleSceneBackdrop(backdrop, null, floorY, Modifier.fillMaxSize(), world.assets.combatGroundFraction(backdrop))
+                BattleSceneBackdrop(backdrop, null, floorY, Modifier.fillMaxSize(), world.assets.combatGroundFraction(backdrop), reduced)
                 Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Spacer(Modifier.height(44.dp))
                     BattlefieldStage(state.value, HeroId.RHEN, reduced, Modifier.fillMaxWidth().weight(1f),
@@ -66,6 +66,56 @@ class EnemyImmersionVisualTest {
                 }
             }
         } }
+    }
+
+    @Test fun validHoverAndPartnerResonanceRemainVisibleWithoutMotionAtLargeFont() {
+        val state = combat(EnemyKind.ECO_LOBO, EnemyKind.ECO_LOBO)
+        val id = state.enemies.first().instanceId
+        val valid = mutableStateOf(false)
+        val guarded = mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.5f)) {
+                RessonanciaTheme {
+                    // PixelCopy on API 26 retains the destination beneath translucent pixels.
+                    // Provide the same opaque surface as the battle screen.
+                    Box(Modifier.size(360.dp, 640.dp).background(LocalWorldVisualTheme.current.background)) {
+                        val combat = if (guarded.value) state.copy(ilsa = state.ilsa.copy(guard = 8)) else state
+                        BattlefieldStage(combat, HeroId.RHEN, true, Modifier.fillMaxSize(),
+                            highlightedEnemyId = id, isValidHover = valid.value, partnerArmed = valid.value,
+                            draggedElement = androidx.compose.ui.graphics.Color.Cyan)
+                    }
+                }
+            }
+        }
+        // Allow measurement of the overhead labels and ground baseline to settle.
+        compose.mainClock.advanceTimeBy(320)
+        val portrait = compose.onNodeWithTag("battle-hero:ILSA").assertIsDisplayed()
+        val sprite = compose.onNodeWithTag("enemy-sprite:$id").assertIsDisplayed()
+        val beforePortrait = portrait.captureToImage().asAndroidBitmap()
+        val beforeSprite = sprite.captureToImage().asAndroidBitmap()
+        compose.runOnIdle { valid.value = true }
+        compose.mainClock.advanceTimeBy(320)
+        val afterPortrait = portrait.captureToImage().asAndroidBitmap()
+        val afterSprite = sprite.captureToImage().asAndroidBitmap()
+        assertFalse(beforePortrait.sameAs(afterPortrait))
+        assertFalse(beforeSprite.sameAs(afterSprite))
+        compose.mainClock.advanceTimeBy(800)
+        val laterSprite = sprite.captureToImage().asAndroidBitmap()
+        val laterPortrait = portrait.captureToImage().asAndroidBitmap()
+        val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "immersion-evidence")
+        folder.mkdirs()
+        for ((name, image) in listOf("alvo-parceiro" to afterSprite, "alvo-parceiro-estavel" to laterSprite,
+            "retrato-parceiro" to afterPortrait, "retrato-parceiro-estavel" to laterPortrait)) {
+            File(folder, "$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertTrue("A iluminação do alvo deve permanecer estática", afterSprite.sameAs(laterSprite))
+        assertTrue("O elo dos retratos deve permanecer estático", afterPortrait.sameAs(laterPortrait))
+        compose.runOnIdle { guarded.value = true }
+        compose.mainClock.advanceTimeBy(320)
+        assertFalse(afterPortrait.sameAs(portrait.captureToImage().asAndroidBitmap()))
+        compose.onNodeWithTag("ambient-particles").assertDoesNotExist()
     }
 
     @Test fun kaelCarga2ShowsTheRingAndTheGlowWithoutTheJuizoSignals() {
@@ -208,7 +258,7 @@ class EnemyImmersionVisualTest {
         compose.mainClock.advanceTimeBy(160)
         capture("derrota-dissolve-b")
         compose.mainClock.advanceTimeBy(1200)
-        compose.onNodeWithText("✓ Vencido", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Vencido", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("enemy-sprite:$victim").assertExists()
         capture("derrota-final")
     }
@@ -223,7 +273,7 @@ class EnemyImmersionVisualTest {
         compose.mainClock.advanceTimeBy(300)
         capture("derrota-movimento-reduzido")
         compose.mainClock.advanceTimeBy(1200)
-        compose.onNodeWithText("✓ Vencido", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Vencido", useUnmergedTree = true).assertExists()
     }
 
     @Test fun enemyAlreadyDefeatedWhenTheScreenOpensStartsFaded() {
@@ -232,7 +282,7 @@ class EnemyImmersionVisualTest {
         compose.mainClock.autoAdvance = false
         show(state, R.drawable.bg_rastros_combat, reduced = false)
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithText("✓ Vencido", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Vencido", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("enemy-charge-ring:${dead.enemies.single().instanceId}", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -287,7 +337,7 @@ class EnemyImmersionVisualTest {
         compose.mainClock.advanceTimeBy((duration * .38).toLong())
         capture("derrota-${kind.name.lowercase()}-meio")
         compose.mainClock.advanceTimeBy(duration.toLong())
-        compose.onNodeWithText("✓ Vencido", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Vencido", useUnmergedTree = true).assertExists()
     }
 
     @Test fun stoneDefeatCrumblesIntoBlocks() = defeatCapture(EnemyKind.SENTINELA_LASCA, R.drawable.bg_rastros_combat)

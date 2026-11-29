@@ -16,9 +16,6 @@ internal const val SYNC_PREVIEW_SUFFIX_PT = "em sincronia"
 /** "no fim do turno": the golpe adiado value of a preview ("10 no fim do turno"). */
 internal const val DELAYED_PREVIEW_SUFFIX_PT = "no fim do turno"
 
-/** The hourglass of a marked enemy (short, legible at 360 dp beside 🔥 and ✧). */
-internal const val DELAYED_MARK_ICON = "⏳"
-
 /** True when [preview] carries a value only the cards of Voltéria have (Sincronia or golpe adiado). */
 internal fun hasVolteriaPreview(preview: LegalEnemyTargetPreview): Boolean = preview.syncDamage != null || preview.delayedDamage != null
 
@@ -50,16 +47,12 @@ private fun markShortName(sourceLabelPt: String): String = sourceLabelPt.substri
 /** The full name of the card that marked an enemy ("Sentença em Contagem (Prata)" -> "Sentença em Contagem"). */
 private fun markName(sourceLabelPt: String): String = sourceLabelPt.substringBefore(" (").ifBlank { sourceLabelPt }
 
-/**
- * The chip of a marked enemy for the status lines: "⏳ Sentença" (one mark), "⏳ Sentença ×2"; [tight] (three lanes, the boss bar) only the
- * hourglass and the count. Null when [enemy] carries no mark or is down.
- */
+/** Rótulo junto à ampulheta desenhada no HUD. */
 internal fun delayedMarkChipPt(enemy: EnemyCombatState, tight: Boolean = false): String? {
     val marks = enemy.delayedStrikes
     if (marks.isEmpty() || !enemy.isAlive) return null
     val count = if (marks.size > 1) " ×${marks.size}" else ""
-    return if (tight) "$DELAYED_MARK_ICON${marks.size.takeIf { it > 1 }?.let { "×$it" } ?: ""}"
-    else "$DELAYED_MARK_ICON ${markShortName(marks.first().sourceLabelPt)}$count"
+    return (if (tight) "Marca" else markShortName(marks.first().sourceLabelPt)) + count
 }
 
 /** The long line of a marked enemy (help panel, TalkBack): "Sentença em Contagem de Ilsa: detona no fim do turno". Null without a mark. */

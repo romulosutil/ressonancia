@@ -160,4 +160,46 @@ class CombatTouchDragTest {
         assertEquals(CombatDropDestination.Enemy("left"), findCombatDropDestination(Offset(80f, 50f), "a", hand, bounds, emptyMap()))
         assertEquals(CombatDropDestination.Enemy("right"), findCombatDropDestination(Offset(120f, 50f), "a", hand, bounds, emptyMap()))
     }
+
+    @Test fun `hit slop and magnetic arena snap capture single target while outside still cancels`() {
+        val hand = listOf(card("a"))
+        val enemyRect = Rect(120f, 60f, 220f, 200f)
+        val arena = Rect(0f, 0f, 360f, 360f)
+        val targets = mapOf("enemy:e1" to enemyRect, "hand" to Rect(0f, 400f, 360f, 560f))
+        val valid = setOf<CombatDropDestination>(CombatDropDestination.Enemy("e1"))
+
+        // Within hitSlopPx (e.g. 24px outside enemy box): snaps to e1.
+        assertEquals(
+            CombatDropDestination.Enemy("e1"),
+            findCombatDropDestination(Offset(105f, 120f), "a", hand, targets, emptyMap(), hitSlopPx = 28f, validDestinations = valid)
+        )
+        // Anywhere inside the arena when there is a single valid combat target: magnetic capture.
+        assertEquals(
+            CombatDropDestination.Enemy("e1"),
+            findCombatDropDestination(Offset(20f, 300f), "a", hand, targets, emptyMap(), hitSlopPx = 28f, arenaBounds = arena, validDestinations = valid)
+        )
+        // Outside arena and outside hand: still cancels cleanly.
+        assertEquals(
+            CombatDropDestination.Outside,
+            findCombatDropDestination(Offset(-40f, 450f), "a", hand, targets, emptyMap(), hitSlopPx = 28f, arenaBounds = arena, validDestinations = valid)
+        )
+    }
+
+    @Test fun `magnetic arena chooses nearest horizontal enemy lane when two targets exist`() {
+        val hand = listOf(card("a"))
+        val arena = Rect(0f, 0f, 360f, 360f)
+        val targets = mapOf(
+            "enemy:e1" to Rect(20f, 60f, 140f, 200f),
+            "enemy:e2" to Rect(220f, 60f, 340f, 200f)
+        )
+        val valid = setOf<CombatDropDestination>(CombatDropDestination.Enemy("e1"), CombatDropDestination.Enemy("e2"))
+        assertEquals(
+            CombatDropDestination.Enemy("e1"),
+            findCombatDropDestination(Offset(60f, 320f), "a", hand, targets, emptyMap(), arenaBounds = arena, validDestinations = valid)
+        )
+        assertEquals(
+            CombatDropDestination.Enemy("e2"),
+            findCombatDropDestination(Offset(290f, 320f), "a", hand, targets, emptyMap(), arenaBounds = arena, validDestinations = valid)
+        )
+    }
 }

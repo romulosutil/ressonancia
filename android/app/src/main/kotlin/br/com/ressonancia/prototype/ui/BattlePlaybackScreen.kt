@@ -1,6 +1,16 @@
 package br.com.ressonancia.prototype.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -9,15 +19,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.center
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,8 +42,10 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.ui.vfx.vfxTwoFrameFlash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,7 +66,10 @@ internal fun BattlePlaybackScreen(
     onContinue: () -> Unit,
     onConnection: (() -> Unit)? = null,
     publicPartnerHand: List<PartnerCardPublicView>? = null,
-    journeySceneId: String? = null
+    journeySceneId: String? = null,
+    sharedBackdrop: Boolean = false,
+    playbackActive: Boolean = true,
+    onBackdropCamera: ((() -> Offset) -> Unit)? = null
 ) {
     val reduced = battleMotionReduced(reducedMotionEnabled, systemAnimationsOff())
     val world = LocalWorldVisualTheme.current
@@ -80,10 +102,18 @@ internal fun BattlePlaybackScreen(
     val progress = remember(result.resultId, index, reduced, duration, hitstop) {
         { if (reduced) 1f else battleProgress(elapsed, duration, hitstop) }
     }
+    val backdropCamera = remember(frame, progress, reduced) {
+        val strength = if (reduced) 0f else arenaCameraStrength(frame)
+        val focus = arenaCameraFocusX(frame) - .5f
+        {
+            val push = if (strength == 0f) 0f else arenaCameraPush(progress()) * strength
+            Offset(focus * push, push)
+        }
+    }
+    if (playbackActive && onBackdropCamera != null) SideEffect { onBackdropCamera(backdropCamera) }
     val impactFlash = remember(result.resultId, index, reduced, duration) {
         {
-            val sinceContact = elapsed - duration * BATTLE_IMPACT
-            if (reduced || sinceContact !in 0f..28f) 0f else 1f - sinceContact / 28f
+            if (reduced) 0f else vfxTwoFrameFlash(elapsed - duration * BATTLE_IMPACT)
         }
     }
     val committed by remember(progress) { derivedStateOf { progress() >= BATTLE_IMPACT } }
@@ -92,9 +122,14 @@ internal fun BattlePlaybackScreen(
     }
     val resources = LocalContext.current.resources
     val assets = world.assets
-    val artwork = remember(resources, assets, result.resultId) { ReplayArtwork(resources) }
-    LaunchedEffect(artwork, frames, activeHeroId) {
-        withContext(Dispatchers.IO) { artwork.prepare(assets, frames, cutIns.values, activeHeroId) }
+    val preparedArtwork = LocalPreparedReplayArtwork.current?.takeIf {
+        it.resultId == result.resultId && it.viewer == activeHeroId && publicPartnerHand == null
+    }
+    val artwork = preparedArtwork?.artwork ?: remember(resources, assets, result.resultId) { ReplayArtwork(resources) }
+    if (preparedArtwork == null) {
+        LaunchedEffect(artwork, frames, activeHeroId) {
+            withContext(Dispatchers.IO) { artwork.prepare(assets, frames, cutIns.values, activeHeroId) }
+        }
     }
     val latestSfx by rememberUpdatedState(LocalEnemySfx.current)
     val latestSound by rememberUpdatedState(onPlaySoundCue)
@@ -102,18 +137,20 @@ internal fun BattlePlaybackScreen(
     val stopTacticalSfx = LocalStopBattleSfx.current
     val latestUpdate by rememberUpdatedState(onUpdateStepIndex)
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) isPlaying = false }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+    if (playbackActive) {
+        DisposableEffect(owner) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) isPlaying = false }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+        DisposableEffect(isPlaying, showDetails) {
+            if (!isPlaying || showDetails) stopTacticalSfx()
+            onDispose { stopTacticalSfx() }
+        }
     }
-    DisposableEffect(isPlaying, showDetails) {
-        if (!isPlaying || showDetails) stopTacticalSfx()
-        onDispose { stopTacticalSfx() }
-    }
-    BackHandler { isPlaying = false }
-    LaunchedEffect(result.resultId, index, isPlaying, speedMultiplier, reduced, showDetails) {
-        if (!isPlaying || showDetails || frame == null) return@LaunchedEffect
+    BackHandler(enabled = playbackActive) { isPlaying = false }
+    LaunchedEffect(result.resultId, index, isPlaying, speedMultiplier, reduced, showDetails, playbackActive) {
+        if (!playbackActive || !isPlaying || showDetails || frame == null) return@LaunchedEffect
         val count = if (reduced) 1 else hitCount
         fun playThrough(beat: Int) {
             while (playedBeat < beat) {
@@ -157,8 +194,8 @@ internal fun BattlePlaybackScreen(
     val perkMs = PERK_BADGE_MS / speedMultiplier.coerceAtLeast(1)
     var perkSoundOrdinal by remember(result.resultId) { mutableIntStateOf(-1) }
     var perkElapsed by remember(result.resultId, perkHead?.ordinal) { mutableFloatStateOf(0f) }
-    LaunchedEffect(result.resultId, perkHead?.ordinal, isPlaying, showDetails, speedMultiplier, frame == null) {
-        if (perkHead != null && isPlaying && !showDetails && frame != null) {
+    LaunchedEffect(result.resultId, perkHead?.ordinal, isPlaying, showDetails, speedMultiplier, frame == null, playbackActive) {
+        if (playbackActive && perkHead != null && isPlaying && !showDetails && frame != null) {
             if (perkSoundOrdinal != perkHead.ordinal) {
                 latestSound(PlaybackSoundCue.PROMOTE)
                 perkSoundOrdinal = perkHead.ordinal
@@ -173,125 +210,347 @@ internal fun BattlePlaybackScreen(
         }
     }
     val state = remember(result, frames, index, committed) { CombatPresentation.stateAt(result, frames, index, committed) }
-    var groundBaseline by remember(result.resultId) { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().background(world.background).testTag("battle-playback")) {
-        val backdropRes = world.assets.combatBackdropRes(state.enemies, journeySceneId)
-        BattleSceneBackdrop(backdropRes, null, groundBaseline, Modifier.fillMaxSize(),
-            world.assets.combatGroundFraction(backdropRes), reducedMotion = reduced,
-            motionRunning = isPlaying && !showDetails, cameraFrame = frame, cameraProgress = progress)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .70f), world.background.copy(alpha = .13f), world.background.copy(alpha = .94f)))))
-        PhaseWarmGrade(state.enemies.any { it.isAlive && it.isPhase2 }, Modifier.fillMaxSize(), phaseGradeTintOf(state.enemies))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 0.5.1: in a local boss fight the boss bar takes the place of the turn label, so the boss stands on the whole stage. In a remote
-            // room the "Conexão" button needs that width: the bar stays at the top of the stage there.
-            val boss = bossOf(state.enemies) { world.assets.enemyVisualSpec(it) }
-            val bossInHeader = boss != null && onConnection == null
-            Row(Modifier.fillMaxWidth().zIndex(1f).background(world.background.copy(alpha = .55f), GameShapes.Panel), verticalAlignment = Alignment.CenterVertically) {
-                if (boss != null && bossInHeader) BossBarSlot(boss, state.turnNumber, null, Modifier.weight(1f), compact = true,
-                    frostTurnsLeft = enemyFrostTurnsLeft(state, boss))
-                else Text("Turno ${result.turnNumber} · ${if (frame == null) "Concluído" else "Em combate"}", fontSize = 15.sp,
-                    color = world.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                // Narrower buttons next to the boss bar (still 48 dp tall).
-                val buttonPadding = if (bossInHeader) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding
-                TextButton(onClick = { onToggleSpeedMultiplier(if (speedMultiplier == 1) 2 else 1) }, contentPadding = buttonPadding,
-                    modifier = if (bossInHeader) Modifier.widthIn(min = 44.dp) else Modifier) { Text("${speedMultiplier}x") }
-                TextButton(onClick = { isPlaying = false; showDetails = true }, contentPadding = buttonPadding) { Text("Histórico") }
-                if (onConnection != null) TextButton(onClick = { isPlaying = false; onConnection() },
-                    modifier = Modifier.testTag("remote-connection")) { Text("Conexão") }
+    val display = LocalConfiguration.current
+    var groundBaseline by remember(result.resultId, display.screenWidthDp, display.screenHeightDp, display.fontScale) {
+        mutableFloatStateOf(0f)
+    }
+    val replayAnchors = remember(result.resultId) { BattleOverlayAnchors() }
+    val enemyStrike = frame?.event as? CombatDomainEvent.DamageDealtToHero
+    val impactStyle = enemyStrike?.let { strike ->
+        frame.before.enemies.firstOrNull { it.instanceId == strike.sourceEnemyId }
+            ?.let { world.assets.enemyVisualSpec(it.kind).personality.attack.style }
+    }
+    Box(Modifier.fillMaxSize().then(if (sharedBackdrop) Modifier else Modifier.background(world.background)).testTag("battle-playback")
+        .onGloballyPositioned { replayAnchors.viewport = it.battleLayoutRect() }) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            if (!reduced && enemyStrike != null) {
+                val since = (progress() - BATTLE_IMPACT) * duration / 1000f
+                val heavy = impactStyle == AttackStyle.GROUND_SLAM
+                val shake = stageShakeDp(if (heavy) 8f else 4f, since, false).dp.toPx()
+                translationX = shake * (if (enemyStrike.targetHeroId == HeroId.RHEN) -.55f else .55f)
+                translationY = shake * if (heavy) 1f else .34f
             }
-            // Sobrecarga (0.6.0 Etapa 4): the Rede follows the turn being played back (not tappable here).
-            GridMeterStrip(state, RulesetCatalogue.configFor(state), onOpenHelp = null, overloadPulse = {
-                if (reduced || frame?.event !is CombatDomainEvent.OverloadStarted) 0f else battleImpactPulse(progress())
-            })
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                CompositionLocalProvider(LocalReplayArtwork provides artwork, LocalBattleImpactFlash provides impactFlash) {
-                    BattlefieldStage(state, activeHeroId, reduced, Modifier.fillMaxSize(), frame = frame,
-                        progress = progress, showHands = true, motionRunning = isPlaying && !showDetails,
-                        onGroundBaseline = { groundBaseline = it }, publicPartnerHand = publicPartnerHand,
-                        ambient = world.assets.ambientParticleStyle(backdropRes), floor = ArenaGround.of(backdropRes), slowMotion = cues.slowMotion / speedMultiplier.coerceAtLeast(1),
-                        telegraphs = false, bossBarInStage = !bossInHeader, bossAttackPoses = true, hitCount = hitCount)
-                }
-                if (frame != null) perkHead?.let { cue ->
-                    key(cue.ordinal) {
-                        PerkTriggerBadge(cue, reduced, perkMs, Modifier.align(perkCueAlignment(cue, state)).zIndex(3f),
-                            running = isPlaying && !showDetails)
+        }) {
+            val backdropRes = world.assets.combatBackdropRes(state.enemies, journeySceneId)
+            if (!sharedBackdrop) BattleSceneBackdrop(backdropRes, null, groundBaseline, Modifier.fillMaxSize(),
+                world.assets.combatGroundFraction(backdropRes), reduced, backdropCamera)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .70f), world.background.copy(alpha = .13f), world.background.copy(alpha = .94f)))))
+            PhaseWarmGrade(state.enemies.any { it.isAlive && it.isPhase2 }, Modifier.fillMaxSize(), phaseGradeTintOf(state.enemies))
+            arenaThreatTint(state, world.danger)?.let { tint ->
+                ArenaThreatLight(tint, reduced, { progress() * 3f }, Modifier.fillMaxSize())
+            }
+            val isVictoryComplete = frame == null && result.nextState.phase == CombatPhase.VICTORY
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isVictoryComplete) 8.dp else 4.dp)) {
+                // 0.5.1: in a local boss fight the boss bar takes the place of the turn label, so the boss stands on the whole stage. In a remote
+                // room the "Conexão" button needs that width: the bar stays at the top of the stage there.
+                val boss = bossOf(state.enemies) { world.assets.enemyVisualSpec(it) }
+                val bossInHeader = boss != null && onConnection == null
+                if (isVictoryComplete) {
+                    Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { isPlaying = false; showDetails = true }) { Text("Histórico") }
+                        if (onConnection != null) TextButton(onClick = { isPlaying = false; onConnection() },
+                            modifier = Modifier.testTag("remote-connection")) { Text("Conexão") }
                     }
-                }
-                visibleCutIn?.let { banner ->
-                    if (!reduced) Box(Modifier.matchParentSize().zIndex(3.5f).drawWithCache {
-                        val focus = Brush.radialGradient(
-                            listOf(Color.Transparent, Color(0x90130B11)), center = size.center, radius = size.maxDimension * .65f
-                        )
-                        onDrawBehind {
-                            val fadeIn = (elapsed / TECHNIQUE_CUT_IN_ENTRY_MS).coerceIn(0f, 1f)
-                            val fadeOut = ((bannerDuration - elapsed) / 130f).coerceIn(0f, 1f)
-                            drawRect(focus, alpha = fadeIn * fadeOut)
-                        }
+                } else {
+                    Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD).background(world.background.copy(alpha = .55f), GameShapes.Panel), verticalAlignment = Alignment.CenterVertically) {
+                        if (boss != null && bossInHeader) BossBarSlot(boss, state.turnNumber, null, Modifier.weight(1f), compact = true,
+                            frostTurnsLeft = enemyFrostTurnsLeft(state, boss))
+                        else Text("Turno ${result.turnNumber} · ${if (frame == null) "Concluído" else "Em combate"}", fontSize = 15.sp,
+                            color = world.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        // Narrower buttons next to the boss bar (still 48 dp tall).
+                        val buttonPadding = if (bossInHeader) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding
+                        TextButton(onClick = { onToggleSpeedMultiplier(if (speedMultiplier == 1) 2 else 1) }, contentPadding = buttonPadding,
+                            modifier = if (bossInHeader) Modifier.widthIn(min = 44.dp) else Modifier) { Text("${speedMultiplier}x") }
+                        TextButton(onClick = { isPlaying = false; showDetails = true }, contentPadding = buttonPadding) { Text("Histórico") }
+                        if (onConnection != null) TextButton(onClick = { isPlaying = false; onConnection() },
+                            modifier = Modifier.testTag("remote-connection")) { Text("Conexão") }
+                    }
+                    // Sobrecarga (0.6.0 Etapa 4): the Rede follows the turn being played back (not tappable here).
+                    GridMeterStrip(state, RulesetCatalogue.configFor(state), onOpenHelp = null, overloadPulse = {
+                        if (reduced || frame?.event !is CombatDomainEvent.OverloadStarted) 0f else battleImpactPulse(progress())
                     })
-                    CompositionLocalProvider(LocalReplayArtwork provides artwork) {
-                        TechniqueCutInBanner(banner, reduced, Modifier.align(Alignment.Center).padding(horizontal = 5.dp).zIndex(4f),
-                            entry = { (elapsed / TECHNIQUE_CUT_IN_ENTRY_MS).coerceIn(0f, 1f) },
-                            exit = { ((elapsed - (bannerDuration - 130f)) / 130f).coerceIn(0f, 1f) })
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    CompositionLocalProvider(LocalReplayArtwork provides artwork, LocalBattleImpactFlash provides impactFlash) {
+                        BattlefieldStage(state, activeHeroId, reduced, Modifier.fillMaxSize(), frame = frame,
+                            progress = progress, playbackMode = !isVictoryComplete, motionRunning = playbackActive && (isPlaying || frame == null) && !showDetails,
+                            onGroundBaseline = { if (!sharedBackdrop && groundBaseline == 0f && it > 0f) groundBaseline = it },
+                            ambient = world.assets.ambientParticleStyle(backdropRes), backdropRes = backdropRes,
+                            slowMotion = cues.slowMotion / speedMultiplier.coerceAtLeast(1),
+                            telegraphs = false, bossBarInStage = !bossInHeader, bossAttackPoses = true, hitCount = hitCount,
+                            replayAnchors = replayAnchors,
+                            victoryCelebration = isVictoryComplete,
+                            visualOverlay = {
+                                if (isVictoryComplete) {
+                                    BattleVictoryCrest(
+                                        result = result,
+                                        reduced = reduced,
+                                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp).padding(bottom = 28.dp)
+                                    )
+                                } else if (frame != null) {
+                                    perkHead?.let { cue ->
+                                        key(cue.ordinal) {
+                                            PerkTriggerBadge(cue, reduced, perkMs, Modifier.align(perkCueAlignment(cue, state)),
+                                                running = isPlaying && !showDetails)
+                                        }
+                                    }
+                                    visibleCutIn?.let { banner ->
+                                        TechniqueCutInBanner(banner, reduced, Modifier.align(Alignment.TopCenter).padding(horizontal = 3.dp),
+                                            entry = { (elapsed / TECHNIQUE_CUT_IN_ENTRY_MS).coerceIn(0f, 1f) },
+                                            exit = { ((elapsed - (bannerDuration - 130f)) / 130f).coerceIn(0f, 1f) })
+                                    }
+                                }
+                            })
                     }
                 }
-            }
-            // Reserve the same reading area for attacks and support so the arena cannot jump
-            // when the next event adds a summary or wraps its title.
-            val captionHeight = if (LocalDensity.current.fontScale > 1.2f) 112.dp else 96.dp
-            GameSurface(color = world.surface, shape = GameShapes.Panel,
-                modifier = Modifier.fillMaxWidth().height(captionHeight)) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(frame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 17.sp, color = world.accent,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    frame?.summaryPt?.let { summary ->
-                        Text(summary, color = world.text, fontSize = 13.sp, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                    val failure = frame?.event as? CombatDomainEvent.ActionFailed
-                    if (failure != null) Text(failure.reason.explanationPt + if (failure.costSpent) " · Ação consumida" else "",
-                        color = world.text, fontSize = 13.sp)
-                    if (frame == null) Text("${enemyDamage.sumOf { it.hpLost }} em Vida · ${enemyDamage.sumOf { it.absorbedByGuard }} na Guarda · ${enemyDamage.sumOf { it.overkillDamage }} excesso",
-                        color = world.text, fontSize = 12.sp)
-                    if (frame == null) confirmedClimaxSummaryPt(result)?.let {
-                        Text(it, color = world.accent, fontSize = 12.sp, modifier = Modifier.testTag("climax-outcome"))
-                    }
-                    if (frame == null && result.presentationStartState == null) Text("Resultado salvo na versão anterior · histórico disponível",
-                        color = world.muted, fontSize = 11.sp)
-                }
-            }
-            if (frame != null) {
-                // Stable geometry when Pausar becomes Reproduzir, including large fonts.
-                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { isPlaying = false; onUpdateStepIndex(frames.lastOrNull { it.index < index && it.isFeatured }?.index ?: 0) },
-                        enabled = index > 0, modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Anterior", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = { isPlaying = !isPlaying }, modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(if (isPlaying) "Pausar" else "Reproduzir", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = { isPlaying = false; onUpdateStepIndex(CombatPresentation.nextFeaturedIndex(frames, index + 1)) },
-                        modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Avançar", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Reserve the same reading area for attacks and support so the arena cannot jump
+                // when the next event adds a summary or wraps its title.
+                val largeText = LocalDensity.current.fontScale > 1.2f
+                val captionHeight = if (largeText) 58.dp else 44.dp
+                if (!isVictoryComplete) {
+                    GameSurface(color = world.surface, shape = GameShapes.Panel,
+                        modifier = Modifier.fillMaxWidth().then(
+                            if (frame == null) Modifier.heightIn(min = captionHeight) else Modifier.height(captionHeight)
+                        )) {
+                        AnimatedContent(frame, transitionSpec = { gameSceneTransition(reduced, 145, animateSize = false) }, label = "battle-caption") { visibleFrame ->
+                            Column(Modifier.departingScene(visibleFrame == frame).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(visibleFrame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 15.sp, color = world.accent,
+                                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                val failure = visibleFrame?.event as? CombatDomainEvent.ActionFailed
+                                if (failure != null) {
+                                    Text(failure.reason.explanationPt + if (failure.costSpent) " · Ação consumida" else "",
+                                        color = world.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else if (visibleFrame != null && visibleFrame.summaryPt != null) {
+                                    Text(visibleFrame.summaryPt!!, color = world.muted, fontSize = 11.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                                if (visibleFrame == null) {
+                                    Text("${enemyDamage.sumOf { it.hpLost }} em Vida · ${enemyDamage.sumOf { it.absorbedByGuard }} na Guarda · ${enemyDamage.sumOf { it.overkillDamage }} excesso",
+                                        color = world.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    confirmedClimaxSummaryPt(result)?.let { outcome ->
+                                        Text(outcome, color = world.accent, fontSize = 11.sp, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("climax-outcome"))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                GameOutlinedButton(onClick = { isPlaying = false; onSkipToEnd() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pular animação") }
-            } else GameButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(when (result.nextState.phase) {
-                    CombatPhase.VICTORY -> "Vitória · Continuar"
-                    CombatPhase.DEFEAT -> "Ver resultado"
-                    CombatPhase.AWAITING_EXCESS_DISCARD -> "Escolher descarte"
-                    else -> "Próximo turno"
-                }, fontWeight = FontWeight.Bold)
+                AnimatedContent(frame == null, transitionSpec = { gameSceneTransition(reduced, 150, animateSize = false) }, label = "battle-controls") { completed ->
+                    Box(Modifier.fillMaxWidth().departingScene(completed == (frame == null))) {
+                        if (!completed) {
+                            // A linha deixa espaço para a carta central e mantém os quatro alvos com 48 dp de altura.
+                            val controlPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { isPlaying = false; onUpdateStepIndex(frames.lastOrNull { it.index < index && it.isFeatured }?.index ?: 0) },
+                                    enabled = index > 0, modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = controlPadding) {
+                                    WordSafeText("Anterior", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
+                                }
+                                TextButton(onClick = { isPlaying = !isPlaying }, modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = controlPadding) {
+                                    WordSafeText(if (isPlaying) "Pausar" else "Reproduzir", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
+                                }
+                                TextButton(onClick = { isPlaying = false; onUpdateStepIndex(CombatPresentation.nextFeaturedIndex(frames, index + 1)) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = controlPadding) {
+                                    WordSafeText("Avançar", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
+                                }
+                                GameOutlinedButton(
+                                    onClick = { isPlaying = false; onSkipToEnd() },
+                                    modifier = Modifier.weight(1.18f).fillMaxHeight(), contentPadding = controlPadding
+                                ) {
+                                    WordSafeText("Pular animação", fontSize = 12.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2)
+                                }
+                            }
+                        } else GameButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(when (result.nextState.phase) {
+                                CombatPhase.VICTORY -> "Vitória · Continuar"
+                                CombatPhase.DEFEAT -> "Ver resultado"
+                                CombatPhase.AWAITING_EXCESS_DISCARD -> "Escolher descarte"
+                                else -> "Próximo turno"
+                            }, fontWeight = FontWeight.Bold, fontSize = if (isVictoryComplete) 16.sp else 14.sp)
+                        }
+                    }
+                }
             }
         }
+        if (!reduced && frame?.event is CombatDomainEvent.BossPhase2Entered) {
+            PhaseFlash({ battleImpactPulse(progress()) }, Modifier.matchParentSize().zIndex(BattleLayer.IMPACT))
+        }
+        CompositionLocalProvider(LocalBattleImpactFlash provides impactFlash) {
+            BattleReplayEffects(replayAnchors, frame, progress, reduced, hitCount,
+                completionVictory = (result.nextState.phase == CombatPhase.VICTORY).takeIf { frame == null },
+                motionRunning = playbackActive && (isPlaying || frame == null) && !showDetails,
+                edgeToEdge = true)
+        }
     }
-    if (showDetails) {
+    if (showDetails && playbackActive) {
         var detailIndex by remember(result.resultId) { mutableIntStateOf(index) }
         TurnResolutionSequencerDialog(result, detailIndex, speedMultiplier, reduced, isHistoricalReview = true,
             onUpdateStepIndex = { detailIndex = it }, onToggleSpeedMultiplier = onToggleSpeedMultiplier,
             onSkipToEnd = { detailIndex = result.causeAndEffectSteps.size }, onPlaySoundCue = onPlaySoundCue,
             onContinue = { showDetails = false })
+    }
+}
+
+internal fun victorySubtitlePt(result: TurnResolutionResult): String {
+    val turnsText = if (result.turnNumber == 1) "1 turno" else "${result.turnNumber} turnos"
+    return when {
+        result.events.any { it is CombatDomainEvent.DoubleResonanceTriggered } -> "Ressonância decisiva · $turnsText"
+        result.nextState.enemies.any { EnemySkinCatalogue.profileOf(it.kind) == EnemyKind.KAEL } -> "Chefe vencido · $turnsText"
+        result.nextState.rhen.hp > 0 && result.nextState.ilsa.hp > 0 -> "A dupla prevaleceu · $turnsText"
+        else -> "Batalha vencida · $turnsText"
+    }
+}
+
+@Composable
+private fun BattleVictoryCrest(
+    result: TurnResolutionResult,
+    reduced: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val world = LocalWorldVisualTheme.current
+    val largeText = LocalDensity.current.fontScale > 1.2f
+    val entrance = remember(result.resultId) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(result.resultId, reduced) {
+        if (reduced) {
+            entrance.snapTo(1f)
+        } else {
+            entrance.snapTo(0f)
+            entrance.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f))
+        }
+    }
+    val shimmerAlpha = if (reduced) {
+        0.88f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "victory-crest-shimmer")
+        infinite.animateFloat(
+            initialValue = 0.76f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "victory-crest-alpha"
+        ).value
+    }
+    val subtitle = remember(result.resultId) { victorySubtitlePt(result) }
+
+    Column(
+        modifier = modifier
+            .testTag("battle-victory-banner")
+            .graphicsLayer {
+                val p = entrance.value
+                alpha = p.coerceIn(0f, 1f)
+                val s = 0.88f + 0.12f * p
+                scaleX = s
+                scaleY = s
+                translationY = (1f - p) * 14.dp.toPx()
+            }
+            .drawBehind {
+                val rx = (size.width * 0.68f).coerceAtLeast(1f)
+                val ry = (size.height * 0.92f).coerceAtLeast(1f)
+                drawOval(
+                    brush = Brush.radialGradient(
+                        0f to Color(0xCC0A0F16),
+                        0.55f to Color(0x880A0F16),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.52f),
+                        radius = maxOf(rx, ry)
+                    ),
+                    topLeft = Offset(size.width * 0.5f - rx, size.height * 0.52f - ry),
+                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to world.gold.copy(alpha = 0.24f * shimmerAlpha),
+                        0.6f to world.gold.copy(alpha = 0.08f * shimmerAlpha),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                        radius = rx * 0.85f
+                    ),
+                    radius = rx * 0.85f,
+                    center = Offset(size.width * 0.5f, size.height * 0.44f)
+                )
+            }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (largeText) 6.dp else 8.dp)
+    ) {
+        Canvas(Modifier.size(width = 148.dp, height = 16.dp)) {
+            val cy = size.height * 0.5f
+            val cx = size.width * 0.5f
+            val gemR = 4.2.dp.toPx()
+            val wingGap = 13.dp.toPx()
+            val lineStroke = 1.dp.toPx()
+            drawLine(
+                brush = Brush.horizontalGradient(listOf(Color.Transparent, world.gold.copy(alpha = 0.82f * shimmerAlpha))),
+                start = Offset(0f, cy),
+                end = Offset(cx - wingGap, cy),
+                strokeWidth = lineStroke
+            )
+            drawLine(
+                brush = Brush.horizontalGradient(listOf(world.gold.copy(alpha = 0.82f * shimmerAlpha), Color.Transparent)),
+                start = Offset(cx + wingGap, cy),
+                end = Offset(size.width, cy),
+                strokeWidth = lineStroke
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to Color(0xFFFFF5D8).copy(alpha = 0.72f * shimmerAlpha),
+                    0.45f to world.gold.copy(alpha = 0.28f * shimmerAlpha),
+                    1f to Color.Transparent,
+                    center = Offset(cx, cy),
+                    radius = gemR * 3.0f
+                ),
+                radius = gemR * 3.0f,
+                center = Offset(cx, cy)
+            )
+            val diamond = Path().apply {
+                moveTo(cx, cy - gemR)
+                lineTo(cx + gemR * 0.78f, cy)
+                lineTo(cx, cy + gemR)
+                lineTo(cx - gemR * 0.78f, cy)
+                close()
+            }
+            drawPath(diamond, Brush.verticalGradient(listOf(Color(0xFFFFF6DC), world.gold, Color(0xFFB37D2E))), alpha = 0.94f * shimmerAlpha)
+        }
+        Text(
+            text = "VITÓRIA!",
+            fontFamily = GameDisplayFont,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (largeText) 30.sp else 40.sp,
+            letterSpacing = if (largeText) 2.sp else 4.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            style = LocalTextStyle.current.copy(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFFFF6DC), Color(0xFFE8BC62), Color(0xFFB98434))
+                ),
+                shadow = Shadow(color = Color(0xF0080A0E), offset = Offset(0f, 3f), blurRadius = 16f)
+            ),
+            modifier = Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            }
+        )
+        EloDivider(Modifier.width(if (largeText) 132.dp else 176.dp))
+        Text(
+            text = subtitle,
+            fontFamily = GameReadingFont,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = if (largeText) 12.sp else 14.sp,
+            color = world.text,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = LocalTextStyle.current.copy(
+                shadow = Shadow(color = Color(0xE6080A0E), offset = Offset(0f, 1.5f), blurRadius = 8f)
+            )
+        )
     }
 }

@@ -7,6 +7,17 @@ import org.junit.Test
 import kotlin.math.PI
 
 class EnemyImmersionTest {
+    @Test fun paintingsDriveTheIncidentLightAndRearRowContrast() {
+        val r = br.com.ressonancia.prototype.R.drawable.bg_vila_combat
+        val ruins = br.com.ressonancia.prototype.R.drawable.bg_ato4_ruinas_sentinela
+        assertEquals(ArenaGround.of(r), ArenaGround.of(ruins))
+        assertNotEquals(ArenaLighting.of(r), ArenaLighting.of(ruins))
+        assertEquals(ArenaLighting.RUINS, ArenaLighting.of(ruins))
+        assertTrue(ArenaLighting.of(r).castDirection > 0f)
+        assertTrue(ArenaLighting.of(br.com.ressonancia.prototype.R.drawable.bg_volteria_estacao).castDirection < 0f)
+        assertTrue(aerialVeil(enemyGroundPose(1, 2).depth) > aerialVeil(enemyGroundPose(0, 2).depth))
+    }
+
     private fun spec(kind: EnemyKind) = EnemyVisualRegistry.of(kind)
     private fun enemy(kind: EnemyKind) = GameEngine.setupCombat("immersion", "a", 7L, listOf(kind)).enemies.single()
 

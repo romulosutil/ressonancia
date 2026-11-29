@@ -545,6 +545,7 @@ class TechniquesJ4ViewModelTest {
             "Combate em andamento (tentativa 2).",
             homeResumeSummaryPt("Nova tentativa (attempt_2) com Vida cheia.")
         )
+        assertEquals("Retomando tentativa 12.", homeResumeSummaryPt("Retomando attempt_12."))
         assertEquals(
             "Combate em andamento: Kael (tentativa 3).",
             homeResumeSummaryPt("Combate em andamento: Kael (tentativa 3).")

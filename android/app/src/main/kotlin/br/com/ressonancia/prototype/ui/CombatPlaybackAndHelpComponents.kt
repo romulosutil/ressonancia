@@ -145,7 +145,7 @@ fun AnimatedEnemyHudCard(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // State tint overlay (Controlled crystal, Guard shield, Phase 2 ember, or Defeated)
+                    // Light hugs one edge of the medallion, leaving the painted face readable.
                     val overlayColor = when (effectiveAnimState) {
                         EnemyVisualAnimationState.CONTROLLED -> world.control.copy(alpha = 0.38f)
                         EnemyVisualAnimationState.GUARD_UP -> world.defense.copy(alpha = 0.25f)
@@ -158,30 +158,19 @@ fun AnimatedEnemyHudCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(overlayColor)
+                                .background(Brush.horizontalGradient(listOf(Color.Transparent, overlayColor)))
                         )
                     }
 
                     // Corner visual state icon
-                    val stateBadgeSymbol = when (effectiveAnimState) {
-                        EnemyVisualAnimationState.CONTROLLED -> "❄"
-                        EnemyVisualAnimationState.GUARD_UP -> "🛡"
-                        EnemyVisualAnimationState.PHASE_2_TRANSITION -> "🔥"
-                        EnemyVisualAnimationState.PREPARE_INTENTION -> "⚔"
-                        EnemyVisualAnimationState.DEFEATED -> "✕"
-                        else -> null
-                    }
-                    if (stateBadgeSymbol != null) {
-                        GameSurface(
-                            color = world.background.copy(alpha = 0.85f),
-                            shape = GameShapes.Card,
-                            modifier = Modifier.align(Alignment.BottomEnd)
-                        ) {
-                            Text(
-                                text = stateBadgeSymbol,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
+                    Box(Modifier.align(Alignment.BottomEnd).padding(3.dp)) {
+                        when (effectiveAnimState) {
+                            EnemyVisualAnimationState.CONTROLLED -> RoleIcon(CardType.CONTROL, Modifier.size(14.dp), world.control)
+                            EnemyVisualAnimationState.GUARD_UP -> RoleIcon(CardType.GUARD, Modifier.size(14.dp), world.defense)
+                            EnemyVisualAnimationState.PHASE_2_TRANSITION -> CombatGlyphIcon(CombatGlyph.EMBER, world.attack, Modifier.size(14.dp))
+                            EnemyVisualAnimationState.PREPARE_INTENTION -> RoleIcon(CardType.ATTACK, Modifier.size(14.dp), world.attack)
+                            EnemyVisualAnimationState.DEFEATED -> CombatGlyphIcon(CombatGlyph.DOWN, world.muted, Modifier.size(14.dp))
+                            else -> Unit
                         }
                     }
                 }
@@ -237,7 +226,7 @@ fun AnimatedEnemyHudCard(
                                     shape = GameShapes.Panel
                                 ) {
                                     Text(
-                                        text = "🛡 ${enemy.guard}",
+                                        text = "${enemy.guard} Guarda",
                                         color = world.text,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -268,34 +257,19 @@ fun AnimatedEnemyHudCard(
 
                     if (enemy.isAlive) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        val intentionText = formatAnimatedEnemyIntentionText(enemy)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = intentionText,
-                                color = when {
-                                    enemy.currentIntention.isCancelled || enemy.isControlledThisTurn ->
-                                        world.muted
-                                    enemy.currentIntention.isSpecial -> world.accent
-                                    else -> world.text
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
+                            EnemyIntentionLine(enemy, formatAnimatedEnemyIntentionText(enemy), false, Modifier.weight(1f))
 
                             if (enemy.kind.isBossOrElite) {
-                                val chargeDots = "◆".repeat(enemy.charge) + "◇".repeat(maxOf(0, 3 - enemy.charge))
-                                Text(
-                                    text = "Carga $chargeDots (${enemy.charge}/3)",
-                                    color = world.accent,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
+                                Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    CombatGlyphIcon(CombatGlyph.CHARGE, world.accent, Modifier.size(12.dp))
+                                    Text("Carga ${enemy.charge}/3", color = world.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -311,7 +285,7 @@ fun AnimatedEnemyHudCard(
                         add("Estilhaçar (+${rules.shatterBonusPct}% próx. Ataque)")
                     }
                     if (enemy.isControlledThisTurn || enemy.currentIntention.isCancelled) {
-                        add("❄ Intenção Cancelada")
+                        add("Intenção Cancelada")
                     }
                     if (enemy.resistanceUntilEndOfTurn >= turnNumber) {
                         add("Resistência até fim do T${enemy.resistanceUntilEndOfTurn}")
@@ -323,7 +297,7 @@ fun AnimatedEnemyHudCard(
                         add("Especial enfraquecido")
                     }
                     // Sentença em Contagem (0.6.0 Etapa 5): who marked it; it detonates at the end of the turn.
-                    delayedMarkDescriptionPt(enemy)?.let { add("$DELAYED_MARK_ICON $it") }
+                    delayedMarkDescriptionPt(enemy)?.let { add(it) }
                 }
 
                 if (statuses.isNotEmpty()) {
@@ -357,13 +331,13 @@ fun AnimatedEnemyHudCard(
                                 "${quickTargetPreview.receivedDamage} dano previsto"
                             }
                             Text(
-                                text = "🎯 Escolher este alvo: $dmgDetail",
+                                text = "Escolher este alvo: $dmgDetail",
                                 color = world.accent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Escolher ▶",
+                                text = "Escolher",
                                 color = world.text,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -379,7 +353,7 @@ fun AnimatedEnemyHudCard(
 fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState): String {
     val intention = enemy.currentIntention
     if (enemy.isControlledThisTurn || intention.isCancelled) {
-        return "⚡ ${intention.titlePt}: Intenção cancelada neste turno"
+        return "${intention.titlePt}: Intenção cancelada neste turno"
     }
     val parts = mutableListOf<String>()
     if (intention.damageComponents.isNotEmpty()) {
@@ -388,17 +362,37 @@ fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState): String {
                 if (intention.isSpecial && enemy.specialMitigationPoints > 0) " antes da mitigação" else ""
             if (comp.appliesSoot) "$shownDmg + Fuligem" else shownDmg
         }
-        parts.add("⚔ ${intention.titlePt}: $hitsDesc")
+        parts.add("${intention.titlePt}: $hitsDesc")
     }
     if (intention.guardGain > 0) {
-        parts.add("🛡 ${intention.titlePt}: +${intention.guardGain} Guarda")
+        parts.add("${intention.titlePt}: +${intention.guardGain} Guarda")
     }
     if (intention.permanentAttackBuffGain > 0) {
-        parts.add("🐺 ${intention.titlePt}: +${intention.permanentAttackBuffGain} nos próximos golpes")
+        parts.add("${intention.titlePt}: +${intention.permanentAttackBuffGain} nos próximos golpes")
     }
     if (intention.immediateChargeGain > 0) {
         parts.add("+${intention.immediateChargeGain} Carga")
     }
+    return parts.joinToString(" · ").ifEmpty { intention.titlePt }
+}
+
+/** Versão enxuta para exibição na arena de combate (o texto completo permanece em [formatAnimatedEnemyIntentionText] para TalkBack). */
+fun compactEnemyIntentionPt(enemy: EnemyCombatState): String {
+    val intention = enemy.currentIntention
+    if (enemy.isControlledThisTurn || intention.isCancelled) return "Cancelado"
+    val parts = mutableListOf<String>()
+    if (intention.damageComponents.isNotEmpty()) {
+        val hits = intention.damageComponents.joinToString(" · ") { comp ->
+            val target = comp.targetHeroId.displayName
+            val dmg = "${comp.basePlusFuriaDamage} → $target" +
+                if (intention.isSpecial && enemy.specialMitigationPoints > 0) " (mitig.)" else ""
+            if (comp.appliesSoot) "$dmg + Fuligem" else dmg
+        }
+        parts.add(hits)
+    }
+    if (intention.guardGain > 0) parts.add("+${intention.guardGain} Guarda")
+    if (intention.permanentAttackBuffGain > 0) parts.add("+${intention.permanentAttackBuffGain} Dano")
+    if (intention.immediateChargeGain > 0) parts.add("+${intention.immediateChargeGain} Carga")
     return parts.joinToString(" · ").ifEmpty { intention.titlePt }
 }
 
@@ -695,7 +689,7 @@ fun ContextualHelpModal(
                             Text(OVERLOAD_HELP_TITLE_PT, color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(overloadRulePt(overloadRule), color = world.text, fontSize = 13.sp, lineHeight = 18.sp,
                                 modifier = Modifier.testTag("help-overload-rule"))
-                            Text("💡 Para combinar: $OVERLOAD_TIP_PT", color = world.accent.copy(alpha = 0.92f), fontSize = 12.sp, lineHeight = 17.sp)
+                            Text("Para combinar: $OVERLOAD_TIP_PT", color = world.accent.copy(alpha = 0.92f), fontSize = 12.sp, lineHeight = 17.sp)
                         } else {
                         Text(
                             text = "${selectedTopic.coopTitle(bridgeNamePt)} (${selectedTopic.badgePt(rules).replace("Debuffs", "Efeitos")})",
@@ -710,7 +704,7 @@ fun ContextualHelpModal(
                             lineHeight = 18.sp
                         )
                         Text(
-                            text = "💡 Para combinar: ${selectedTopic.coopTip(rules, bridgeNamePt)}",
+                            text = "Para combinar: ${selectedTopic.coopTip(rules, bridgeNamePt)}",
                             color = world.accent.copy(alpha = 0.92f),
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -801,6 +795,7 @@ fun TurnResolutionSequencerDialog(
         onDismissRequest = onContinue,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        GameDialogMotion(reducedMotionEnabled)
         ExcludeDialogFromScrollCapture()
         GameSurface(
             color = world.surfaceRaised,
@@ -868,7 +863,7 @@ fun TurnResolutionSequencerDialog(
                             enabled = displayedStepIndex > 0,
                             modifier = Modifier.semantics { contentDescription = "Evento anterior" }
                         ) {
-                            Text("◀", color = world.text, fontSize = 15.sp)
+                            CombatGlyphIcon(CombatGlyph.PREVIOUS, world.text, Modifier.size(15.dp))
                         }
 
                         TextButton(
@@ -884,8 +879,8 @@ fun TurnResolutionSequencerDialog(
                         ) {
                             val playLabel = when {
                                 activeStepIndex >= totalSteps -> "↻ Rever"
-                                isPlaying -> "⏸ Pausar"
-                                else -> "▶ Assistir"
+                                isPlaying -> "Pausar"
+                                else -> "Assistir"
                             }
                             Text(playLabel, color = world.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -900,7 +895,7 @@ fun TurnResolutionSequencerDialog(
                             enabled = activeStepIndex < totalSteps,
                             modifier = Modifier.semantics { contentDescription = "Próximo evento" }
                         ) {
-                            Text("▶", color = world.text, fontSize = 15.sp)
+                            CombatGlyphIcon(CombatGlyph.NEXT, world.text, Modifier.size(15.dp))
                         }
 
                         if (activeStepIndex < totalSteps) {
@@ -1193,7 +1188,7 @@ private fun SynergyContributionCard(summary: TurnContributionSummary) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "🤝 O que vocês fizeram juntos: ${summary.agencyHeadlinePt.ifBlank { "Cada jogada contou" }}",
+                text = "O que vocês fizeram juntos: ${summary.agencyHeadlinePt.ifBlank { "Cada jogada contou" }}",
                 color = world.accent,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
@@ -1238,17 +1233,17 @@ private fun HeroContributionColumn(
                 fontSize = 12.sp
             )
             Text(
-                text = "⚔ ${contrib.damageToEnemyHp} Vida · ${contrib.damageToEnemyGuard} Guarda inimiga · ${contrib.overkillDamageToEnemy} excesso",
+                text = "${contrib.damageToEnemyHp} Vida · ${contrib.damageToEnemyGuard} Guarda inimiga · ${contrib.overkillDamageToEnemy} excesso",
                 color = world.text,
                 fontSize = 10.sp
             )
             Text(
-                text = "🛡 Guarda criada: ${contrib.guardGrantedOrGained} · Dano barrado: ${contrib.damageAbsorbedByOwnGuard}",
+                text = "Guarda criada: ${contrib.guardGrantedOrGained} · Dano barrado: ${contrib.damageAbsorbedByOwnGuard}",
                 color = world.text,
                 fontSize = 10.sp
             )
             Text(
-                text = "❄ Intenções impedidas: ${contrib.intentionsCancelled} · Cartas enviadas: ${contrib.bridgeCardsSent}",
+                text = "Intenções impedidas: ${contrib.intentionsCancelled} · Cartas enviadas: ${contrib.bridgeCardsSent}",
                 color = world.text,
                 fontSize = 10.sp
             )
@@ -1262,13 +1257,13 @@ private fun HeroContributionColumn(
 }
 
 private fun cardMovementBadgeText(kind: CardMovementAnimationKind): String = when (kind) {
-    CardMovementAnimationKind.DRAW -> "🃏 Compra"
+    CardMovementAnimationKind.DRAW -> "Compra"
     CardMovementAnimationKind.MOVE -> "⇄ Movimento"
-    CardMovementAnimationKind.MERGE -> "✨ Fusão"
-    CardMovementAnimationKind.PROMOTE -> "⬆ Promoção"
-    CardMovementAnimationKind.BRIDGE_SEND -> "🌉 Ponte"
-    CardMovementAnimationKind.PLAY -> "⚔ Carta Jogada"
-    CardMovementAnimationKind.DISCARD -> "🗑 Descarte"
-    CardMovementAnimationKind.EXILE -> "🌟 Supremo / Exílio"
-    CardMovementAnimationKind.NONE -> "⚡ Evento"
+    CardMovementAnimationKind.MERGE -> "Fusão"
+    CardMovementAnimationKind.PROMOTE -> "Promoção"
+    CardMovementAnimationKind.BRIDGE_SEND -> "Ponte"
+    CardMovementAnimationKind.PLAY -> "Carta Jogada"
+    CardMovementAnimationKind.DISCARD -> "Descarte"
+    CardMovementAnimationKind.EXILE -> "Supremo / Exílio"
+    CardMovementAnimationKind.NONE -> "Evento"
 }

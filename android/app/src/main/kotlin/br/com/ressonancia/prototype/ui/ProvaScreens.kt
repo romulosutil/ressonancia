@@ -9,11 +9,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -30,17 +35,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.toSize
+import br.com.ressonancia.prototype.ui.vfx.Prova25DRenderKit
+import br.com.ressonancia.prototype.ui.vfx.SwampTileFxKind
+import br.com.ressonancia.prototype.ui.vfx.drawSealAstrolabe25D
+import br.com.ressonancia.prototype.ui.vfx.drawSwampMeltLinks25D
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import br.com.ressonancia.prototype.ui.vfx.drawIntegrityPlate
+import br.com.ressonancia.prototype.ui.vfx.drawProvaFrame
+import br.com.ressonancia.prototype.ui.vfx.drawProvaGem
+import br.com.ressonancia.prototype.ui.vfx.drawProvaPowerFlight
+import br.com.ressonancia.prototype.ui.vfx.drawProvaTurnArrow
+import br.com.ressonancia.prototype.ui.vfx.drawSealRune
+import br.com.ressonancia.prototype.ui.vfx.drawUnitRadial
+import br.com.ressonancia.prototype.ui.vfx.vfxEaseOutBack
+import br.com.ressonancia.prototype.ui.vfx.drawSwampTile25D
+import br.com.ressonancia.prototype.ui.vfx.drawSwampTileFx25D
+import br.com.ressonancia.prototype.ui.vfx.drawSwampTrail25D
+import br.com.ressonancia.prototype.ui.vfx.sealRingHitTest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -129,6 +151,18 @@ internal fun swampStatusPt(snapshot: PuzzleSnapshot): String {
     }
 }
 
+/** Versão visual enxuta (1 linha) para o tabuleiro 2.5D sem poluir a tela com texto longo. */
+internal fun swampCompactStatusPt(snapshot: PuzzleSnapshot): String {
+    val t = snapshot.terms
+    return when {
+        snapshot.pathExists && snapshot.relicReachable -> "Caminho + relíquia abertos!"
+        snapshot.pathExists && snapshot.relicStillPossible -> "Caminho aberto · relíquia possível"
+        snapshot.pathExists -> "Caminho aberto até a ${t.exitPt}"
+        !snapshot.exitStillPossible -> "Sem passagem · desfaça ou recomece"
+        else -> "Ligue ${t.startPt} → ${t.exitPt}"
+    }
+}
+
 /**
  * Presentation-only route through the lit cells (the engine already says which cells connect to the start): a shortest orthogonal path
  * from [from] to [to] over reachable cells, for the glowing trail. Empty when there is none.
@@ -171,6 +205,17 @@ internal fun sealPositionPt(offset: Int, seal: String = PuzzleTerms.PRESENTE.sea
     }
 }
 
+/** Indicador compacto para a fila visual dos anéis (sem texto longo). */
+internal fun compactSealOffsetPt(offset: Int): String {
+    val k = Math.floorMod(offset, 6)
+    val steps = minOf(k, 6 - k)
+    return when (steps) {
+        0 -> "Alinhado"
+        1 -> "1 passo"
+        else -> "$steps passos"
+    }
+}
+
 private val RingColors = listOf(RhenEmber, DuoGold, IlsaFrost)
 private val RingShortNames = listOf("Brasa", "Elo", "Gelo")
 private val PathGlow = Color(0xFFFFD879)
@@ -198,8 +243,20 @@ internal fun ProvaScreen(
     val volteriaLook = adventure.journeyEraId() == br.com.ressonancia.core.content.EraCatalogue.FUTURO_VOLTERIA
     val snapshot = remember(puzzle, adventure.mode) { JourneyDirector.currentPuzzle(adventure, withHint = false) } ?: return
     val act = JourneyDirector.currentAct(adventure)
-    val reduced = narration.reducedMotion
+    val reduced = battleMotionReduced(narration.reducedMotion, systemAnimationsOff())
     val failed = snapshot.mustGiveUp
+    var opening by remember(adventure.adventureId, journey.actIndex) { mutableStateOf(false) }
+    val openingLight = remember { Animatable(0f) }
+    val finish: (Boolean) -> Unit = { giveUp ->
+        if (!giveUp && snapshot.canFinish) opening = true
+        onFinish(giveUp)
+    }
+    LaunchedEffect(opening, reduced) {
+        if (opening && !reduced) {
+            openingLight.snapTo(.67f)
+            openingLight.animateTo(0f, tween(210))
+        }
+    }
     val sceneKey = "${adventure.adventureId}:prova:${journey.actIndex}:${snapshot.kind.code}:${if (failed) "falha" else "intro"}"
     val shake = remember { Animatable(0f) }
     val sfx = LocalEnemySfx.current
@@ -223,22 +280,38 @@ internal fun ProvaScreen(
         if (failed) Box(Modifier.fillMaxSize().background(Color(0x33A0261C)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val narrator = rememberJourneyNarrator(sceneKey, journeyNarrationClipId(adventure), narration)
+            val largeText = LocalDensity.current.fontScale >= 1.25f
+            val title: @Composable () -> Unit = {
+                Text(snapshot.titlePt, color = world.accent, fontSize = 18.sp, lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }.testTag("prova-title"))
+            }
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Prova · ${journeyActHeaderPt(adventure)}", color = world.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.titlePt, color = world.accent, fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }.testTag("prova-title"))
+                    Text(journeyActHeaderPt(adventure), color = world.muted, fontSize = 11.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    if (!largeText) title()
                 }
                 JourneyPerkStrip(journey.perks)
+                if (narrator != null) JourneyNarratorControls(narrator, compactVoice = true)
                 TextButton(onClick = onReturnHome, modifier = Modifier.heightIn(min = 48.dp)) { Text("Início") }
             }
-            // B4.10: a Prova of Voltéria has no voice; its scene shows as the caption alone.
-            JourneyNarratorBar(sceneKey, journeyNarrationClipId(adventure), narration,
-                captionOnlyPt = remember(adventure) { AdventureEngine.currentValidatedScene(adventure).narrativeTextPt })
+            if (largeText) title()
             when (snapshot.kind) {
-                PuzzleKind.PANTANO -> SwampProvaContent(snapshot, adventure.mode == GameMode.LOCAL_DUO, reduced, onMove, onUndo, onReset, onFinish, onHint,
+                PuzzleKind.PANTANO -> SwampProvaContent(snapshot, adventure.mode == GameMode.LOCAL_DUO, reduced, onMove, onUndo, onReset, finish, onHint,
                     onPlaySoundCue, volteriaLook)
-                PuzzleKind.SELOS -> SealsProvaContent(snapshot, reduced, onMove, onFinish, onHint, onPlaySoundCue, volteriaLook)
+                PuzzleKind.SELOS -> SealsProvaContent(snapshot, reduced, onMove, finish, onHint, onPlaySoundCue, volteriaLook)
+            }
+        }
+        if (opening && !reduced) {
+            val density = LocalDensity.current.density
+            val kit = remember(density) { Prova25DRenderKit(density) }
+            Canvas(Modifier.matchParentSize()) {
+                drawUnitRadial(if (volteriaLook) kit.frostRadial else kit.goldRadial,
+                    Offset(size.width * .5f, size.height * .43f), size.width * .63f, size.height * .43f,
+                    openingLight.value, BlendMode.Screen)
             }
         }
     }
@@ -268,38 +341,75 @@ internal fun ColumnScope.SwampProvaContent(
     var confirmGiveUp by remember { mutableStateOf(false) }
     val status = swampStatusPt(snapshot)
     val pathGlow = provaPathGlow(volteriaLook)
-    // The tools sit in a column beside the board (the 5-column board leaves that width free): at 360x640 dp a tools row under the
-    // board left the 6 rows only 43 dp each; beside it the cells reach the 48 dp touch target.
-    Box(Modifier.fillMaxWidth().weight(1f)) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SwampBoardView(snapshot, power, hint?.move, reducedMotion, Modifier.weight(1f).fillMaxHeight(), volteriaLook) { cell ->
-                val chosen = swampMoveFor(cell, power) ?: swampPowerFor(cell)?.let { other -> power = other; swampMoveFor(cell, other) }
-                if (chosen != null) {
-                    onPlaySoundCue(if (chosen.kind == PuzzleMoveKind.BURN) PlaybackSoundCue.ATTACK else PlaybackSoundCue.CONTROL)
-                    onMove(chosen)
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
+    var areaBounds by remember { mutableStateOf(Rect.Zero) }
+    var boardBounds by remember { mutableStateOf(Rect.Zero) }
+    var emberBounds by remember { mutableStateOf(Rect.Zero) }
+    var frostBounds by remember { mutableStateOf(Rect.Zero) }
+    var previousMoves by remember(snapshot.layoutId) { mutableIntStateOf(snapshot.moves.size) }
+    var shot by remember(snapshot.layoutId) { mutableStateOf<PuzzleMove?>(null) }
+    val shotProgress = remember { Animatable(1f) }
+    LaunchedEffect(snapshot.moves, reducedMotion) {
+        val move = snapshot.moves.lastOrNull().takeIf { snapshot.moves.size > previousMoves }
+        previousMoves = snapshot.moves.size
+        shot = move.takeUnless { reducedMotion }
+        shotProgress.snapTo(if (shot == null) 1f else 0f)
+        if (shot != null) {
+            shotProgress.animateTo(1f, tween(560, easing = LinearEasing))
+            shot = null
+        }
+    }
+    Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { areaBounds = it.battleLayoutRect() }) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The tools sit in a column beside the board (the 5-column board leaves that width free): at 360x640 dp a tools row under the
+                // board left the 6 rows only 43 dp each; beside it the cells reach the 48 dp touch target.
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SwampBoardView(snapshot, power, hint?.move, reducedMotion, Modifier.weight(1f).fillMaxHeight(), volteriaLook,
+                            onBoardBounds = { boardBounds = it }) { cell ->
+                            val chosen = swampMoveFor(cell, power) ?: swampPowerFor(cell)?.let { other -> power = other; swampMoveFor(cell, other) }
+                            if (chosen != null) {
+                                onPlaySoundCue(if (chosen.kind == PuzzleMoveKind.BURN) PlaybackSoundCue.ATTACK else PlaybackSoundCue.CONTROL)
+                                onMove(chosen)
+                            }
+                        }
+                        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ProvaToolButton("Desfazer", snapshot.canUndo, Modifier.fillMaxWidth().testTag("prova-undo")) { onPlaySoundCue(PlaybackSoundCue.SELECT); onUndo() }
+                            ProvaToolButton("Recomeçar", snapshot.canReset, Modifier.fillMaxWidth().testTag("prova-reset")) { onPlaySoundCue(PlaybackSoundCue.SELECT); onReset() }
+                            ProvaToolButton(if (duo) "Dica" else "Pedir dica", true, Modifier.fillMaxWidth().testTag("prova-hint"), maxLines = 2) {
+                                onPlaySoundCue(PlaybackSoundCue.SELECT); hint = onHint()
+                            }
+                        }
+                    }
+                    ProvaHint(hint, reducedMotion, Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) { hint = null }
                 }
-            }
-            Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ProvaToolButton("Desfazer", snapshot.canUndo, Modifier.fillMaxWidth().testTag("prova-undo")) { onPlaySoundCue(PlaybackSoundCue.SELECT); onUndo() }
-                ProvaToolButton("Recomeçar", snapshot.canReset, Modifier.fillMaxWidth().testTag("prova-reset")) { onPlaySoundCue(PlaybackSoundCue.SELECT); onReset() }
-                ProvaToolButton(if (duo) "Dica (opcional)" else "Pedir dica", true, Modifier.fillMaxWidth().testTag("prova-hint"), maxLines = 2) {
-                    onPlaySoundCue(PlaybackSoundCue.SELECT); hint = onHint()
+                Text(swampCompactStatusPt(snapshot), color = if (snapshot.pathExists) pathGlow else world.text, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().testTag("swamp-status").semantics {
+                        contentDescription = status
+                        liveRegion = LiveRegionMode.Polite
+                    })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PowerButton(HeroId.RHEN, snapshot.terms.emberPowerPt, snapshot.emberCharges, snapshot.emberChargesMax, power == SwampPower.EMBER, RhenEmber,
+                        modifier = Modifier.weight(1f).testTag("swamp-power:ember").onGloballyPositioned { emberBounds = it.battleLayoutRect() }) { power = SwampPower.EMBER }
+                    PowerButton(HeroId.ILSA, snapshot.terms.frostPowerPt, snapshot.iceCharges, snapshot.iceChargesMax, power == SwampPower.FROST, IlsaFrost,
+                        modifier = Modifier.weight(1f).testTag("swamp-power:frost").onGloballyPositioned { frostBounds = it.battleLayoutRect() }) { power = SwampPower.FROST }
                 }
+                FinishRow(snapshot, onFinish, onPlaySoundCue) { confirmGiveUp = true }
+                if (confirmGiveUp) GiveUpDialog(snapshot, reducedMotion, onDismiss = { confirmGiveUp = false }) { confirmGiveUp = false; onFinish(true) }
+        }
+        val move = shot
+        if (move != null && !reducedMotion && !boardBounds.isEmpty) {
+            val freeze = move.kind == PuzzleMoveKind.FREEZE
+            val powerBounds = if (freeze) frostBounds else emberBounds
+            if (!powerBounds.isEmpty) Canvas(Modifier.matchParentSize().testTag("prova-power-flight")) {
+                val cell = boardBounds.width / snapshot.cols
+                val target = boardBounds.topLeft - areaBounds.topLeft + Offset((move.col + .5f) * cell, (move.row + .46f) * cell)
+                drawProvaPowerFlight(powerBounds.center - areaBounds.topLeft, target, cell, freeze, shotProgress.value, kit)
             }
         }
-        hint?.let { HintBubble(it, Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) { hint = null } }
     }
-    Text(status, color = if (snapshot.pathExists) pathGlow else world.text, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2,
-        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().testTag("swamp-status").semantics { liveRegion = LiveRegionMode.Polite })
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PowerButton(HeroId.RHEN, snapshot.terms.emberPowerPt, snapshot.emberCharges, snapshot.emberChargesMax, power == SwampPower.EMBER, RhenEmber, ember = true,
-            modifier = Modifier.weight(1f).testTag("swamp-power:ember")) { power = SwampPower.EMBER }
-        PowerButton(HeroId.ILSA, snapshot.terms.frostPowerPt, snapshot.iceCharges, snapshot.iceChargesMax, power == SwampPower.FROST, IlsaFrost, ember = false,
-            modifier = Modifier.weight(1f).testTag("swamp-power:frost")) { power = SwampPower.FROST }
-    }
-    FinishRow(snapshot, onFinish, onPlaySoundCue) { confirmGiveUp = true }
-    if (confirmGiveUp) GiveUpDialog(snapshot, onDismiss = { confirmGiveUp = false }) { confirmGiveUp = false; onFinish(true) }
 }
 
 @Composable
@@ -310,6 +420,7 @@ private fun SwampBoardView(
     reducedMotion: Boolean,
     modifier: Modifier,
     volteriaLook: Boolean = false,
+    onBoardBounds: (Rect) -> Unit,
     onTap: (SwampCellView) -> Unit
 ) {
     val pathGlow = provaPathGlow(volteriaLook)
@@ -328,49 +439,47 @@ private fun SwampBoardView(
         else { trailProgress.snapTo(0f); trailProgress.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current.density
+        val kit = remember(density) { Prova25DRenderKit(density, useMaterial = true) }
         val cell: Dp = minOf(maxWidth / snapshot.cols.coerceAtLeast(1), maxHeight / snapshot.rows.coerceAtLeast(1))
         Box(Modifier.size(cell * snapshot.cols, cell * snapshot.rows)
-            .background(if (volteriaLook) VolteriaPalette.Indigo.copy(alpha = .9f) else Color(0xCC0B1218), RoundedCornerShape(8.dp))
-            .border(1.5.dp, if (volteriaLook) Brush.linearGradient(listOf(VolteriaPalette.Cyan.copy(alpha = .8f), VolteriaPalette.Asphalt,
-                VolteriaPalette.Magenta.copy(alpha = .6f))) else Brush.linearGradient(listOf(DuoGold.copy(alpha = .8f), Color(0xFF5E4A2C), DuoGold.copy(alpha = .6f))),
-                RoundedCornerShape(8.dp))
+            .background(if (volteriaLook) VolteriaPalette.Indigo else Color(0xFF2A2725))
+            .onGloballyPositioned { onBoardBounds(it.battleLayoutRect()) }
             .testTag("swamp-board")
             .semantics { contentDescription = "${snapshot.terms.boardNamePt} de ${snapshot.cols} por ${snapshot.rows} casas" }) {
+            Canvas(Modifier.matchParentSize()) { drawProvaFrame(volteriaLook, kit) }
             Column {
                 for (r in 0 until snapshot.rows) Row {
                     for (c in 0 until snapshot.cols) {
                         val view = snapshot.cells[r * snapshot.cols + c]
                         val isHinted = hinted != null && hinted.kind != PuzzleMoveKind.ROTATE && hinted.row == r && hinted.col == c
-                        key(r, c) { SwampTile(view, power, isHinted, reducedMotion, cell, { clock.value }, snapshot.terms, volteriaLook) { onTap(view) } }
+                        val joins = swampTileJoins(snapshot, view)
+                        key(r, c) {
+                            SwampTile(view, power, isHinted, reducedMotion, cell, { clock.value }, kit, snapshot.terms,
+                                volteriaLook, joins) { onTap(view) }
+                        }
                     }
                 }
             }
-            if (exitTrail.isNotEmpty() || relicTrail.isNotEmpty()) Canvas(Modifier.matchParentSize()) {
-                val px = size.width / snapshot.cols
-                if (relicTrail.size > 1) drawTrail(relicTrail, px, relicGlow, trailProgress.value, px * .1f)
-                if (exitTrail.size > 1) drawTrail(exitTrail, px, pathGlow, trailProgress.value, px * .14f)
+            Canvas(Modifier.matchParentSize()) {
+                val px = size.width / snapshot.cols.coerceAtLeast(1)
+                drawSwampMeltLinks25D(snapshot, power == SwampPower.EMBER, px, clock.value, volteriaLook, kit)
+                if (relicTrail.size > 1) drawSwampTrail25D(relicTrail, px, relicGlow, trailProgress.value, clock.value, reducedMotion, kit)
+                if (exitTrail.size > 1) drawSwampTrail25D(exitTrail, px, pathGlow, trailProgress.value, clock.value, reducedMotion, kit)
             }
         }
     }
 }
 
-private fun DrawScope.drawTrail(trail: List<GridPos>, cell: Float, color: Color, progress: Float, width: Float) {
-    val points = trail.map { Offset((it.col + .5f) * cell, (it.row + .5f) * cell) }
-    val total = (points.size - 1) * progress
-    val path = Path().apply {
-        moveTo(points[0].x, points[0].y)
-        for (i in 1 until points.size) {
-            val f = (total - (i - 1)).coerceIn(0f, 1f)
-            if (f <= 0f) break
-            val a = points[i - 1]; val b = points[i]
-            lineTo(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
-        }
-    }
-    drawPath(path, color.copy(alpha = .22f), style = Stroke(width * 3f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-    drawPath(path, color.copy(alpha = .85f), style = Stroke(width, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+internal fun swampTileJoins(snapshot: PuzzleSnapshot, cell: SwampCellView): Int {
+    if (cell.type != SwampCell.WATER && cell.type != SwampCell.STONE) return 0
+    fun connects(row: Int, col: Int): Boolean = row in 0 until snapshot.rows && col in 0 until snapshot.cols &&
+        snapshot.cells[row * snapshot.cols + col].type == cell.type
+    return (if (connects(cell.row, cell.col + 1)) 1 else 0) or
+        (if (connects(cell.row + 1, cell.col)) 2 else 0) or
+        (if (connects(cell.row, cell.col - 1)) 4 else 0) or
+        (if (connects(cell.row - 1, cell.col)) 8 else 0)
 }
-
-private enum class TileFx { FREEZE, BURN, MELT }
 
 @Composable
 private fun SwampTile(
@@ -380,19 +489,19 @@ private fun SwampTile(
     reducedMotion: Boolean,
     tileSize: Dp,
     clock: () -> Float,
+    kit: Prova25DRenderKit,
     terms: PuzzleTerms = PuzzleTerms.PRESENTE,
     volteriaLook: Boolean = false,
+    joins: Int = 0,
     onTap: () -> Unit
 ) {
     var previous by remember { mutableStateOf(view.type) }
-    var fx by remember { mutableStateOf<TileFx?>(null) }
+    var fx by remember { mutableStateOf<SwampTileFxKind?>(null) }
     val fxProgress = remember { Animatable(1f) }
     LaunchedEffect(view.type) {
         if (view.type != previous) {
             fx = when {
-                previous == SwampCell.WATER && view.type == SwampCell.ICE -> TileFx.FREEZE
-                previous == SwampCell.THORN && view.type == SwampCell.ASH -> TileFx.BURN
-                previous == SwampCell.ICE && view.type == SwampCell.WATER -> TileFx.MELT
+                previous == SwampCell.ICE && view.type == SwampCell.WATER -> SwampTileFxKind.MELT
                 else -> null
             }
             previous = view.type
@@ -401,161 +510,34 @@ private fun SwampTile(
         }
     }
     val actionable = view.canBurn || view.canFreeze
-    val steamWarning = power == SwampPower.EMBER && view.canBurn && view.meltsIfBurned.isNotEmpty()
     val seed = (view.row * 31 + view.col * 17) % 97 / 97f
-    val pop = if (fx == TileFx.FREEZE && fxProgress.value < 1f) 1f + sin(fxProgress.value * PI.toFloat()) * .12f else 1f
+    val pathGlow = provaPathGlow(volteriaLook)
     Box(Modifier.size(tileSize)
         .semantics { contentDescription = swampCellDescriptionPt(view, power, terms); if (actionable) stateDescription = "Pode agir aqui" }
         .then(if (actionable) Modifier.clickable(role = Role.Button, onClick = onTap) else Modifier)
         .testTag("swamp-cell:${view.row}:${view.col}")) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = pop; scaleY = pop }) {
+        Canvas(Modifier.fillMaxSize()) {
             val t = clock()
-            if (volteriaLook) drawCircuitTile(view, t, seed) else drawSwampTile(view, t, seed)
-            if (view.reachable && view.type.passable) drawRoundRect(provaPathGlow(volteriaLook).copy(alpha = .16f), Offset(size.width * .04f, size.height * .04f),
-                Size(size.width * .92f, size.height * .92f), CornerRadius(size.width * .12f))
+            drawSwampTile25D(view, t, seed, pathGlow, volteriaLook, kit, joins)
             if (actionable) {
                 val tint = if (view.canBurn) RhenEmber else IlsaFrost
-                drawRoundRect(tint.copy(alpha = .55f), Offset(size.width * .06f, size.height * .06f), Size(size.width * .88f, size.height * .88f),
-                    CornerRadius(size.width * .12f), style = Stroke(size.width * .03f))
+                val w = size.width
+                val h = size.height
+                for (row in 0..1) for (col in 0..1) {
+                    val point = Offset(w * (.075f + col * .85f), h * (.09f + row * .73f))
+                    val dx = (1 - col * 2) * w * .16f
+                    val dy = (1 - row * 2) * h * .15f
+                    drawLine(tint, point, point + Offset(dx, 0f), w * .032f, alpha = .82f, blendMode = BlendMode.Screen)
+                    drawLine(tint, point, point + Offset(0f, dy), w * .032f, alpha = .78f, blendMode = BlendMode.Screen)
+                }
             }
-            if (steamWarning) drawSteamBadge(Offset(size.width * .78f, size.height * .22f), size.width * .17f, Color(0xFFF4EDDC))
-            if (hinted) drawRoundRect(provaPathGlow(volteriaLook).copy(alpha = .5f + .4f * sin(t * 2 * PI.toFloat()).let { abs(it) }), Offset(size.width * .03f, size.height * .03f),
-                Size(size.width * .94f, size.height * .94f), CornerRadius(size.width * .14f), style = Stroke(size.width * .07f))
+            if (hinted) drawRoundRect(pathGlow.copy(alpha = .55f + .4f * abs(sin(t * 2 * PI.toFloat()))),
+                Offset(size.width * .03f, size.height * .03f), Size(size.width * .94f, size.height * .82f),
+                CornerRadius(size.width * .14f), style = kit.stroke((size.width * .07f).coerceAtLeast(2f)), blendMode = BlendMode.Plus)
             val p = fxProgress.value
-            if (p < 1f) when (fx) {
-                TileFx.FREEZE -> {
-                    // Crystallizing: a shine sweeps across the new ice.
-                    val x = size.width * (-.3f + 1.6f * p)
-                    drawLine(Color.White.copy(alpha = .8f * (1f - p)), Offset(x, 0f), Offset(x - size.width * .4f, size.height), size.width * .12f)
-                }
-                TileFx.BURN -> {
-                    // Ember burst: sparks flying out of the burnt thorn.
-                    for (i in 0 until 8) {
-                        val a = i * PI.toFloat() / 4 + seed
-                        val d = size.width * (.12f + .45f * p)
-                        drawCircle(lerp(Color(0xFFFFE08A), RhenEmber, p).copy(alpha = 1f - p), size.width * .05f * (1.2f - p),
-                            Offset(center.x + cos(a) * d, center.y + sin(a) * d))
-                    }
-                    drawCircle(RhenEmber.copy(alpha = .45f * (1f - p)), size.width * (.2f + .3f * p), center)
-                }
-                TileFx.MELT -> {
-                    // Steam puff rising off the melted ice.
-                    for (i in 0 until 3) drawCircle(Color.White.copy(alpha = .45f * (1f - p)), size.width * (.12f + .1f * i + .15f * p),
-                        Offset(center.x + (i - 1) * size.width * .18f, center.y - size.height * .35f * p))
-                }
-                null -> Unit
-            }
+            val currentFx = fx
+            if (p < 1f && currentFx != null) drawSwampTileFx25D(currentFx, p, seed, kit)
         }
-    }
-}
-
-/** The painted look of one swamp cell (stone slabs, dark water with ripples, crystalline ice, brambles, ash, deep mud). */
-private fun DrawScope.drawSwampTile(view: SwampCellView, t: Float, seed: Float) {
-    val w = size.width
-    val h = size.height
-    val inset = w * .04f
-    val tl = Offset(inset, inset)
-    val sz = Size(w - inset * 2, h - inset * 2)
-    val corner = CornerRadius(w * .12f)
-    when (view.type) {
-        SwampCell.STONE -> {
-            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF9A9384), Color(0xFF6A6457), Color(0xFF4F4A40)), tl, Offset(w, h)), tl, sz, corner)
-            drawRoundRect(Color.White.copy(alpha = .16f), tl, sz, corner, style = Stroke(w * .035f))
-            drawLine(Color(0xFF3A362F), Offset(w * (.2f + seed * .3f), h * .3f), Offset(w * (.45f + seed * .2f), h * .55f), w * .025f)
-            drawLine(Color(0xFF3A362F), Offset(w * (.45f + seed * .2f), h * .55f), Offset(w * .7f, h * (.62f + seed * .2f)), w * .02f)
-        }
-        SwampCell.WATER -> {
-            drawRoundRect(Brush.radialGradient(listOf(Color(0xFF2F6470), Color(0xFF123038), Color(0xFF0A1A20)), center, w * .75f), tl, sz, corner)
-            for (i in 0 until 2) {
-                val phase = (t + i * .5f + seed) % 1f
-                drawCircle(Color(0xFFBFE6EE).copy(alpha = .35f * (1f - phase)), w * (.08f + .32f * phase),
-                    Offset(w * (.35f + seed * .3f), h * (.4f + (1 - seed) * .2f)), style = Stroke(w * .025f))
-            }
-        }
-        SwampCell.ICE -> {
-            drawRoundRect(Brush.linearGradient(listOf(Color(0xFFEAF8FF), Color(0xFFA6D8F0), Color(0xFF6FA9CC)), tl, Offset(w, h)), tl, sz, corner)
-            val facet = Color.White.copy(alpha = .7f)
-            drawLine(facet, Offset(w * .5f, h * .12f), Offset(w * .3f, h * .55f), w * .025f)
-            drawLine(facet, Offset(w * .3f, h * .55f), Offset(w * .55f, h * .88f), w * .02f)
-            drawLine(facet, Offset(w * .3f, h * .55f), Offset(w * .82f, h * .45f), w * .02f)
-            drawLine(Color(0xFF4F87AA).copy(alpha = .6f), Offset(w * .55f, h * .88f), Offset(w * .82f, h * .45f), w * .02f)
-            drawRoundRect(Color.White.copy(alpha = .55f), tl, sz, corner, style = Stroke(w * .03f))
-        }
-        SwampCell.THORN -> {
-            drawRoundRect(Brush.radialGradient(listOf(Color(0xFF3B4A2A), Color(0xFF1C2414)), center, w * .7f), tl, sz, corner)
-            val bramble = Color(0xFF7A5B33)
-            for (i in 0 until 3) {
-                val y = h * (.28f + i * .22f)
-                val vine = Path().apply {
-                    moveTo(w * .12f, y + seed * h * .05f)
-                    cubicTo(w * .35f, y - h * .18f, w * .6f, y + h * .18f, w * .88f, y - seed * h * .05f)
-                }
-                drawPath(vine, bramble, style = Stroke(w * .05f, cap = StrokeCap.Round))
-                for (k in 1..3) {
-                    val x = w * (.12f + k * .19f)
-                    drawLine(Color(0xFFC9A46A), Offset(x, y), Offset(x + w * .06f, y - h * .09f), w * .022f, StrokeCap.Round)
-                }
-            }
-            drawCircle(Color(0xFFB0342C), w * .04f, Offset(w * (.3f + seed * .4f), h * .7f))
-        }
-        SwampCell.ASH -> {
-            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF55504B), Color(0xFF34302D)), tl, Offset(w, h)), tl, sz, corner)
-            for (i in 0 until 7) {
-                val fx = ((seed * 13 + i * .37f) % 1f)
-                val fy = ((seed * 7 + i * .61f) % 1f)
-                drawCircle(Color(0xFFB9B2A8).copy(alpha = .5f), w * .025f, Offset(w * (.12f + fx * .76f), h * (.12f + fy * .76f)))
-            }
-            val glow = .35f + .35f * sin((t + seed) * 2 * PI.toFloat())
-            drawCircle(RhenEmber.copy(alpha = glow.coerceIn(0f, 1f)), w * .035f, Offset(w * .62f, h * .66f))
-            drawCircle(RhenEmber.copy(alpha = (.7f - glow).coerceIn(0f, 1f)), w * .028f, Offset(w * .3f, h * .4f))
-        }
-        SwampCell.MUD -> {
-            drawRoundRect(Brush.radialGradient(listOf(Color(0xFF3F2C1C), Color(0xFF20150D)), center, w * .75f), tl, sz, corner)
-            drawCircle(Color(0xFF17100A), w * .16f, Offset(w * (.32f + seed * .2f), h * .4f))
-            drawCircle(Color(0xFF17100A), w * .1f, Offset(w * .7f, h * (.66f - seed * .1f)))
-            val bubble = (t * 1.3f + seed) % 1f
-            drawCircle(Color(0xFF6E5136).copy(alpha = .6f * (1f - bubble)), w * (.04f + .06f * bubble), Offset(w * .62f, h * .3f), style = Stroke(w * .02f))
-        }
-    }
-    if (view.isRelic) {
-        // Something gleams under the mud: a stain and a pulsing gold star.
-        drawCircle(Color(0xFF3F2C1C).copy(alpha = .55f), w * .3f, Offset(w * .5f, h * .62f))
-        val pulse = .75f + .25f * sin(t * 2 * PI.toFloat())
-        drawCircle(Brush.radialGradient(listOf(DuoGold.copy(alpha = .7f * pulse), Color.Transparent), center, w * .42f * pulse), w * .42f * pulse, center)
-        val star = Path().apply {
-            for (i in 0 until 8) {
-                val a = -PI.toFloat() / 2 + i * PI.toFloat() / 4
-                val rr = if (i % 2 == 0) w * .24f * pulse else w * .07f
-                val p = Offset(center.x + cos(a) * rr, center.y + sin(a) * rr)
-                if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
-            }
-            close()
-        }
-        drawPath(star, Color(0xFFFFF1C2))
-    }
-    if (view.isStart) {
-        // The heroes' sigil: the two linked rings of the Elo.
-        drawCircle(DuoGold.copy(alpha = .25f), w * .38f, center)
-        drawCircle(RhenEmber, w * .17f, Offset(center.x - w * .09f, center.y), style = Stroke(w * .06f))
-        drawCircle(IlsaFrost, w * .17f, Offset(center.x + w * .09f, center.y), style = Stroke(w * .06f))
-    }
-    if (view.isExit) {
-        // A lit marker: a standing stone with a flame and its glow.
-        drawCircle(Brush.radialGradient(listOf(PathGlow.copy(alpha = .75f), Color.Transparent), Offset(center.x, h * .38f), w * .45f), w * .45f, Offset(center.x, h * .38f))
-        drawRoundRect(Color(0xFF3A342C), Offset(w * .42f, h * .45f), Size(w * .16f, h * .42f), CornerRadius(w * .04f))
-        drawPath(flamePath(Offset(center.x, h * .33f), w * .16f), Color(0xFFFFE9A8))
-    }
-}
-
-private fun DrawScope.drawSteamBadge(c: Offset, r: Float, color: Color) {
-    drawCircle(Color(0xCC1B2530), r * 1.25f, c)
-    for (i in -1..1) {
-        val x0 = c.x + i * r * .55f
-        val wisp = Path().apply {
-            moveTo(x0, c.y + r * .7f)
-            cubicTo(x0 - r * .45f, c.y + r * .2f, x0 + r * .45f, c.y - r * .2f, x0, c.y - r * .8f)
-        }
-        drawPath(wisp, color, style = Stroke(r * .22f, cap = StrokeCap.Round))
     }
 }
 
@@ -567,13 +549,18 @@ private fun PowerButton(
     max: Int,
     selected: Boolean,
     color: Color,
-    ember: Boolean,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
-    Row(modifier.heightIn(min = 56.dp)
-        .background(if (selected) lerp(world.background, color, .22f) else world.background.copy(alpha = .85f), GameShapes.Button)
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
+    val plate = remember(world.background, selected, color) {
+        Brush.linearGradient(listOf(lerp(world.background, color, if (selected) .36f else .13f), world.background))
+    }
+    val minHeight = if (LocalDensity.current.fontScale >= 1.25f) 68.dp else 56.dp
+    Row(modifier.heightIn(min = minHeight)
+        .background(plate, GameShapes.Button)
         .border(if (selected) 2.dp else 1.dp, if (selected) color else world.outline, GameShapes.Button)
         .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = "$title, $charges de $max cargas" }
@@ -582,19 +569,13 @@ private fun PowerButton(
         Image(world.assets.heroPainter(hero, avatar = true), null, contentScale = ContentScale.Crop,
             modifier = Modifier.size(40.dp).clip(CircleShape).border(2.dp, color, CircleShape))
         Column(Modifier.weight(1f)) {
-            Text(title, color = color, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            WordSafeText(title, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                lineHeight = 13.sp, maxLines = 2)
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (i in 0 until max) Canvas(Modifier.size(12.dp)) {
                     val full = i < charges
                     val tint = if (full) color else world.muted.copy(alpha = .35f)
-                    if (ember) drawPath(flamePath(center, size.minDimension * .48f), tint)
-                    else {
-                        val d = Path().apply {
-                            moveTo(center.x, 0f); lineTo(size.width * .85f, center.y); lineTo(center.x, size.height); lineTo(size.width * .15f, center.y); close()
-                        }
-                        drawPath(d, tint)
-                        if (full) drawLine(Color.White.copy(alpha = .7f), Offset(center.x, size.height * .12f), Offset(size.width * .3f, center.y), size.width * .1f)
-                    }
+                    drawProvaGem(kit, center, size.minDimension * .38f, tint, if (full) .98f else .56f)
                 }
                 Text("$charges/$max", color = world.text, fontSize = 11.sp)
             }
@@ -605,20 +586,24 @@ private fun PowerButton(
 @Composable
 private fun ProvaToolButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, maxLines: Int = 1, onClick: () -> Unit) {
     val world = LocalWorldVisualTheme.current
+    val fontSize = if (LocalDensity.current.fontScale >= 1.25f) 11.sp else 13.sp
+    val metal = remember(world.outline, world.background, enabled) {
+        Brush.verticalGradient(listOf(lerp(world.background, world.outline, if (enabled) .27f else .12f), world.background))
+    }
     Box(modifier.heightIn(min = 48.dp)
-        .background(world.background.copy(alpha = if (enabled) .88f else .5f), GameShapes.Button)
+        .background(metal, GameShapes.Button)
         .border(1.dp, if (enabled) world.outline else world.outline.copy(alpha = .4f), GameShapes.Button)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = if (enabled) world.text else world.muted, fontSize = 13.sp, lineHeight = 15.sp, maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        WordSafeText(label, color = if (enabled) world.text else world.muted, fontSize = fontSize, lineHeight = 15.sp,
+            maxLines = maxLines, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun FinishRow(snapshot: PuzzleSnapshot, onFinish: (Boolean) -> Unit, onPlaySoundCue: (PlaybackSoundCue) -> Unit, onAskGiveUp: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!snapshot.mustGiveUp) ProvaToolButton(snapshot.giveUpLabelPt, true, Modifier.weight(1f).testTag("prova-give-up")) { onAskGiveUp() }
+        if (!snapshot.mustGiveUp) ProvaToolButton(snapshot.giveUpLabelPt, true, Modifier.weight(1f).testTag("prova-give-up"), maxLines = 2) { onAskGiveUp() }
         GameButton(
             onClick = {
                 onPlaySoundCue(PlaybackSoundCue.CONFIRM)
@@ -636,12 +621,13 @@ private fun FinishRow(snapshot: PuzzleSnapshot, onFinish: (Boolean) -> Unit, onP
 }
 
 @Composable
-private fun GiveUpDialog(snapshot: PuzzleSnapshot, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun GiveUpDialog(snapshot: PuzzleSnapshot, reducedMotion: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val world = LocalWorldVisualTheme.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = world.surface.copy(alpha = 1f),
         title = {
+            GameDialogMotion(reducedMotion)
             ExcludeDialogFromScrollCapture()
             Text(snapshot.giveUpLabelPt, color = world.accent, fontFamily = GameDisplayFont)
         },
@@ -649,6 +635,17 @@ private fun GiveUpDialog(snapshot: PuzzleSnapshot, onDismiss: () -> Unit, onConf
         confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("prova-give-up-confirm")) { Text("Desistir da prova") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Continuar tentando") } }
     )
+}
+
+@Composable
+private fun ProvaHint(hint: PuzzleHint?, reduced: Boolean, modifier: Modifier, onDismiss: () -> Unit) {
+    val lastHint = remember { mutableStateOf<PuzzleHint?>(null) }
+    if (hint != null) SideEffect { lastHint.value = hint }
+    if (reduced) {
+        hint?.let { HintBubble(it, modifier, onDismiss) }
+    } else AnimatedVisibility(hint != null, modifier, enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
+        (hint ?: lastHint.value)?.let { HintBubble(it, onDismiss = onDismiss) }
+    }
 }
 
 /** The partner's portrait and the hint sentence in a speech bubble (tap to close). */
@@ -674,13 +671,15 @@ private fun HintBubble(hint: PuzzleHint, modifier: Modifier = Modifier, onDismis
 private fun MistLayer(reducedMotion: Boolean, modifier: Modifier) {
     val drift = if (reducedMotion) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "mist")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse), label = "mist-drift")
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
     Canvas(modifier) {
         val d = drift.value
         for (i in 0 until 4) {
             val x = size.width * (((i * .31f) + d * (.25f + i * .07f)) % 1.2f - .1f)
             val y = size.height * (.2f + i * .19f)
             val r = size.width * (.45f + i * .06f)
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFCBD8DC).copy(alpha = .12f), Color.Transparent), Offset(x, y), r), r, Offset(x, y))
+            drawUnitRadial(kit.ambientMist, Offset(x, y), r, r * .63f, .85f)
         }
     }
 }
@@ -711,10 +710,12 @@ internal fun ColumnScope.SealsProvaContent(
     }
     val canTurn = !snapshot.sealsAligned && snapshot.turnsLeft > 0 && snapshot.outcome == null
     Box(Modifier.fillMaxWidth().weight(1f)) {
-        SealRings(snapshot, reducedMotion, Modifier.fillMaxSize(), volteriaLook)
-        hint?.let { HintBubble(it, Modifier.align(Alignment.TopCenter)) { hint = null } }
+        SealRings(snapshot, reducedMotion, canTurn, Modifier.fillMaxSize(), volteriaLook) { ring, dir ->
+            onMove(PuzzleMove.rotate(ring, dir))
+        }
+        ProvaHint(hint, reducedMotion, Modifier.align(Alignment.TopCenter)) { hint = null }
     }
-    CreakCounter(snapshot, volteriaLook)
+    CreakCounter(snapshot, volteriaLook, reducedMotion)
     for (ring in 0 until 3) {
         val offset = snapshot.ringOffsets.getOrElse(ring) { 0 }
         val hinted = hint?.move?.takeIf { it.kind == PuzzleMoveKind.ROTATE && it.ring == ring }
@@ -732,11 +733,11 @@ internal fun ColumnScope.SealsProvaContent(
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
             modifier = Modifier.weight(1.3f).testTag("prova-finish")
         ) {
-            Text(if (snapshot.mustGiveUp) snapshot.giveUpLabelPt else snapshot.finishLabelPt, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            WordSafeText(if (snapshot.mustGiveUp) snapshot.giveUpLabelPt else snapshot.finishLabelPt,
+                fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 15.sp, maxLines = 2, textAlign = TextAlign.Center)
         }
     }
-    if (confirmGiveUp) GiveUpDialog(snapshot, onDismiss = { confirmGiveUp = false }) { confirmGiveUp = false; onFinish(true) }
+    if (confirmGiveUp) GiveUpDialog(snapshot, reducedMotion, onDismiss = { confirmGiveUp = false }) { confirmGiveUp = false; onFinish(true) }
 }
 
 @Composable
@@ -744,61 +745,64 @@ private fun RingControlRow(ring: Int, namePt: String, offset: Int, enabled: Bool
     topGlow: Color = PathGlow, onRotate: (Int) -> Unit) {
     val world = LocalWorldVisualTheme.current
     val color = RingColors[ring]
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(world.background.copy(alpha = .8f), GameShapes.Button)
         .border(1.dp, color.copy(alpha = .5f), GameShapes.Button).testTag("seal-ring-row:$ring"),
         verticalAlignment = Alignment.CenterVertically) {
-        RotateButton("↺", "Girar o $namePt no sentido anti-horário", enabled, hintedDirection == -1, color, "seal-rotate:$ring:-1") { onRotate(-1) }
+        RotateButton(-1, "Girar o $namePt no sentido anti-horário", enabled, hintedDirection == -1, color, "seal-rotate:$ring:-1") { onRotate(-1) }
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${namePt.replaceFirstChar { it.uppercase() }}: ${sealPositionPt(offset, seal)}" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Canvas(Modifier.size(22.dp)) { drawRingGlyph(ring, color, center, size.minDimension * .45f) }
+            Canvas(Modifier.size(22.dp)) { drawSealRune(kit, ring * 2, center, size.minDimension * .45f, color) }
             Spacer(Modifier.width(6.dp))
             Column {
                 Text("Anel ${if (ring == 1) "do" else "de"} ${RingShortNames[ring]}", color = color, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                Text(sealPositionPt(offset, seal).replaceFirstChar { it.uppercase() }, color = if (Math.floorMod(offset, 6) == 0) topGlow else world.muted,
-                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val steps = Math.floorMod(offset, 6)
+                val tint = if (steps == 0) topGlow else world.muted
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Canvas(Modifier.size(13.dp)) { drawProvaTurnArrow(if (steps == 0) 0 else if (steps <= 3) 1 else -1, tint, kit) }
+                    Text(compactSealOffsetPt(offset), color = tint, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        RotateButton("↻", "Girar o $namePt no sentido horário", enabled, hintedDirection == 1, color, "seal-rotate:$ring:1") { onRotate(1) }
+        RotateButton(1, "Girar o $namePt no sentido horário", enabled, hintedDirection == 1, color, "seal-rotate:$ring:1") { onRotate(1) }
     }
 }
 
 @Composable
-private fun RotateButton(symbol: String, description: String, enabled: Boolean, hinted: Boolean, color: Color, tag: String, onClick: () -> Unit) {
+private fun RotateButton(direction: Int, description: String, enabled: Boolean, hinted: Boolean, color: Color, tag: String, onClick: () -> Unit) {
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
     Box(Modifier.size(52.dp, 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = description }.testTag(tag), contentAlignment = Alignment.Center) {
         Box(Modifier.size(40.dp).background(if (hinted) PathGlow.copy(alpha = .35f) else Color(0x22FFFFFF), CircleShape)
             .border(if (hinted) 2.dp else 1.dp, if (hinted) PathGlow else color.copy(alpha = if (enabled) .8f else .3f), CircleShape),
             contentAlignment = Alignment.Center) {
-            Text(symbol, color = if (enabled) color else color.copy(alpha = .35f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Canvas(Modifier.size(29.dp)) { drawProvaTurnArrow(direction, if (enabled) color else color.copy(alpha = .35f), kit) }
         }
     }
 }
 
 /** "Rangidos": cracks spreading across a stone as the turns run out. */
 @Composable
-private fun CreakCounter(snapshot: PuzzleSnapshot, volteriaLook: Boolean = false) {
+private fun CreakCounter(snapshot: PuzzleSnapshot, volteriaLook: Boolean, reduced: Boolean) {
     val world = LocalWorldVisualTheme.current
     val f = sealsCrackFraction(snapshot)
     val danger = snapshot.turnsLeft <= 1
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density) }
+    val pulse = if (!danger || reduced || snapshot.sealsAligned) remember { mutableFloatStateOf(0f) }
+        else rememberInfiniteTransition(label = "integridade").animateFloat(.22f, .75f,
+            infiniteRepeatable(tween(670), RepeatMode.Reverse), label = "luz-da-fissura")
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).testTag("seals-creaks")
         .semantics(mergeDescendants = true) { contentDescription = "${snapshot.terms.turnNoisesPt}: ${snapshot.turnsUsed} de ${snapshot.turnLimit}. Restam ${snapshot.turnsLeft} giros." },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.size(42.dp, 30.dp)) {
-            drawRoundRect(Brush.linearGradient(if (volteriaLook) listOf(VolteriaPalette.Chrome, VolteriaPalette.Asphalt)
-                else listOf(Color(0xFF8E8778), Color(0xFF55504A)), Offset.Zero, Offset(size.width, size.height)),
-                Offset.Zero, size, CornerRadius(size.height * .2f))
-            val crack = if (volteriaLook) lerp(VolteriaPalette.Indigo, VolteriaPalette.Magenta, f) else lerp(Color(0xFF241F1A), Color(0xFFB0342C), f)
-            val n = (snapshot.turnsUsed).coerceAtMost(8)
-            for (i in 0 until n) {
-                val a = i * 2.4f
-                val start = Offset(size.width * .5f, size.height * .5f)
-                val len = size.width * (.2f + .3f * f)
-                val mid = Offset(start.x + cos(a) * len * .5f + sin(a * 3) * 2f, start.y + sin(a) * len * .35f)
-                drawLine(crack, start, mid, 2.2f)
-                drawLine(crack, mid, Offset(start.x + cos(a + .4f) * len, start.y + sin(a + .4f) * len * .5f), 1.6f)
-            }
+        Canvas(Modifier.size(54.dp, 31.dp)) {
+            val tint = (if (volteriaLook) VolteriaPalette.Magenta else RhenEmber).copy(alpha = (.28f + pulse.value).coerceAtMost(1f))
+            drawIntegrityPlate(snapshot.turnsUsed, f, tint, volteriaLook, kit)
         }
-        Text("${snapshot.terms.turnNoisesPt} ${snapshot.turnsUsed} de ${snapshot.turnLimit} · restam ${snapshot.turnsLeft} giro${if (snapshot.turnsLeft == 1) "" else "s"}",
+        Text("${snapshot.terms.turnNoisesPt} ${snapshot.turnsUsed} de ${snapshot.turnLimit}",
             color = if (danger && !snapshot.sealsAligned) Color(0xFFFF9C86) else world.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f))
         if (snapshot.mustGiveUp) Text(snapshot.terms.sealsAwakenedPt, color = Color(0xFFFF9C86), fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -806,20 +810,27 @@ private fun CreakCounter(snapshot: PuzzleSnapshot, volteriaLook: Boolean = false
     }
 }
 
-/** The three carved rings: Brasa outside, Elo in the middle, Gelo inside; the notch on top; each ring's seal glows when it is on top. */
+/** The three carved rings in 2.5D astrolabe depth: Brasa outside, Elo in the middle, Gelo inside; direct tap rotates any ring. */
 @Composable
-private fun SealRings(snapshot: PuzzleSnapshot, reducedMotion: Boolean, modifier: Modifier, volteriaLook: Boolean = false) {
+private fun SealRings(
+    snapshot: PuzzleSnapshot,
+    reducedMotion: Boolean,
+    canTurn: Boolean,
+    modifier: Modifier,
+    volteriaLook: Boolean = false,
+    onRotateRing: (Int, Int) -> Unit = { _, _ -> }
+) {
     val offsets = snapshot.ringOffsets.ifEmpty { listOf(0, 0, 0) }
     val angles = remember { offsets.map { Animatable(it * 60f) } }
     val lastOffsets = remember { mutableStateListOf(*offsets.toTypedArray()) }
-    LaunchedEffect(offsets) {
+    LaunchedEffect(offsets, reducedMotion) {
         offsets.forEachIndexed { i, o ->
             val delta = ringStepDelta(lastOffsets[i], o)
             lastOffsets[i] = o
             if (delta != 0) {
                 val target = angles[i].targetValue + delta * 60f
                 if (reducedMotion) angles[i].snapTo(target)
-                else launch { angles[i].animateTo(target, tween(420, easing = FastOutSlowInEasing)) }
+                else launch { angles[i].animateTo(target, tween(380, easing = Easing { vfxEaseOutBack(it, .82f) })) }
             }
         }
     }
@@ -828,169 +839,57 @@ private fun SealRings(snapshot: PuzzleSnapshot, reducedMotion: Boolean, modifier
         if (snapshot.sealsAligned) { if (reducedMotion) burst.snapTo(1f) else { burst.snapTo(0f); burst.animateTo(1f, tween(1100)) } } else burst.snapTo(0f)
     }
     val description = "${snapshot.terms.ringsBoardNamePt}: " + (0 until 3).joinToString("; ") { "${RingShortNames[it]}, ${sealPositionPt(offsets[it], snapshot.terms.sealPt)}" }
-    // Voltéria (B4.9): chrome antenna rings on asphalt, cyan where the stone had the Luz do Elo.
-    val look = if (volteriaLook) RingLook.ANTENNA else RingLook.STONE
     val topGlow = provaPathGlow(volteriaLook)
-    Canvas(modifier.testTag("seals-rings").semantics { contentDescription = description }) {
-        val radius = size.minDimension / 2f * .94f
-        val c = center
-        // Stone base plate.
-        drawCircle(Brush.radialGradient(listOf(look.plateLight, look.plateDark), c, radius * 1.05f), radius * 1.04f, c)
-        val bands = listOf(.73f to 1f, .47f to .71f, .21f to .45f)
-        bands.forEachIndexed { ring, (inner, outer) ->
-            val mid = radius * (inner + outer) / 2f
-            val width = radius * (outer - inner)
-            val color = RingColors[ring]
-            val alignedNow = Math.floorMod(offsets[ring], 6) == 0 && abs(angles[ring].value - angles[ring].targetValue) < .5f
-            rotate(angles[ring].value, c) {
-                drawCircle(Brush.sweepGradient(look.band, c), mid, c, style = Stroke(width))
-                drawCircle(lerp(look.band[3], color, .25f).copy(alpha = .35f), mid, c, style = Stroke(width))
-                drawCircle(look.groove, radius * outer, c, style = Stroke(radius * .012f))
-                drawCircle(look.groove, radius * inner, c, style = Stroke(radius * .012f))
-                for (k in 0 until 6) {
-                    val a = (-90f + k * 60f) * PI.toFloat() / 180f
-                    val sep = (-60f + k * 60f) * PI.toFloat() / 180f
-                    drawLine(look.groove, Offset(c.x + cos(sep) * radius * inner, c.y + sin(sep) * radius * inner),
-                        Offset(c.x + cos(sep) * radius * outer, c.y + sin(sep) * radius * outer), radius * .01f)
-                    val p = Offset(c.x + cos(a) * mid, c.y + sin(a) * mid)
-                    if (k == 0) {
-                        if (alignedNow) drawCircle(Brush.radialGradient(listOf(topGlow.copy(alpha = .85f), Color.Transparent), p, width * .9f), width * .9f, p)
-                        drawCircle(look.plateDark, width * .36f, p)
-                        drawRingGlyph(ring, if (alignedNow) lerp(color, Color.White, .4f) else color, p, width * .3f)
-                    } else {
-                        // Carved runes on the other five stones (dim, all alike: only the seal matters).
-                        drawCircle(look.rune, width * .1f, p)
-                        drawLine(look.rune, Offset(p.x - width * .16f, p.y), Offset(p.x + width * .16f, p.y), width * .05f)
-                    }
+    val density = LocalDensity.current.density
+    val kit = remember(density) { Prova25DRenderKit(density, useMaterial = true) }
+    val angleValues = remember { FloatArray(3) }
+    val dangerLight = if (!reducedMotion && snapshot.turnsLeft <= 1 && !snapshot.sealsAligned) {
+        rememberInfiniteTransition(label = "monument-integrity").animateFloat(.16f, .82f,
+            infiniteRepeatable(tween(680), RepeatMode.Reverse), label = "monument-cracks")
+    } else null
+    var touched by remember { mutableIntStateOf(-1) }
+    val gears = remember { Animatable(0f) }
+    val latestRotate by rememberUpdatedState(onRotateRing)
+    LaunchedEffect(snapshot.turnsUsed, reducedMotion) {
+        if (snapshot.turnsUsed > 0 && !reducedMotion) {
+            gears.snapTo(1f)
+            gears.animateTo(0f, tween(430))
+        } else gears.snapTo(0f)
+    }
+    Canvas(modifier.testTag("seals-rings")
+        .semantics { contentDescription = description }
+        .pointerInput(canTurn) {
+            if (!canTurn) return@pointerInput
+            detectTapGestures { tap ->
+                sealRingHitTest(tap, size.toSize())?.let { (ring, dir) ->
+                    touched = ring
+                    latestRotate(ring, dir)
                 }
             }
-        }
-        // Core: the Elo knot.
-        drawCircle(look.groove, radius * .19f, c)
-        drawCircle(RhenEmber.copy(alpha = .8f), radius * .07f, Offset(c.x - radius * .04f, c.y), style = Stroke(radius * .025f))
-        drawCircle(IlsaFrost.copy(alpha = .8f), radius * .07f, Offset(c.x + radius * .04f, c.y), style = Stroke(radius * .025f))
-        // The gate's notch on top.
-        val notch = Path().apply {
-            moveTo(c.x - radius * .07f, c.y - radius * 1.06f); lineTo(c.x + radius * .07f, c.y - radius * 1.06f); lineTo(c.x, c.y - radius * .95f); close()
-        }
-        drawPath(notch, topGlow)
-        drawLine(topGlow.copy(alpha = .25f), Offset(c.x, c.y - radius * .95f), Offset(c.x, c.y - radius * .2f), radius * .02f)
-        if (burst.value > 0f) {
-            val b = burst.value
-            val alpha = if (reducedMotion) .35f else (1f - b) * .8f
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = alpha), topGlow.copy(alpha = alpha * .6f), Color.Transparent), c,
-                radius * (.3f + 1.1f * b)), radius * (.3f + 1.1f * b), c)
-        }
+        }) {
+        for (i in 0 until 3) angleValues[i] = angles[i].value
+        drawSealAstrolabe25D(
+            ringAnglesDeg = angleValues,
+            ringOffsets = offsets,
+            ringColors = RingColors,
+            crackFraction = sealsCrackFraction(snapshot),
+            turnsUsed = snapshot.turnsUsed,
+            danger = snapshot.turnsLeft <= 1,
+            aligned = snapshot.sealsAligned,
+            burst = burst.value,
+            gearPulse = gears.value,
+            dangerLight = dangerLight?.value ?: 0f,
+            touchedRing = touched,
+            volteriaLook = volteriaLook,
+            topGlow = topGlow,
+            reducedMotion = reducedMotion,
+            kit = kit
+        )
     }
-}
-
-/** The materials of the rings: the carved stone of the Selos, or the chrome antennas of Voltéria (B4.9). */
-private enum class RingLook(val plateLight: Color, val plateDark: Color, val band: List<Color>, val groove: Color, val rune: Color) {
-    STONE(Color(0xFF4C4740), Color(0xFF1E1B18), listOf(Color(0xFF8C8475), Color(0xFF5F594F), Color(0xFF9A9283), Color(0xFF6B6559), Color(0xFF8C8475)),
-        Color(0xFF221E1A), Color(0xFF2E2A25)),
-    ANTENNA(VolteriaPalette.Asphalt, VolteriaPalette.Indigo,
-        listOf(VolteriaPalette.Chrome, VolteriaPalette.Asphalt, VolteriaPalette.Chrome, lerp(VolteriaPalette.Asphalt, VolteriaPalette.Chrome, .5f), VolteriaPalette.Chrome),
-        lerp(VolteriaPalette.Indigo, Color.Black, .3f), VolteriaPalette.Cyan.copy(alpha = .45f))
 }
 
 /** The glow of the lit path and of a mark on top: the Luz do Elo in Solvarra, cyan in Voltéria (the Luz do Elo stays the heroes'). */
 internal fun provaPathGlow(volteriaLook: Boolean): Color = if (volteriaLook) VolteriaPalette.Cyan else PathGlow
-
-/** One circuit cell of Voltéria (B4.9): the swamp's rules drawn as firm floor, loose and linked wires, contacts and flooded floor. */
-private fun DrawScope.drawCircuitTile(view: SwampCellView, t: Float, seed: Float) {
-    val w = size.width
-    val h = size.height
-    val inset = w * .04f
-    val tl = Offset(inset, inset)
-    val sz = Size(w - inset * 2, h - inset * 2)
-    val corner = CornerRadius(w * .12f)
-    val p = VolteriaPalette
-    when (view.type) {
-        SwampCell.STONE -> {
-            drawRoundRect(Brush.linearGradient(listOf(lerp(p.Asphalt, p.Chrome, .25f), p.Asphalt), tl, Offset(w, h)), tl, sz, corner)
-            drawLine(p.Chrome.copy(alpha = .35f), Offset(w * .5f, h * .1f), Offset(w * .5f, h * .9f), w * .02f)
-            drawLine(p.Chrome.copy(alpha = .35f), Offset(w * .1f, h * .5f), Offset(w * .9f, h * .5f), w * .02f)
-        }
-        SwampCell.WATER -> {
-            // A loose wire: two ends that do not meet, a spark jumping between them.
-            drawRoundRect(p.Indigo, tl, sz, corner)
-            drawLine(p.Cyan.copy(alpha = .55f), Offset(w * .1f, h * .5f), Offset(w * .4f, h * (.42f + seed * .1f)), w * .06f, StrokeCap.Round)
-            drawLine(p.Cyan.copy(alpha = .55f), Offset(w * .6f, h * (.58f - seed * .1f)), Offset(w * .9f, h * .5f), w * .06f, StrokeCap.Round)
-            val spark = .5f + .5f * sin((t + seed) * 2 * PI.toFloat())
-            drawCircle(Color.White.copy(alpha = .3f + .5f * spark), w * .05f, Offset(w * .5f, h * .5f))
-        }
-        SwampCell.ICE -> {
-            // A linked wire: one bright line across the cell.
-            drawRoundRect(lerp(p.Indigo, p.Cyan, .18f), tl, sz, corner)
-            drawLine(p.Cyan.copy(alpha = .3f), Offset(w * .06f, h * .5f), Offset(w * .94f, h * .5f), w * .2f, StrokeCap.Round)
-            drawLine(p.Cyan, Offset(w * .06f, h * .5f), Offset(w * .94f, h * .5f), w * .07f, StrokeCap.Round)
-            drawLine(Color.White.copy(alpha = .8f), Offset(w * .1f, h * .5f), Offset(w * .9f, h * .5f), w * .02f, StrokeCap.Round)
-        }
-        SwampCell.THORN -> {
-            // A burnt contact, still sparking magenta.
-            drawRoundRect(lerp(p.Asphalt, Color.Black, .35f), tl, sz, corner)
-            drawRoundRect(p.Magenta.copy(alpha = .8f), Offset(w * .3f, h * .3f), Size(w * .4f, h * .4f), CornerRadius(w * .06f), style = Stroke(w * .05f))
-            for (k in 0 until 4) {
-                val a = k * PI.toFloat() / 2 + seed
-                drawLine(p.Magenta.copy(alpha = .6f), Offset(w * .5f + cos(a) * w * .22f, h * .5f + sin(a) * h * .22f),
-                    Offset(w * .5f + cos(a) * w * .36f, h * .5f + sin(a) * h * .36f), w * .03f, StrokeCap.Round)
-            }
-        }
-        SwampCell.ASH -> {
-            // A soldered contact: a cold chrome joint.
-            drawRoundRect(p.Asphalt, tl, sz, corner)
-            drawCircle(p.Chrome, w * .17f, center)
-            drawCircle(p.Indigo, w * .07f, center)
-            drawLine(p.Chrome.copy(alpha = .6f), Offset(w * .1f, h * .5f), Offset(w * .33f, h * .5f), w * .04f)
-            drawLine(p.Chrome.copy(alpha = .6f), Offset(w * .67f, h * .5f), Offset(w * .9f, h * .5f), w * .04f)
-        }
-        SwampCell.MUD -> {
-            // Flooded floor: it never passes.
-            drawRoundRect(lerp(p.Indigo, Color.Black, .45f), tl, sz, corner)
-            val ripple = (t + seed) % 1f
-            drawOval(p.Cyan.copy(alpha = .3f * (1f - ripple)), Offset(w * (.3f - .1f * ripple), h * (.45f - .05f * ripple)),
-                Size(w * (.4f + .2f * ripple), h * (.16f + .1f * ripple)), style = Stroke(w * .025f))
-        }
-    }
-    if (view.isRelic) {
-        val pulse = .75f + .25f * sin(t * 2 * PI.toFloat())
-        drawCircle(Brush.radialGradient(listOf(p.Magenta.copy(alpha = .6f * pulse), Color.Transparent), center, w * .42f * pulse), w * .42f * pulse, center)
-        drawCircle(Color.White.copy(alpha = .9f), w * .08f * pulse, center)
-    }
-    if (view.isStart) {
-        // The heroes' sigil: the two linked rings of the Elo (theirs in any era).
-        drawCircle(p.Cyan.copy(alpha = .2f), w * .38f, center)
-        drawCircle(RhenEmber, w * .17f, Offset(center.x - w * .09f, center.y), style = Stroke(w * .06f))
-        drawCircle(IlsaFrost, w * .17f, Offset(center.x + w * .09f, center.y), style = Stroke(w * .06f))
-    }
-    if (view.isExit) {
-        // A lit terminal.
-        drawCircle(Brush.radialGradient(listOf(p.Cyan.copy(alpha = .7f), Color.Transparent), center, w * .45f), w * .45f, center)
-        drawRoundRect(p.Indigo, Offset(w * .32f, h * .3f), Size(w * .36f, h * .4f), CornerRadius(w * .05f))
-        drawRoundRect(p.Cyan, Offset(w * .32f, h * .3f), Size(w * .36f, h * .4f), CornerRadius(w * .05f), style = Stroke(w * .05f))
-    }
-}
-
-/** Brasa: a flame; Elo: two linked rings; Gelo: a snowflake (vector sigils, not text). */
-private fun DrawScope.drawRingGlyph(ring: Int, color: Color, c: Offset, r: Float) {
-    when (ring) {
-        0 -> drawPath(flamePath(c, r), color)
-        1 -> {
-            drawCircle(color, r * .55f, Offset(c.x - r * .35f, c.y), style = Stroke(r * .22f))
-            drawCircle(color, r * .55f, Offset(c.x + r * .35f, c.y), style = Stroke(r * .22f))
-        }
-        else -> for (i in 0 until 3) {
-            val a = i * PI.toFloat() / 3f
-            val dx = cos(a) * r; val dy = sin(a) * r
-            drawLine(color, Offset(c.x - dx, c.y - dy), Offset(c.x + dx, c.y + dy), r * .2f, StrokeCap.Round)
-            for (s in listOf(-1f, 1f)) {
-                val tip = Offset(c.x + dx * .6f * s, c.y + dy * .6f * s)
-                drawLine(color, tip, Offset(tip.x + cos(a + s * .9f + if (s < 0) PI.toFloat() else 0f) * r * .3f,
-                    tip.y + sin(a + s * .9f + if (s < 0) PI.toFloat() else 0f) * r * .3f), r * .14f, StrokeCap.Round)
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Owned blessings strip (journey header)

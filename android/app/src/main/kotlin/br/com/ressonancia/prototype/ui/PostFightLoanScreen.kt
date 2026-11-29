@@ -158,7 +158,8 @@ internal fun JourneyPostFightLoanScreen(
     adventure: AdventureState,
     notice: String?,
     onConfirm: (CardAbilityId) -> Unit,
-    onReturnHome: () -> Unit
+    onReturnHome: () -> Unit,
+    reducedMotion: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val journey = adventure.journey ?: return
@@ -176,8 +177,8 @@ internal fun JourneyPostFightLoanScreen(
 
     Box(Modifier.fillMaxSize().background(world.background).testTag("post-fight-loan")) {
         Image(backdropPainter(world.assets.journeySceneBackgroundRes(act.sceneId)), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .62f), world.background.copy(alpha = .78f),
-            world.background.copy(alpha = .96f)))))
+        val quiet = battleMotionReduced(reducedMotion, systemAnimationsOff())
+        JourneyAtmosphere(Modifier.fillMaxSize(), quiet)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +186,9 @@ internal fun JourneyPostFightLoanScreen(
                     modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = onReturnHome, modifier = Modifier.heightIn(min = 48.dp)) { Text("Início") }
             }
-            JourneyMapStrip(adventure)
+            var mapOpen by rememberSaveable(stepKey) { mutableStateOf(false) }
+            JourneyMapStrip(adventure, reducedMotion = quiet, showMap = mapOpen) { mapOpen = true }
+            if (mapOpen) JourneyMapDialog(adventure, quiet) { mapOpen = false }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (notice != null) NoticeBanner(notice)
                 Text(view.titlePt, color = world.accent, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
@@ -198,8 +201,8 @@ internal fun JourneyPostFightLoanScreen(
                 }
                 GameSurface(color = world.background.copy(alpha = .78f), border = BorderStroke(1.dp, world.outline), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(view.promptPt, color = world.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.testTag("post-fight-loan-prompt"))
-                        Text(VOLTERIA_LOAN_NOTE_PT, color = world.muted, fontSize = 12.sp, lineHeight = 15.sp)
+                        Text(if (view.cards.size == 2) "Escolha 1 das 2 técnicas para ${view.hero.displayName}." else view.promptPt, color = world.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.testTag("post-fight-loan-prompt"))
+                        Text("O empréstimo vale até o fim da jornada.", color = world.muted, fontSize = 12.sp, lineHeight = 15.sp)
                         view.botNotePt?.let { Text(it, color = world.muted, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.testTag("post-fight-loan-bot")) }
                     }
                 }
@@ -214,7 +217,7 @@ internal fun JourneyPostFightLoanScreen(
                     modifier = Modifier.fillMaxWidth().testTag("post-fight-loan-consequence"))
                 GameButton(onClick = { onConfirm(selected.card) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("post-fight-loan-confirm:${selected.card.name}")) {
-                    Text("${view.hero.displayName} leva ${selected.namePt}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${view.hero.displayName} leva ${selected.namePt}", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -233,7 +236,7 @@ private fun PostFightLoanCardPanel(hero: HeroId, card: PostFightLoanCardView, ru
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .semantics { contentDescription = card.descriptionPt + if (selected) ". Escolhida" else "" }
     ) {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.journeyInlay(rarityColor ?: world.defense, selected).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             GameCardFace(BattleCardVisual(card.card, CardRank.BRONZE, hero, listOf("postloan:${card.card.name}"), rules = rules, baseArt = true),
                 Modifier.width(72.dp).height(108.dp).clearAndSetSemantics {}, showTitle = false)
             Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {

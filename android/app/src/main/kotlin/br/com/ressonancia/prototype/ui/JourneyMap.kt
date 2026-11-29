@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,7 +98,7 @@ internal fun JourneyMapStrip(
         Text(
             "Mapa ›", color = world.text, fontSize = 11.sp, lineHeight = 13.sp,
             fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 7.dp)
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).background(world.background.copy(alpha = .72f), GameShapes.Button).padding(horizontal = 5.dp, vertical = 2.dp)
         )
     }
 }
@@ -120,6 +120,7 @@ internal fun JourneyMapDialog(adventure: AdventureState, reducedMotion: Boolean,
             ?.firstOrNull { option -> option.optionId == it.optionId }?.labelPt }
     }
     Dialog(onDismissRequest = onDismiss) {
+        GameDialogMotion(reducedMotion)
         ExcludeDialogFromScrollCapture()
         GameSurface(Modifier.fillMaxWidth().testTag("journey-map-expanded"), color = world.background) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -170,12 +171,7 @@ internal fun JourneyMapTraversal(
     val acts = JourneyDirector.definitionOf(adventure).acts
     val destination = journey.actIndex.coerceIn(acts.indices)
     val progress = remember(destination) { Animatable(0f) }
-    val eased = remember(progress) {
-        derivedStateOf {
-            val t = progress.value
-            t * t * (3f - 2f * t)
-        }
-    }
+    val eased = remember(progress) { mutableFloatStateOf(0f) }
     val quiet = remember { mutableFloatStateOf(0f) }
     val owner = LocalLifecycleOwner.current
     val finish by rememberUpdatedState(onFinish)
@@ -189,7 +185,9 @@ internal fun JourneyMapTraversal(
                 cue(PlaybackSoundCue.DRAW)
             }
             val remaining = (TRAVEL_MS * (1f - progress.value)).roundToInt().coerceAtLeast(1)
-            progress.animateTo(1f, tween(remaining, easing = LinearEasing))
+            progress.animateTo(1f, tween(remaining, easing = LinearEasing)) {
+                eased.floatValue = value * value * (3f - 2f * value)
+            }
             finish()
         }
     }
@@ -214,7 +212,7 @@ internal fun JourneyMapTraversal(
 }
 
 @Composable
-private fun rememberMapPulse(running: Boolean): State<Float> {
+internal fun rememberMapPulse(running: Boolean): FloatState {
     val owner = LocalLifecycleOwner.current
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(owner, running) {
@@ -226,7 +224,7 @@ private fun rememberMapPulse(running: Boolean): State<Float> {
                     if (last == 0L) {
                         last = now
                     } else if (now - last >= 33_000_000L) {
-                        phase.floatValue = (phase.floatValue + (now - last) / 2_700_000_000f) % 1f
+                        phase.floatValue = (phase.floatValue + (now - last) / 6_800_000_000f) % 1f
                         last = now
                     }
                 }

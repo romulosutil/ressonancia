@@ -1,5 +1,6 @@
 package br.com.ressonancia.prototype.ui
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -9,6 +10,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import br.com.ressonancia.core.model.HandStack
 import br.com.ressonancia.core.model.MoveTarget
 import br.com.ressonancia.core.model.*
@@ -33,10 +36,18 @@ internal data class CombatCardDrag(
     val physicalId: String,
     val sourceBounds: Rect,
     val pointerStart: Offset,
-    val displacement: Offset = Offset.Zero
+    val displacement: Offset = Offset.Zero,
+    val horizontalSpeed: Float = 0f,
+    val sampleTimeMs: Long? = null
 ) {
     val pointerPosition: Offset get() = pointerStart + displacement
-    fun follow(pointerInRoot: Offset) = copy(displacement = pointerInRoot - pointerStart)
+
+    fun follow(pointerInRoot: Offset, timeMs: Long? = null): CombatCardDrag {
+        val interval = (timeMs?.let { ms -> sampleTimeMs?.let { ms - it } } ?: 16L).coerceAtLeast(1)
+        val velocity = (pointerInRoot.x - pointerPosition.x) * 1_000f / interval
+        return copy(displacement = pointerInRoot - pointerStart,
+            horizontalSpeed = .42f * horizontalSpeed + .58f * velocity, sampleTimeMs = timeMs)
+    }
 }
 
 internal sealed interface CombatDropDestination {
@@ -70,29 +81,100 @@ internal fun combatAimPoint(
 internal fun CombatDragAim(start: Offset, end: Offset, valid: Boolean, reduced: Boolean, tint: Color, modifier: Modifier) {
     val density = LocalDensity.current.density
     val path = remember { Path() }
-    val thread = remember(density) { Stroke(1.4f * density, cap = StrokeCap.Round) }
-    val glow = remember(density) { Stroke(6f * density, cap = StrokeCap.Round) }
+    val ribbon = remember { Path() }
+    val core = remember(density) { Stroke(1.5f * density, cap = StrokeCap.Round) }
+    val moteHalo = remember(tint) {
+        Brush.radialGradient(
+            0f to Color(0xFFFFF6DC).copy(alpha = 0.85f),
+            0.35f to tint.copy(alpha = 0.45f),
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f
+        )
+    }
+    val reticleRing = remember(tint) {
+        Brush.radialGradient(
+            0.00f to Color(0xFFFFF6DC).copy(alpha = 0.35f),
+            0.40f to tint.copy(alpha = 0.14f),
+            0.70f to tint.copy(alpha = 0.65f),
+            0.84f to Color(0xFFFFF6DC).copy(alpha = 0.72f),
+            0.94f to tint.copy(alpha = 0.18f),
+            1.00f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f
+        )
+    }
+    val pulse = if (valid && !reduced) rememberInfiniteTransition(label = "target-ring")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(480), RepeatMode.Reverse), label = "target-ring-light") else null
     Canvas(modifier) {
         val delta = end - start
-        if (delta.getDistanceSquared() < 16.dp.toPx() * 16.dp.toPx()) return@Canvas
+        val dist = delta.getDistance()
+        if (dist < 16.dp.toPx()) return@Canvas
+        val bow = minOf(56.dp.toPx(), .34f * dist)
+        val crest = start + delta * .51f - Offset(0f, bow)
         path.rewind()
         path.moveTo(start.x, start.y)
-        val bow = minOf(54.dp.toPx(), .34f * delta.getDistance())
-        val crest = start + delta * .51f - Offset(0f, bow)
         path.quadraticTo(crest.x, crest.y, end.x, end.y)
-        if (!reduced) drawPath(path, tint, alpha = if (valid) .23f else .09f, style = glow)
-        drawPath(path, tint, alpha = if (valid) .82f else .36f, style = thread)
-        if (!reduced) for (i in 1..5) {
-            val t = i / 6f
+
+        // Fita Bézier afilada (fina na origem, fluida até a mira).
+        ribbon.rewind()
+        val segments = 16
+        val maxHalfW = (if (valid) 4.5f else 2.6f) * density
+        for (i in 0..segments) {
+            val t = i / segments.toFloat()
+            val inv = 1f - t
+            val pt = start * (inv * inv) + crest * (2f * inv * t) + end * (t * t)
+            val tx = 2f * inv * (crest.x - start.x) + 2f * t * (end.x - crest.x)
+            val ty = 2f * inv * (crest.y - start.y) + 2f * t * (end.y - crest.y)
+            val len = kotlin.math.hypot(tx, ty).coerceAtLeast(1f)
+            val normal = Offset(-ty / len, tx / len)
+            val hw = maxHalfW * kotlin.math.sin((0.12f + 0.88f * t) * kotlin.math.PI.toFloat() * 0.78f)
+            val edge = pt + normal * hw
+            if (i == 0) ribbon.moveTo(edge.x, edge.y) else ribbon.lineTo(edge.x, edge.y)
+        }
+        for (i in segments downTo 0) {
+            val t = i / segments.toFloat()
+            val inv = 1f - t
+            val pt = start * (inv * inv) + crest * (2f * inv * t) + end * (t * t)
+            val tx = 2f * inv * (crest.x - start.x) + 2f * t * (end.x - crest.x)
+            val ty = 2f * inv * (crest.y - start.y) + 2f * t * (end.y - crest.y)
+            val len = kotlin.math.hypot(tx, ty).coerceAtLeast(1f)
+            val normal = Offset(-ty / len, tx / len)
+            val hw = maxHalfW * kotlin.math.sin((0.12f + 0.88f * t) * kotlin.math.PI.toFloat() * 0.78f)
+            val edge = pt - normal * hw
+            ribbon.lineTo(edge.x, edge.y)
+        }
+        ribbon.close()
+
+        drawPath(ribbon, tint, alpha = if (valid) .44f else .18f, blendMode = BlendMode.Screen)
+        drawPath(path, if (valid) Color(0xFFFFF6DC) else tint, alpha = if (valid) .72f else .32f, style = core, blendMode = BlendMode.Plus)
+
+        if (!reduced) for (i in 1..6) {
+            val t = i / 7f
             val back = 1f - t
             val point = start * (back * back) + crest * (2f * back * t) + end * (t * t)
-            val offset = if (i % 2 == 0) -4.dp.toPx() else 3.dp.toPx()
-            drawCircle(Color(0xFFFFE7B6), (if (i % 2 == 0) 1.3.dp else .8.dp).toPx(),
-                point + Offset(0f, offset), alpha = if (valid) .84f else .47f)
+            val r = (if (i % 2 == 0) 5.5.dp else 3.8.dp).toPx()
+            translate(point.x, point.y) {
+                scale(r, r, Offset.Zero) {
+                    drawCircle(moteHalo, 1f, Offset.Zero, alpha = if (valid) .82f else .38f, blendMode = BlendMode.Screen)
+                }
+            }
         }
         if (valid) {
-            drawCircle(tint, 8.dp.toPx(), end, alpha = .82f, style = thread)
-            drawCircle(Color(0xFFFFEAC6), 2.5.dp.toPx(), end, alpha = .93f)
+            val phase = pulse?.value ?: 0f
+            val rx = (28f + 4f * phase).dp.toPx()
+            val ry = (11f + 1.5f * phase).dp.toPx()
+            translate(end.x, end.y) {
+                scale(rx, ry, Offset.Zero) {
+                    drawCircle(reticleRing, 1f, Offset.Zero, alpha = .88f, blendMode = BlendMode.Screen)
+                }
+            }
+            val coreR = 7.dp.toPx()
+            translate(end.x, end.y) {
+                scale(coreR, coreR * 0.55f, Offset.Zero) {
+                    drawCircle(moteHalo, 1f, Offset.Zero, alpha = .90f, blendMode = BlendMode.Plus)
+                }
+            }
         }
     }
 }
@@ -168,7 +250,10 @@ internal fun findCombatDropDestination(
     hand: List<HandStack>,
     targetBounds: Map<String, Rect>,
     cardBounds: Map<String, Rect>,
-    enemyPaintOrder: List<String> = emptyList()
+    enemyPaintOrder: List<String> = emptyList(),
+    hitSlopPx: Float = 0f,
+    arenaBounds: Rect? = null,
+    validDestinations: Set<CombatDropDestination>? = null
 ): CombatDropDestination {
     for (slot in -1..2) {
         if (targetBounds["slot:$slot"]?.contains(pointer) == true) return CombatDropDestination.Slot(slot)
@@ -191,19 +276,72 @@ internal fun findCombatDropDestination(
             key == "self" -> return CombatDropDestination.Self
         }
     }
-    if (targetBounds["hand"]?.contains(pointer) != true) return CombatDropDestination.Outside
-    val remaining = hand.filterNot { it.containsPhysicalId(sourcePhysicalId) }
-    if (remaining.isEmpty()) return CombatDropDestination.Outside
-    val next = remaining.indexOfFirst { stack ->
-        val card = cardBounds[stack.primaryPhysicalId]
-        card != null && pointer.x < card.center.x
+    if (targetBounds["hand"]?.contains(pointer) == true) {
+        val remaining = hand.filterNot { it.containsPhysicalId(sourcePhysicalId) }
+        if (remaining.isEmpty()) return CombatDropDestination.Outside
+        val next = remaining.indexOfFirst { stack ->
+            val card = cardBounds[stack.primaryPhysicalId]
+            card != null && pointer.x < card.center.x
+        }
+        return if (next <= 0 && next != -1) {
+            CombatDropDestination.Hand(MoveTarget.ToStart)
+        } else {
+            val anchor = if (next == -1) remaining.last() else remaining[next - 1]
+            CombatDropDestination.Hand(MoveTarget.AfterAnchor(anchor.primaryPhysicalId))
+        }
     }
-    return if (next <= 0 && next != -1) {
-        CombatDropDestination.Hand(MoveTarget.ToStart)
-    } else {
-        val anchor = if (next == -1) remaining.last() else remaining[next - 1]
-        CombatDropDestination.Hand(MoveTarget.AfterAnchor(anchor.primaryPhysicalId))
+
+    if (hitSlopPx > 0f) {
+        val expandedEnemies = targetBounds.filter { (key, bounds) ->
+            if (!key.startsWith("enemy:")) return@filter false
+            val dest = CombatDropDestination.Enemy(key.removePrefix("enemy:"))
+            (validDestinations == null || dest in validDestinations) && bounds.inflate(hitSlopPx).contains(pointer)
+        }
+        if (expandedEnemies.isNotEmpty()) {
+            val best = expandedEnemies.entries.minWithOrNull(
+                compareBy<Map.Entry<String, Rect>> { (it.value.center - pointer).getDistanceSquared() }
+                    .thenBy { -enemyPaintOrder.indexOf(it.key.removePrefix("enemy:")) }
+                    .thenBy { it.key }
+            )!!
+            return CombatDropDestination.Enemy(best.key.removePrefix("enemy:"))
+        }
+        val allyHits = buildList {
+            targetBounds["partner"]?.takeIf {
+                (validDestinations == null || CombatDropDestination.Partner in validDestinations) &&
+                    it.inflate(hitSlopPx).contains(pointer)
+            }?.let { add(CombatDropDestination.Partner to it) }
+            targetBounds["self"]?.takeIf {
+                (validDestinations == null || CombatDropDestination.Self in validDestinations) &&
+                    it.inflate(hitSlopPx).contains(pointer)
+            }?.let { add(CombatDropDestination.Self to it) }
+        }
+        if (allyHits.isNotEmpty()) {
+            return allyHits.minBy { (_, rect) -> (rect.center - pointer).getDistanceSquared() }.first
+        }
     }
+
+    if (arenaBounds != null && validDestinations != null && arenaBounds.contains(pointer)) {
+        val combatTargets = validDestinations.filter {
+            it is CombatDropDestination.Enemy || it == CombatDropDestination.Self || it == CombatDropDestination.Partner
+        }
+        if (combatTargets.size == 1) return combatTargets.single()
+        val enemyTargets = combatTargets.filterIsInstance<CombatDropDestination.Enemy>()
+        if (enemyTargets.isNotEmpty()) {
+            val upperArena = pointer.y <= arenaBounds.bottom - arenaBounds.height * 0.14f
+            if (enemyTargets.size == 1 && (CombatDropDestination.Partner !in combatTargets || upperArena)) {
+                return enemyTargets.single()
+            }
+            if (enemyTargets.size > 1) {
+                val nearest = enemyTargets.minByOrNull { target ->
+                    val centerX = targetBounds["enemy:${target.instanceId}"]?.center?.x ?: Float.MAX_VALUE
+                    abs(centerX - pointer.x)
+                }
+                if (nearest != null) return nearest
+            }
+        }
+    }
+
+    return CombatDropDestination.Outside
 }
 
 /** Enemy ids from bottom to top as the battlefield paints them (ground depth, then slot order). */
@@ -268,7 +406,7 @@ internal fun paidDestinations(options: CardActionEvaluation): List<MoveDestinati
     options.paidMoveDestinations.ifEmpty { options.moveDestinations }
 
 private fun moveWarningTag(option: MoveDestinationOption): String =
-    option.breaksOwnActionPt?.let { " · ⚠ $it" } ?: ""
+    option.breaksOwnActionPt?.let { " · $it" } ?: ""
 
 /**
  * Uses legal options from the core; a drop cannot invent a move anchor or a target. What a play aims at comes from the card's ops at the

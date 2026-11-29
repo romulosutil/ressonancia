@@ -102,8 +102,8 @@ fun AdventureSceneScreen(
             }
             PlaytestRulesBadge(adventure.rulesetVersion)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("♥ Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp}", fontSize = 12.sp, color = world.text)
-                Text("♥ Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}", fontSize = 12.sp, color = world.text)
+                Text("Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp}", fontSize = 12.sp, color = world.text)
+                Text("Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}", fontSize = 12.sp, color = world.text)
             }
             Spacer(Modifier.weight(1f))
             Text(scene.titlePt, color = world.accent, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2)
@@ -115,7 +115,8 @@ fun AdventureSceneScreen(
                 if (clip != null) {
                     IconButton(onClick = { if (narrationEnabled) onNarrate(sceneKey, clip.resource, false) else onToggleNarration(true) },
                         modifier = Modifier.semantics { contentDescription = if (narration.isPlaying) "Pausar mestre" else "Ouvir mestre" }) {
-                        Text(if (narration.key == sceneKey && narration.isPlaying) "Ⅱ" else "▶", color = world.accent)
+                        CombatGlyphIcon(if (narration.key == sceneKey && narration.isPlaying) CombatGlyph.PAUSE else CombatGlyph.NEXT,
+                            world.accent, Modifier.size(16.dp))
                     }
                     TextButton(onClick = { onToggleNarration(!narrationEnabled) }) { Text(if (narrationEnabled) "Voz ligada" else "Voz desligada", fontSize = 11.sp) }
                 }

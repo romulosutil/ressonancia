@@ -66,17 +66,17 @@ internal fun AdventureState.journeyEraId(): String? {
  * flat vector that only identifies the backdrop where the screens pass drawable ids around; every screen draws it in Compose
  * ([backdropPainter], [drawVolteriaBackdrop]). Each keeps its site's anchor (eras-e-economia §3.2) as a line drawing.
  */
-internal enum class VolteriaBackdrop(val sceneId: String, val res: Int) {
+internal enum class VolteriaBackdrop(val sceneId: String, val res: Int, val combatPainting: Int) {
     /** Distrito Velho: the station roof, the rails, rain on neon and the round square with the well. */
-    ESTACAO("volteria_estacao", R.drawable.bg_volteria_estacao),
+    ESTACAO("volteria_estacao", R.drawable.bg_volteria_estacao, R.drawable.arena_volteria_estacao),
     /** Avenida de Neon: the viaduct's arch over the dry riverbed, signs on the buildings. */
-    AVENIDA_NEON("volteria_avenida_neon", R.drawable.bg_volteria_avenida_neon),
+    AVENIDA_NEON("volteria_avenida_neon", R.drawable.bg_volteria_avenida_neon, R.drawable.arena_volteria_avenida_neon),
     /** Oficina de Maia: the bench under the patched awning, a string of lights. */
-    OFICINA_MAIA("volteria_oficina_maia", R.drawable.bg_volteria_oficina_maia),
+    OFICINA_MAIA("volteria_oficina_maia", R.drawable.bg_volteria_oficina_maia, R.drawable.arena_volteria_oficina_maia),
     /** Torre de Transmissão: the silhouette of the stairs, the lattice tower and the three antenna rings. */
-    TORRE_TRANSMISSAO("volteria_torre_transmissao", R.drawable.bg_volteria_torre_transmissao),
+    TORRE_TRANSMISSAO("volteria_torre_transmissao", R.drawable.bg_volteria_torre_transmissao, R.drawable.arena_volteria_torre_transmissao),
     /** Coração da Rede: the ring. */
-    CORACAO_REDE("volteria_coracao_rede", R.drawable.bg_volteria_coracao_rede);
+    CORACAO_REDE("volteria_coracao_rede", R.drawable.bg_volteria_coracao_rede, R.drawable.arena_volteria_coracao_rede);
 
     companion object {
         /** Where the floor starts, as a fraction of the height, when no feet line is known. */

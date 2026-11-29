@@ -443,6 +443,6 @@ class BossStagingVisualTest {
         compose.mainClock.advanceTimeBy((total * .38).toLong())
         capture("derrota-kael-cinza")
         compose.mainClock.advanceTimeBy(total + 800)
-        compose.onNodeWithText("✓ Vencido", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Vencido", useUnmergedTree = true).assertExists()
     }
 }

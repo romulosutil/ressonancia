@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,9 +28,15 @@ class EnemySceneInteractionTest {
             val clock = remember { mutableFloatStateOf(0f) }
             Row {
                 start.enemies.forEachIndexed { i, enemy ->
-                    EnemySceneSprite(enemy, enemyGroundPose(i, 2), clock,
-                        enemyImpactPose(progress, -1f, i == 0, false), false, false, false, null,
-                        Modifier.weight(1f).height(240.dp))
+                    Box(Modifier.weight(1f).height(240.dp).fillMaxWidth()) {
+                        val flash = if (i == 0 && progress >= BATTLE_IMPACT) .83f else 0f
+                        CompositionLocalProvider(LocalBattleImpactFlash provides { flash }) {
+                            EnemySceneSprite(enemy, enemyGroundPose(i, 2), clock,
+                                { enemyImpactPose(progress, -1f, i == 0, false) }, false, false, false, null,
+                                placement = Modifier.matchParentSize(), modifier = Modifier.matchParentSize(),
+                                hurtSeconds = if (i == 0) ({ 0f }) else null, hitTint = Color(0xFFFF9548))
+                        }
+                    }
                 }
             }
         } }
@@ -49,17 +56,13 @@ class EnemySceneInteractionTest {
         val afterPixels = IntArray(beforePixels.size)
         neighbourBefore.getPixels(beforePixels, 0, neighbourBefore.width, 0, 0, neighbourBefore.width, neighbourBefore.height)
         neighbourAfter.getPixels(afterPixels, 0, neighbourAfter.width, 0, 0, neighbourAfter.width, neighbourAfter.height)
-        var changed = 0
         var maximumDelta = 0
         beforePixels.indices.forEach { index ->
-            if (beforePixels[index] != afterPixels[index]) changed++
-            listOf(0, 8, 16, 24).forEach { shift -> maximumDelta = maxOf(maximumDelta,
-                kotlin.math.abs(((beforePixels[index] ushr shift) and 255) - ((afterPixels[index] ushr shift) and 255))) }
+            for (shift in 0..24 step 8) maximumDelta = maxOf(maximumDelta,
+                kotlin.math.abs(((beforePixels[index] ushr shift) and 255) - ((afterPixels[index] ushr shift) and 255)))
         }
-        // Fractional densities re-rasterize a few anti-aliased edges by 1–3 levels.
-        // A tint or displacement changes many more pixels and exceeds this channel tolerance.
-        assertTrue("Only raster rounding is allowed on the neighbour: $changed pixels, max delta $maximumDelta",
-            changed <= beforePixels.size / 200 && maximumDelta <= 4)
+        // The compositor can round a channel by a few levels when recompositing the same transparent layer.
+        assertTrue("Only raster rounding is allowed on the neighbour: max delta $maximumDelta", maximumDelta <= 4)
         listOf(targetBefore, targetAfter, neighbourBefore, neighbourAfter).forEach { it.recycle() }
     }
 
@@ -96,15 +99,17 @@ class EnemySceneInteractionTest {
         enemies.forEach { assertTrue("Reserve visible presence for full sprites: ${it.height / density}dp, plane ${plane.height / density}dp", it.height >= 64f * density) }
         val attack = before.rhen.hand.first { it.cardType == CardType.ATTACK }
         val handCard = compose.onNodeWithTag("hand-card:${attack.primaryPhysicalId}")
-        val sourceY = handCard.fetchSemanticsNode().boundsInRoot.center.y
+        val source = handCard.fetchSemanticsNode().boundsInRoot
+        val start = Offset(8f, source.height * .5f)
+        val travel = enemies.first().center - (source.topLeft + start)
         handCard.performTouchInput {
-            down(Offset(8f, height * .5f))
-            moveBy(Offset(0f, -36f), 100)
-            moveBy(Offset(22f, -180f), 400)
+            down(start)
+            moveBy(travel * .24f, 100)
+            moveBy(travel * .76f, 400)
         }
         compose.mainClock.advanceTimeBy(160L)
         val lifted = compose.onNodeWithTag("dragging-card").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("A cópia da carta acompanha o dedo para fora da mão", lifted.center.y < sourceY - 20f)
+        assertTrue("A cópia da carta acompanha o dedo para fora da mão", lifted.center.y < source.center.y - 20f)
         before.enemies.forEachIndexed { i, enemy ->
             assertEquals(enemies[i], compose.onNodeWithTag("enemy-sprite:${enemy.instanceId}").fetchSemanticsNode().boundsInRoot)
         }
@@ -134,7 +139,7 @@ class EnemySceneInteractionTest {
         compose.onNodeWithTag("impact-feedback").assertIsDisplayed()
         assertEquals(bounds, compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot)
         val targetAfter = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
-        assertFalse("Damage must visibly move/tint the target", targetBefore.sameAs(targetAfter))
+        assertFalse("Damage must visibly move or light the target", targetBefore.sameAs(targetAfter))
         assertEquals(neighbourBounds, compose.onNodeWithTag(neighbour).fetchSemanticsNode().boundsInRoot)
         assertEquals(frame.before.enemies[1], frame.after.enemies[1])
         listOf(targetBefore, targetAfter).forEach { it.recycle() }

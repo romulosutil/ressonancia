@@ -6,6 +6,13 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -60,8 +67,8 @@ fun RessonanciaAppRoot(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val uiState by viewModel.uiState.collectAsState()
-    val mapProgress = rememberJourneyMapProgress(uiState.adventure?.adventureId, uiState.adventure?.journey?.actIndex)
+    val liveUiState by viewModel.uiState.collectAsState()
+    val mapProgress = rememberJourneyMapProgress(liveUiState.adventure?.adventureId, liveUiState.adventure?.journey?.actIndex)
     val remoteVm: RemoteViewModel = viewModel(factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -78,20 +85,20 @@ fun RessonanciaAppRoot(
         soundManager.onNarrationStateChanged = { narrationPlayback = it }
         onDispose { soundManager.onNarrationStateChanged = {} }
     }
-    LaunchedEffect(uiState.currentScreen, uiState.adventure?.duoVoteState?.awaitingPassDeviceForVote, remoteUiState.room?.combat?.combatId) {
-        if ((uiState.currentScreen != AppScreen.ADVENTURE_SCENE && uiState.currentScreen != AppScreen.REMOTE_ROOM) ||
-            uiState.adventure?.duoVoteState?.awaitingPassDeviceForVote == true ||
-            (uiState.currentScreen == AppScreen.REMOTE_ROOM && remoteUiState.room?.combat != null))
+    LaunchedEffect(liveUiState.currentScreen, liveUiState.adventure?.duoVoteState?.awaitingPassDeviceForVote, remoteUiState.room?.combat?.combatId) {
+        if ((liveUiState.currentScreen != AppScreen.ADVENTURE_SCENE && liveUiState.currentScreen != AppScreen.REMOTE_ROOM) ||
+            liveUiState.adventure?.duoVoteState?.awaitingPassDeviceForVote == true ||
+            (liveUiState.currentScreen == AppScreen.REMOTE_ROOM && remoteUiState.room?.combat != null))
             soundManager.stopNarration()
     }
 
-    val inLocalCombat = uiState.currentScreen == AppScreen.COMBAT && uiState.activeCombat != null
-    val remoteCombat = remoteUiState.room?.combat?.takeIf { uiState.currentScreen == AppScreen.REMOTE_ROOM }
-    val pending = uiState.activeTurnResolutionModal?.takeIf { inLocalCombat }
-    val cursor = uiState.activeTurnPlaybackStepIndex
+    val inLocalCombat = liveUiState.currentScreen == AppScreen.COMBAT && liveUiState.activeCombat != null
+    val remoteCombat = remoteUiState.room?.combat?.takeIf { liveUiState.currentScreen == AppScreen.REMOTE_ROOM }
+    val pending = liveUiState.activeTurnResolutionModal?.takeIf { inLocalCombat }
+    val cursor = liveUiState.activeTurnPlaybackStepIndex
     val inPlayback = pending != null && cursor < pending.causeAndEffectSteps.size
     val fight = if (inLocalCombat) {
-        pending?.presentationStartState?.takeIf { inPlayback } ?: uiState.activeCombat
+        pending?.presentationStartState?.takeIf { inPlayback } ?: liveUiState.activeCombat
     } else null
     val bossEnemies = fight?.enemies ?: remoteCombat?.enemies.orEmpty()
     val bossAlive = bossEnemies.any { it.isAlive && EnemyVisualRegistry.of(it.kind).role == EnemyRole.CHEFE }
@@ -102,21 +109,21 @@ fun RessonanciaAppRoot(
         playedBossPhase2 || bossEnemies.any { it.isAlive && it.isPhase2 && EnemyVisualRegistry.of(it.kind).role == EnemyRole.CHEFE } -> 2
         else -> 1
     }
-    val eraId = when (uiState.currentScreen) {
-        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT -> uiState.adventure?.journeyEraId()
-        AppScreen.MODE_SETUP -> uiState.setupJourney.eraId
+    val eraId = when (liveUiState.currentScreen) {
+        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT -> liveUiState.adventure?.journeyEraId()
+        AppScreen.MODE_SETUP -> liveUiState.setupJourney.eraId
         else -> null
     }
-    val isTrial = uiState.currentScreen == AppScreen.ADVENTURE_SCENE && uiState.adventure?.journey?.phase == JourneyPhase.PUZZLE
+    val isTrial = liveUiState.currentScreen == AppScreen.ADVENTURE_SCENE && liveUiState.adventure?.journey?.phase == JourneyPhase.PUZZLE
     val music = musicSceneFor(eraId == EraCatalogue.FUTURO_VOLTERIA, inLocalCombat || remoteCombat != null,
         isTrial, bossPhase, fight?.overloadThisTurn == true)
     LaunchedEffect(music) { soundManager.setMusicScene(music) }
 
-    LaunchedEffect(uiState.soundEffectsEnabled, uiState.musicAmbienceEnabled, uiState.narrationEnabled) {
+    LaunchedEffect(liveUiState.soundEffectsEnabled, liveUiState.musicAmbienceEnabled, liveUiState.narrationEnabled) {
         soundManager.updatePreferences(
-            sfxEnabled = uiState.soundEffectsEnabled,
-            musicEnabled = uiState.musicAmbienceEnabled,
-            voiceEnabled = uiState.narrationEnabled
+            sfxEnabled = liveUiState.soundEffectsEnabled,
+            musicEnabled = liveUiState.musicAmbienceEnabled,
+            voiceEnabled = liveUiState.narrationEnabled
         )
     }
 
@@ -146,30 +153,87 @@ fun RessonanciaAppRoot(
     var testSeedText by rememberSaveable { mutableStateOf(DEFAULT_TEST_SEED_TEXT) }
     var homeEntranceSeen by rememberSaveable { mutableStateOf(false) }
     // Training, report/options and the remote pair test are opened from "Mais" and return there.
-    val backTarget = when (uiState.currentScreen) {
+    val backTarget = when (liveUiState.currentScreen) {
         AppScreen.REFERENCE_SCENARIOS, AppScreen.REPORT_AND_SETTINGS, AppScreen.REMOTE_ROOM -> AppScreen.MORE
         else -> AppScreen.HOME
     }
-    BackHandler(enabled = uiState.currentScreen != AppScreen.HOME) {
+    BackHandler(enabled = liveUiState.currentScreen != AppScreen.HOME) {
         playCue(PlaybackSoundCue.SELECT)
         viewModel.navigateTo(backTarget)
     }
 
     // The boss entrance only plays in the real app (UI tests that compose screens directly never see it); named sounds go to the manager.
     // The world of the era on screen (B4.9): a journey of Voltéria (and its setup screen) wears Voltéria's palette; the rest is Solvarra.
-    val eraTheme = worldThemeForEra(eraId)
     val densityDpi = androidx.compose.ui.platform.LocalConfiguration.current.densityDpi
     val artwork = remember(context.resources, densityDpi) { BattleArtwork(context.resources) }
-    val nextBattle = uiState.activeTurnResolutionModal?.presentationStartState ?: uiState.activeCombat
-    val battleAssets = worldThemeForEra(uiState.adventure?.journeyEraId()).assets
-    PrepareBattleArtwork(artwork, battleAssets, nextBattle, uiState.adventure?.journeySceneId())
+    val replay = liveUiState.activeTurnResolutionModal
+    val nextBattle = replay?.presentationStartState ?: liveUiState.activeCombat
+    val battleAssets = worldThemeForEra(liveUiState.adventure?.journeyEraId()).assets
+    val battleArtworkReady = prepareBattleArtwork(artwork, battleAssets, nextBattle, liveUiState.adventure?.journeySceneId(), replay)
+    val replayArtwork = replay?.let {
+        prepareSavedReplayArtwork(context.resources, battleAssets, it, liveUiState.activeHumanPlannerHero())
+    }
     val battleSfx = remember(soundManager) { soundManager::playTactical }
     val stopBattleSfx = remember(soundManager) { soundManager::stopTactical }
+    var initialHome by remember { mutableStateOf(liveUiState.currentScreen == AppScreen.HOME) }
+    if (initialHome && liveUiState.currentScreen != AppScreen.HOME) {
+        SideEffect { initialHome = false }
+    }
     CompositionLocalProvider(LocalBossIntroEnabled provides true, LocalEnemySfx provides enemySfx,
         LocalBattleSfx provides battleSfx, LocalStopBattleSfx provides stopBattleSfx,
-        LocalBattleArtwork provides artwork) {
+        LocalBattleArtwork provides artwork, LocalPreparedReplayArtwork provides replayArtwork) {
+    val reduced = battleMotionReduced(liveUiState.reducedMotionEnabled, systemAnimationsOff())
+    val navigation = updateTransition(liveUiState.currentScreen, label = "app-navigation")
+    val playCombat = liveUiState.currentScreen == AppScreen.COMBAT
+    val showCombat = playCombat || navigation.currentState == AppScreen.COMBAT
+    var departingCombat by remember { mutableStateOf<RessonanciaUiState?>(null) }
+    if (playCombat && liveUiState.activeCombat != null) {
+        SideEffect { departingCombat = liveUiState }
+    } else if (!showCombat && departingCombat != null) {
+        SideEffect { departingCombat = null }
+    }
+    val prepareCombat = initialHome && liveUiState.currentScreen == AppScreen.HOME && liveUiState.activeCombat != null &&
+        replay != null && cursor < replay.causeAndEffectSteps.size && battleArtworkReady && replayArtwork?.ready == true
+    val combatScene = when {
+        playCombat || prepareCombat -> liveUiState.takeIf { it.activeCombat != null }
+        showCombat -> departingCombat
+        else -> null
+    }
+    Box(Modifier.fillMaxSize()) {
+    if (combatScene != null) {
+        // Keep the same node when resuming. A measured, unplaced scene stays out of input and drawing.
+        Layout(
+            modifier = Modifier.matchParentSize(),
+            content = {
+                RessonanciaTheme(worldThemeForEra(combatScene.adventure?.journeyEraId())) {
+                    Box(Modifier.fillMaxSize().departingScene(playCombat)) {
+                        CombatScreen(combatScene, viewModel, playCue, sceneActive = playCombat)
+                    }
+                }
+            }
+        ) { measurables, constraints ->
+            val scene = measurables.single().measure(constraints)
+            layout(scene.width, scene.height) {
+                if (showCombat) scene.placeRelative(0, 0)
+            }
+        }
+    }
+    navigation.AnimatedContent(
+        transitionSpec = { gameSceneTransition(reduced, 220, if (targetState == backTarget) -1 else 1, animateSize = false) }
+    ) { screen ->
+    val active = screen == liveUiState.currentScreen
+    var lastState by remember { mutableStateOf(liveUiState) }
+    if (active) SideEffect { lastState = liveUiState }
+    val uiState = if (active) liveUiState else lastState
+    val eraTheme = worldThemeForEra(when (screen) {
+        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT -> uiState.adventure?.journeyEraId()
+        AppScreen.MODE_SETUP -> uiState.setupJourney.eraId
+        else -> null
+    })
     RessonanciaTheme(eraTheme) {
-    when (uiState.currentScreen) {
+    val screenSurface = if (screen == AppScreen.COMBAT) Modifier else Modifier.background(eraTheme.background)
+    Box(Modifier.fillMaxSize().then(screenSurface).departingScene(active)) {
+    when (screen) {
         AppScreen.REMOTE_ROOM -> {
             if (!uiState.debugToolsEnabled) {
                 viewModel.navigateTo(AppScreen.MORE)
@@ -340,14 +404,8 @@ fun RessonanciaAppRoot(
         }
 
         AppScreen.COMBAT -> {
-            if (uiState.activeCombat == null) {
+            if (active && uiState.activeCombat == null) {
                 viewModel.navigateTo(AppScreen.ADVENTURE_SCENE)
-            } else {
-                CombatScreen(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    onPlaySoundCue = playCue
-                )
             }
         }
 
@@ -406,6 +464,9 @@ fun RessonanciaAppRoot(
                 }
             )
         }
+    }
+    }
+    }
     }
     }
     }

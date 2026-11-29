@@ -15,30 +15,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Coplanar segments and a shaded interior keep the aim marker on the arena floor. */
-internal class GroundTargetInk(tint: Color, private val focused: Boolean, density: Float) {
-    private val light = Brush.radialGradient(
-        listOf(tint.copy(alpha = .43f), tint.copy(alpha = .15f), Color.Transparent), Offset.Zero, 1f
-    )
-    private val dark = Brush.radialGradient(
-        listOf(Color(0xD0141016), Color(0x60100D12), Color.Transparent), Offset.Zero, 1f
-    )
-    private val rim = tint.copy(alpha = if (focused) .97f else .58f)
-    private val stroke = Stroke(density * if (focused) 1.5f else 1.1f, cap = StrokeCap.Round)
-
-    fun draw(scope: DrawScope, feet: Offset, radius: Float, opacity: Float) = with(scope) {
-        if (radius <= 0f || opacity <= 0f) return@with
-        val height = radius * .24f
-        val point = feet + Offset(0f, height * .15f)
-        drawArenaLightEllipse(dark, point, radius * 1.11f, height * 1.32f, opacity * .78f)
-        drawArenaLightEllipse(light, point, radius, height, opacity * if (focused) .92f else .46f)
-        val start = point - Offset(radius, height)
-        val ellipse = Size(radius * 2f, height * 2f)
-        drawArc(rim, 15f, 150f, false, start, ellipse, alpha = opacity, style = stroke)
-        drawArc(rim, 209f, 123f, false, start, ellipse, alpha = opacity * .47f, style = stroke)
-    }
-}
-
 /** The cast shadow points away from the map's light; the paw-contact shadows are drawn separately. */
 internal fun DrawScope.drawEnemyCastShadow(
     brush: Brush,
@@ -47,11 +23,10 @@ internal fun DrawScope.drawEnemyCastShadow(
     height: Float,
     lift: Float,
     opacity: Float,
-    floor: ArenaGround
+    direction: Float
 ) {
-    val direction = if (floor == ArenaGround.GRID) -1f else 1f
-    val center = feet + Offset(direction * width * (.21f + lift * .10f), -height * .23f)
-    rotate(-13f * direction, center) {
+    val center = feet + Offset(direction * width * (.21f + lift * .10f), height * (.028f + lift * .045f))
+    rotate(9f * direction, center) {
         drawArenaLightEllipse(brush, center, width * (.63f + lift * .15f),
             height * (.10f + lift * .025f), opacity)
     }

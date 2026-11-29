@@ -38,10 +38,13 @@ class ApprovedCombatLayoutTest {
         for(enemy in before.enemies) {
             val sprite = compose.onNodeWithTag("enemy-sprite:${enemy.instanceId}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val life = compose.onNodeWithTag("enemy-life:${enemy.instanceId}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("Life belongs below the ground contact",life.top >= sprite.bottom-1f)
+            assertTrue("Minimalist enemy life belongs above the sprite without overlapping it", life.bottom <= sprite.top + 1f)
             // 0.4.0: the wolf is no longer a 7-piece rig; like every enemy it is one painting with a contact shadow under the feet.
             compose.onNodeWithTag("enemy-shadow:${enemy.instanceId}",useUnmergedTree=true).assertExists()
         }
+        val plane = compose.onNodeWithTag("enemy-ground-plane").fetchSemanticsNode().boundsInRoot
+        val frontWolf = compose.onNodeWithTag("enemy-sprite:${before.enemies.first().instanceId}").fetchSemanticsNode().boundsInRoot
+        assertTrue("Front enemy stands grounded on the arena floor", plane.bottom - frontWolf.bottom <= 24f * compose.density.density)
         before.rhen.hand.forEach { card ->
             compose.onNodeWithTag("card-role:${card.primaryPhysicalId}",useUnmergedTree=true).assertIsDisplayed()
         }

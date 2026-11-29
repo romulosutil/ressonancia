@@ -1,5 +1,8 @@
 package br.com.ressonancia.prototype.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -130,6 +133,7 @@ internal fun CodexDialog(view: CodexView, onClose: () -> Unit) {
                     modifier = Modifier.semantics { heading() })
                 Text("Cada lugar em cada era, e o que vocês já viram nele. Jogar de novo pode mostrar outra coisa.", color = world.muted,
                     fontSize = 12.sp, lineHeight = 15.sp)
+                EloDivider(Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (eraId in view.eraIds) Text(eraNamePt(eraId), color = world.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() }.testTag("codex-era:$eraId"))
@@ -137,7 +141,8 @@ internal fun CodexDialog(view: CodexView, onClose: () -> Unit) {
                 for (row in view.rows) Row(Modifier.fillMaxWidth().testTag("codex-row:${row.siteId}"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.cells.forEachIndexed { i, cell -> CodexCellView(cell, view.eraIds[i], row.siteId, Modifier.weight(1f)) }
                 }
-                Text("Crônica", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.semantics { heading() })
+                EloDivider(Modifier.fillMaxWidth())
+                Text("Crônica", fontFamily = GameDisplayFont, color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.semantics { heading() })
                 for (entry in view.pivots) Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("codex-pivot:${entry.pivotId}")) {
                     Text(entry.label, color = world.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(entry.outcome, color = if (entry.decided) world.accent else world.muted, fontSize = 12.sp)
@@ -154,12 +159,17 @@ private fun CodexCellView(cell: CodexCell?, eraId: String, siteId: String, modif
     GameSurface(color = world.background.copy(alpha = .7f), border = BorderStroke(1.dp, if (cell?.somethingNew == true) world.gold else world.outline),
         modifier = modifier.heightIn(min = 64.dp).testTag("codex-cell:$siteId:$eraId")
             .semantics(mergeDescendants = true) { contentDescription = cell?.let(::codexCellDescriptionPt) ?: CODEX_NO_PLACE_PT }) {
-        Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().journeyInlay(world.gold, cell?.somethingNew == true).padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (cell == null) {
                 Text("—", color = world.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 return@Column
             }
-            Text(cell.namePt, color = world.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp)
+            if (cell.seen) SiteCatalogue.site(siteId)?.inEra(eraId)?.sceneId?.let { scene ->
+                val assets = if (eraId == EraCatalogue.FUTURO_VOLTERIA) VolteriaVisualTheme.assets else SolvarraVisualTheme.assets
+                Image(backdropPainter(assets.journeySceneBackgroundRes(scene)), null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(40.dp))
+            }
+            Text(cell.namePt, fontFamily = GameDisplayFont, color = world.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp)
             Text(if (cell.seen) CODEX_SEEN_PT else CODEX_NOT_SEEN_PT, color = if (cell.seen) world.accent else world.muted, fontSize = 12.sp,
                 modifier = Modifier.testTag("codex-status:$siteId:$eraId"))
             if (cell.somethingNew) Text(CODEX_SOMETHING_NEW_PT, color = world.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,

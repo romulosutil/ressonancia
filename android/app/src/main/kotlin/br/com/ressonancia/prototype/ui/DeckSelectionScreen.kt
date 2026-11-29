@@ -2,7 +2,7 @@ package br.com.ressonancia.prototype.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -107,6 +109,7 @@ fun DeckSelectionScreen(
     showOpenTestNotice: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
+    val haptics = LocalHapticFeedback.current
     require(heroes.isNotEmpty()) { "DeckSelectionScreen precisa de pelo menos um herói." }
     val rulesetAbilities = remember(config) { HeroId.entries.associateWith { DeckRules.abilitiesFor(it, config) } }
     val pool: (HeroId) -> List<CardAbilityId> = { hero ->
@@ -199,6 +202,7 @@ fun DeckSelectionScreen(
                             for (id in rowCards) DeckAbilityCard(
                                 hero = activeHero, id = id, selected = id in chosen,
                                 loaned = id in (loaned[activeHero] ?: emptySet()) && id !in (unlocked[activeHero] ?: emptySet()),
+                                linked = groups.any { id in it.myCards }, partner = partner,
                                 faceWidth = faceWidth, labelHeight = labelHeight, config = config
                             ) {
                                 val next = when {
@@ -207,6 +211,7 @@ fun DeckSelectionScreen(
                                     chosen.size < DeckRules.ABILITIES_PER_DECK -> { hint = alternativeLinePt(id, config); chosen + id }
                                     else -> { hint = "Já são ${DeckRules.ABILITIES_PER_DECK}. Retire uma para trocar."; chosen }
                                 }
+                                if (next != chosen) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 encoded = encodeSelection(selection + (activeHero to next))
                             }
                         }
@@ -314,9 +319,15 @@ private fun BridgeSeal(
     val bridgeDef = RulesetCatalogue.cardDefinitionOrNull(currentBridge)
     val bridgeName = bridgeDef?.namePt ?: currentBridge.code
     // The base Ponte keeps the short "+3 Ponte"; another Ponte da dupla shows its name.
-    val bridgeShort = if (currentBridge == RulesetCatalogue.defaultBridgeAbility) "Ponte" else bridgeName
+    val compact = LocalDensity.current.fontScale >= 1.3f || loaned
+    val bridgeShort = if (currentBridge == RulesetCatalogue.defaultBridgeAbility) {
+        "Ponte"
+    } else {
+        bridgeName
+    }
+
     Row(
-        Modifier.heightIn(min = 32.dp).background(world.bridgeSurface, shape).gameFrame(world.bridge, shape, detailed = false)
+        modifier = Modifier.heightIn(min = if (canToggle) 48.dp else 32.dp).background(world.bridgeSurface, shape).gameFrame(world.bridge, shape, detailed = false)
             .padding(start = 3.dp, end = 9.dp, top = 3.dp, bottom = 3.dp).testTag("deck-bridge")
             .then(if (canToggle && onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
             .semantics(mergeDescendants = true) {
@@ -325,12 +336,15 @@ private fun BridgeSeal(
             },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Image(worldArtPainter(world.assets.cardArtRes(currentBridge), world.assets.cardArtCrop(currentBridge)),
+        if (!compact) Image(worldArtPainter(world.assets.cardArtRes(currentBridge), world.assets.cardArtCrop(currentBridge)),
             null, contentScale = ContentScale.Crop, modifier = Modifier.size(24.dp).clip(CircleShape).border(1.dp, world.bridge, CircleShape))
-        Text("+3 $bridgeShort", color = world.bridge, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        if (loaned) Text("Emprestada", color = world.onAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.background(world.accent.copy(alpha = .94f), GameShapes.Panel).padding(horizontal = 4.dp, vertical = 1.dp)
-                .testTag("deck-bridge-loaned"))
+        Column(Modifier.widthIn(max = 136.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            WordSafeText("+3 $bridgeShort", color = world.bridge, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (loaned) Text("Emprestada", color = world.onAccent, fontSize = 9.sp, lineHeight = 11.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.background(world.accent.copy(alpha = .94f), GameShapes.Panel)
+                    .padding(horizontal = 4.dp).testTag("deck-bridge-loaned"))
+        }
     }
 }
 
@@ -368,19 +382,19 @@ private fun DeckGems(filled: Int, total: Int, color: Color, dim: Boolean) {
     val world = LocalWorldVisualTheme.current
     Row(Modifier.clearAndSetSemantics {}.testTag("deck-gems"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         repeat(total) { index ->
-            Canvas(Modifier.size(12.dp)) {
+            Spacer(Modifier.size(12.dp).drawWithCache {
                 val c = Offset(size.width / 2, size.height / 2)
                 val r = size.minDimension / 2
                 val gem = Path().apply { moveTo(c.x, c.y - r); lineTo(c.x + r * .78f, c.y); lineTo(c.x, c.y + r); lineTo(c.x - r * .78f, c.y); close() }
                 val tint = if (dim) color.copy(alpha = .55f) else color
-                if (index < filled) {
-                    drawPath(gem, Brush.radialGradient(listOf(lerp(tint, world.highlight, .55f), tint), c - Offset(r * .25f, r * .35f), r * 1.4f))
-                    drawPath(gem, world.background.copy(alpha = .55f), style = Stroke(.8.dp.toPx()))
-                } else {
-                    drawPath(gem, world.background.copy(alpha = .6f))
-                    drawPath(gem, tint.copy(alpha = .7f), style = Stroke(1.dp.toPx()))
+                val facet = Brush.radialGradient(listOf(lerp(tint, world.highlight, .70f), tint, world.background),
+                    c - Offset(r * .25f, r * .35f), r * 1.65f)
+                val edge = Stroke(.8.dp.toPx())
+                onDrawBehind {
+                    if (index < filled) drawPath(gem, facet) else drawPath(gem, world.background)
+                    drawPath(gem, if (index < filled) world.background else tint, alpha = .7f, style = edge)
                 }
-            }
+            })
         }
     }
 }
@@ -392,6 +406,8 @@ private fun DeckAbilityCard(
     id: CardAbilityId,
     selected: Boolean,
     loaned: Boolean,
+    linked: Boolean,
+    partner: HeroId,
     faceWidth: Dp,
     labelHeight: Dp,
     config: RulesetConfig = RulesetCatalogue.localJourneyRuleset,
@@ -404,11 +420,13 @@ private fun DeckAbilityCard(
     val shape = GameShapes.Panel
     val alternative = alternativeLinePt(id, config)
     val rarityColor = def?.let { rarityFrameColor(it.rarity) }
+    val accent = if (linked) world.heroAffinity(partner) else world.accent
     Column(
         Modifier.width(faceWidth + 8.dp)
             .background(if (selected) world.accentSurface else Color.Transparent, shape)
+            .journeyInlay(accent, selected)
             .then(when {
-                selected -> Modifier.gameFrame(world.accent, shape, selected = true, detailed = false)
+                selected -> Modifier.gameFrame(accent, shape, selected = true, detailed = false)
                 // Rarity is only a frame (eras-e-economia §2.6): a thin edge on a card not chosen.
                 rarityColor != null -> Modifier.border(1.dp, rarityColor.copy(alpha = .7f), shape)
                 else -> Modifier
@@ -422,17 +440,18 @@ private fun DeckAbilityCard(
                 if (def != null && def.rarity != CardRarity.COMMON) append(", ").append(def.rarity.displayName.lowercase())
                 alternative?.let { append(". ").append(it) }
                 append(if (selected) ", escolhida" else ", não escolhida")
+                if (linked) append(", em sinergia com ").append(partner.displayName)
             } }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Box(Modifier.size(faceWidth, faceWidth * 1.5f)) {
             GameCardFace(BattleCardVisual(id, CardRank.BRONZE, hero, listOf("deck:${id.name}"), rules = config, baseArt = true),
-                Modifier.fillMaxSize().graphicsLayer { alpha = if (selected) 1f else .48f }.clearAndSetSemantics {}, showTitle = false)
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (selected) 1f else .65f }.clearAndSetSemantics {}, showTitle = false)
             if (selected) Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(20.dp)
-                .background(world.accent, CircleShape).border(1.5.dp, world.background, CircleShape).clearAndSetSemantics {},
+                .background(accent, CircleShape).border(1.5.dp, world.background, CircleShape).clearAndSetSemantics {},
                 contentAlignment = Alignment.Center) {
-                Text("✓", color = world.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                Text("✓", color = contentOn(accent), fontSize = 12.sp, fontWeight = FontWeight.Black)
             }
             // "Alt.": a discreet seal for an alternative card (the full line shows when it enters the deck).
             // D4-FIX: selo e nome usam WordSafeText: com fonte grande o rótulo encolhe só o necessário, sem "Alternativ" nem "Investid/a".

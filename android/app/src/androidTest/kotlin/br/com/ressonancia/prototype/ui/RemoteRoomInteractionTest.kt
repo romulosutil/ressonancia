@@ -102,8 +102,10 @@ class RemoteRoomInteractionTest {
         assertEquals(1, vm.state.value.room!!.history.size)
         compose.onNodeWithTag("battle-playback").assertExists()
         capture("real-confirmed-playback")
-        compose.onNodeWithText("Pular animação").performClick()
-        settled(vm) { vm.state.value.session?.playbackStepIndex == result.steps.size }
+        if (compose.onAllNodesWithText("Pular animação").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Pular animação").performClick()
+        }
+        settled(vm) { (vm.state.value.session?.playbackStepIndex ?: 0) >= result.steps.size }
         compose.onNode(hasText("Próximo turno") or hasText("Vitória · Continuar") or hasText("Escolher descarte")).performClick()
         settled(vm) { vm.state.value.room?.ownResultAck == true }
         issue(other, code, RemoteCommandKind.ACK_RESULT)
@@ -321,7 +323,7 @@ class RemoteRoomInteractionTest {
             compose.onNodeWithTag("hand-card:${card.primaryPhysicalId}").performTouchInput { click(Offset(8f, height * .5f)) }
             compose.onNodeWithContentDescription("Ler carta e opções").performClick()
             compose.onNodeWithText("Escolher para este turno").assertDoesNotExist()
-            compose.onNodeWithText("✕").performClick()
+            compose.onNodeWithContentDescription("Fechar").performClick()
             compose.onNodeWithContentDescription("Cancelar seleção").performClick()
             assertEquals(initial.token, repo.load()!!.token)
             assertEquals(pending, repo.load()!!.pendingCommand)

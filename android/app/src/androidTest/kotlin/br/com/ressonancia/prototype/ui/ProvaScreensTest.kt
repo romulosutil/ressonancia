@@ -2,7 +2,19 @@ package br.com.ressonancia.prototype.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.test.platform.app.InstrumentationRegistry
+import br.com.ressonancia.core.content.JourneyCatalogue
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,11 +49,11 @@ import org.junit.Test
 class ProvaScreensTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun atProva(kind: PuzzleKind, mode: GameMode = GameMode.SOLO_BOT): AdventureState {
-        val base = AdventureEngine.createNewJourney("adv_prova_ui", "sess_ui", 20261019L, mode, HeroId.RHEN, provasEnabled = true)
+    private fun atProva(kind: PuzzleKind, mode: GameMode = GameMode.SOLO_BOT, volteria: Boolean = false): AdventureState {
+        val base = AdventureEngine.createNewJourney("adv_prova_ui", "sess_ui", 20261019L, mode, HeroId.RHEN, provasEnabled = true, definition = if (volteria) JourneyCatalogue.volteria else JourneyCatalogue.world1)
         val (act, option, layout) = when (kind) {
-            PuzzleKind.PANTANO -> Triple(1, "opt_j2_pantano", "pantano_a")
-            PuzzleKind.SELOS -> Triple(3, "opt_j4_selos", "selos_a")
+            PuzzleKind.PANTANO -> if (volteria) Triple(1, "opt_v2_circuito", "circuito_a") else Triple(1, "opt_j2_pantano", "pantano_a")
+            PuzzleKind.SELOS -> if (volteria) Triple(3, "opt_v4_antenas", "antenas_a") else Triple(3, "opt_j4_selos", "selos_a")
         }
         return base.copy(journey = base.journey!!.copy(actIndex = act, level = act + 1, phase = JourneyPhase.PUZZLE, currentOptionId = option,
             puzzle = PuzzleRules.start(kind, layout, act)))
@@ -142,4 +154,63 @@ class ProvaScreensTest {
         compose.waitForIdle()
         assertEquals(JourneyPhase.DECK, current().journey!!.phase)
     }
+    @Test fun bothWorldsRenderTheirBoardsAndAcceptDirectTouchAtLargeFont() {
+        var adventure by mutableStateOf(atProva(PuzzleKind.PANTANO))
+        var volteria by mutableStateOf(false)
+        var reduced by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val display = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(display.density, 1.5f)) {
+                RessonanciaTheme(if (volteria) VolteriaVisualTheme else SolvarraVisualTheme) {
+                    Box(Modifier.size(360.dp, 640.dp)) {
+                        ProvaScreen(adventure, { adventure = JourneyDirector.puzzleMove(adventure, it) },
+                            {}, {}, {}, {}, NarrationHooks(reducedMotion = reduced))
+                    }
+                }
+            }
+        }
+        for (era in listOf(false, true)) for (kind in listOf(PuzzleKind.PANTANO, PuzzleKind.SELOS)) {
+            compose.runOnIdle {
+                volteria = era
+                reduced = era
+                adventure = atProva(kind, volteria = era)
+            }
+            compose.mainClock.advanceTimeBy(64)
+            val board = if (kind == PuzzleKind.PANTANO) "swamp-board" else "seals-rings"
+            compose.onNodeWithTag(board).assertIsDisplayed()
+            assertInside("prova-finish")
+            captureArtifact((if (era) "volteria-" else "solvarra-") + kind.code)
+            if (kind == PuzzleKind.PANTANO) {
+                val water = JourneyDirector.currentPuzzle(adventure, withHint = false)!!.cells.first { it.canFreeze }
+                compose.onNodeWithTag("swamp-cell:" + water.row + ":" + water.col).performClick()
+                compose.mainClock.advanceTimeBy(180)
+                val shot = compose.onNodeWithTag("prova-power-flight")
+                if (reduced) shot.assertDoesNotExist() else {
+                    shot.assertIsDisplayed()
+                    captureArtifact("solvarra-projetil-gelo")
+                }
+            } else {
+                compose.onNodeWithTag("seals-rings").performTouchInput {
+                    val radius = minOf(width, height) * .46f
+                    click(Offset(width * .5f + radius * .86f, height * .5f))
+                }
+                compose.mainClock.advanceTimeBy(160)
+                assertEquals(0, adventure.journey!!.puzzle!!.moves.single().ring)
+            }
+        }
+    }
+
+    private fun captureArtifact(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val folder = File(instrumentation.targetContext.getExternalFilesDir(null), "e3").apply { mkdirs() }
+        compose.mainClock.advanceTimeByFrame()
+        val bitmap = compose.onNodeWithTag("prova-screen").captureToImage().asAndroidBitmap()
+        try {
+            File(folder, "prova-" + name + ".png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
 }

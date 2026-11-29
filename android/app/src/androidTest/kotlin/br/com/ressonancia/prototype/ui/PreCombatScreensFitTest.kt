@@ -143,8 +143,12 @@ class PreCombatScreensFitTest {
             compose.onNodeWithTag(hidden).assertDoesNotExist()
     }
 
-    @Test fun moreOpensAndClosesAboutPrivacyModalWithVersionAndOfflinePolicy() {
-        compose.setContent { Phone(1f) { MoreScreen(false, {}, {}, {}, {}, {}, showRemoteMultiplayer = false, showDebugTools = false) } }
+    @Test fun privacyLinkAtLargeFont() = privacyDialog(1.5f)
+
+    @Test fun moreOpensAndClosesAboutPrivacyModalWithVersionAndOfflinePolicy() = privacyDialog(1f)
+
+    private fun privacyDialog(scale: Float) {
+        compose.setContent { Phone(scale) { MoreScreen(false, {}, {}, {}, {}, {}, showRemoteMultiplayer = false, showDebugTools = false) } }
         compose.onNodeWithTag("more-about-privacy").performClick()
         compose.onNodeWithTag("about-privacy-dialog").assertIsDisplayed()
         compose.onNodeWithText("Ressonância · v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
@@ -152,12 +156,14 @@ class PreCombatScreensFitTest {
         // A Play exige o link da política também dentro do app.
         compose.onNodeWithTag("about-privacy-policy-url").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(AppLinks.PRIVACY_POLICY_URL, substring = true).assertExists()
-        val linkNode = compose.onNodeWithTag("about-privacy-policy-link").performScrollTo().assertIsDisplayed().assertHasClickAction()
+        val linkNode = compose.onNodeWithTag("about-privacy-policy-link").assertIsDisplayed().assertHasClickAction()
+        if (scale == 1.5f) captureJourneyScreen("privacidade")
         val dialogBounds = compose.onNodeWithTag("about-privacy-dialog").fetchSemanticsNode().boundsInRoot
         val linkBounds = linkNode.fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue(
             "Botão da política não pode ser cortado na base ($linkBounds vs $dialogBounds)",
-            linkBounds.bottom <= dialogBounds.bottom
+            linkBounds.bottom + 6f <= dialogBounds.bottom &&
+                kotlin.math.abs(linkBounds.height - linkNode.fetchSemanticsNode().size.height) <= 1f
         )
         compose.onNodeWithTag("about-privacy-close").performClick()
         compose.onNodeWithTag("about-privacy-dialog").assertDoesNotExist()

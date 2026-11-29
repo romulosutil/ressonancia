@@ -277,7 +277,7 @@ internal fun ExpandedCardDetailModal(
                         ) {
                             Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 for (warning in cardOptions.warningsPt) {
-                                    Text(text = "⚠ $warning", color = world.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(text = "$warning", color = world.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -395,7 +395,7 @@ internal fun ExpandedCardDetailModal(
                             Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 for (note in unavailableNotes) {
                                     Text(
-                                        text = "ℹ $note",
+                                        text = "$note",
                                         color = world.text,
                                         fontSize = 11.sp
                                     )
@@ -838,7 +838,7 @@ internal fun PlanReviewAndConfirmModal(
                                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     for (warning in prev.warningsPt) {
                                         Text(
-                                            text = "⚠ $warning",
+                                            text = "$warning",
                                             color = world.secondary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold

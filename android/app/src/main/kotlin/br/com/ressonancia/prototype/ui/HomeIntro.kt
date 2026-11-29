@@ -220,8 +220,19 @@ private fun HomeIntroMagic(progress: () -> Float, modifier: Modifier) {
         }
         val wave = reveal(time, .24f, .62f)
         if (wave > 0f && wave < 1f) {
-            drawCircle(IntroGold, radius = size.minDimension * (.08f + .64f * wave), center = origin,
-                alpha = .54f * (1f - wave), style = Stroke((1.5f - wave).dp.toPx()))
+            val waveR = size.minDimension * (.08f + .64f * wave)
+            drawCircle(
+                Brush.radialGradient(
+                    0.00f to Color.Transparent,
+                    0.66f to IntroGold.copy(alpha = .08f * (1f - wave)),
+                    0.84f to IntroGold.copy(alpha = .38f * (1f - wave)),
+                    1.00f to Color.Transparent,
+                    center = origin,
+                    radius = waveR.coerceAtLeast(1f)
+                ),
+                radius = waveR,
+                center = origin
+            )
         }
         for (spark in sparks) {
             val flight = (time - spark.start) / (1f - spark.start)

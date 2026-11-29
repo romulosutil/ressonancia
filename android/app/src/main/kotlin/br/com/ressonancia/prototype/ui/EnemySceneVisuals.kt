@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -74,32 +75,38 @@ internal fun EnemySceneSprite(
     enemy: EnemyCombatState,
     ground: EnemyGroundPose,
     idleClock: State<Float>,
-    impact: EnemyImpactPose,
+    impactPose: () -> EnemyImpactPose,
     selected: Boolean,
     validHover: Boolean,
     selectable: Boolean,
     onClick: (() -> Unit)?,
+    placement: Modifier,
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = false,
-    hurtSeconds: Float? = null,
+    hurtSeconds: (() -> Float)? = null,
     hurtSeed: Long = 0L,
     /** Attack pose and movement of this enemy for the confirmed frame playing now ([AttackStaging.None] when it is not attacking). */
-    staging: AttackStaging = AttackStaging.None,
+    staging: () -> AttackStaging = { AttackStaging.None },
     /** Slows the defeat of a boss together with the playback (slow motion); 1 = normal. */
     deathTimeScale: Float = 1f,
     motionRunning: Boolean = true,
     enemyLabel: String = enemy.kind.displayName,
     floor: ArenaGround = ArenaGround.DIRT,
+    lighting: ArenaLighting = ArenaLighting.VILLAGE,
+    reflection: Color? = null,
     arrivalProgress: () -> Float = { 1f },
     arrivalFacing: Int = 1,
+    oppositeRestFacing: Boolean = false,
     floorImpact: ArenaFloorImpact? = null,
     effectProgress: () -> Float = { 0f },
     cameraStrength: Float = 0f,
     cameraFocus: Float = .5f,
-    cameraShakeDp: Float = 0f,
-    frameDurationMs: Int = 600
+    shakeX: () -> Float = { 0f },
+    shakeY: () -> Float = { 0f },
+    hitTint: Color
 ) {
     val world = LocalWorldVisualTheme.current
+    val contactFlash = LocalBattleImpactFlash.current
     val spec = world.assets.enemyVisualSpec(enemy.kind)
     val personality = spec.personality
     val phase = remember(enemy.instanceId) { enemyIdlePhase(enemy.instanceId) }
@@ -122,31 +129,45 @@ internal fun EnemySceneSprite(
     val arrival = remember(arrivalProgress, arrivalFacing, attack) {
         { enemyArrival(arrivalProgress(), arrivalFacing, attack, arrivalSample) }
     }
-    val impactSnapshot = rememberUpdatedState(impact)
-    val stagingSnapshot = rememberUpdatedState(staging)
+    val attackPose = remember(staging) { derivedStateOf(structuralEqualityPolicy()) { staging().pose } }.value
+    val attackFacing by remember(staging) { derivedStateOf(structuralEqualityPolicy()) { staging().facing } }
+    val showsSlash by remember(staging) { derivedStateOf(structuralEqualityPolicy()) { staging().slash >= 0f } }
+    val hasLanded by remember(staging) { derivedStateOf(structuralEqualityPolicy()) { staging().sinceImpact >= 0f } }
     val arrivalActive by remember(arrivalProgress) { derivedStateOf { arrivalProgress() < 1f } }
     val arriving by remember(arrivalProgress, arrivalFacing, attack) {
         derivedStateOf { attack == AttackStyle.ARC_LEAP && arrival().approaching }
     }
-    val facing = staging.facing ?: if (arriving) arrivalFacing else spec.framing.facing
+    val restFacing = if (oppositeRestFacing) -spec.framing.facing else spec.framing.facing
+    val facing = attackFacing ?: if (arriving) arrivalFacing else restFacing
     val mirror = if (facing == spec.framing.facing) 1f else -1f
-    val hurt = enemy.isAlive && hurtSeconds != null && impact.flash > 0f
+    val hurt by remember(enemy.isAlive, hurtSeconds, impactPose) {
+        derivedStateOf(structuralEqualityPolicy()) { enemy.isAlive && hurtSeconds != null && impactPose().flash > 0f }
+    }
     val phase2 = enemy.isAlive && enemy.isPhase2 && personality.glow.phase2Level != null
     // Pose swap (lote 5): rest -> wind-up during the anticipation -> strike at the impact -> rest, read from the playback's [AttackStaging]. In the
     // second phase the rest and the wind-up are the burning paintings, and a hit keeps the phase-2 rest (there is no hurt painting yet, and
     // falling back to the phase-1 rest would flicker the fire off on every blow). Under reduced motion this is the only change: a plain swap.
     val art = spec.art(when {
         hurt -> if (enemy.isPhase2) EnemyPose.FASE2_ESPERA else EnemyPose.FERIDO
-        enemy.isAlive && staging.pose != null -> if (enemy.isPhase2 && staging.pose == EnemyPose.PREPARO) EnemyPose.FASE2_PREPARO else staging.pose
+        enemy.isAlive && attackPose != null -> if (enemy.isPhase2 && attackPose == EnemyPose.PREPARO) EnemyPose.FASE2_PREPARO else attackPose
         arriving -> EnemyPose.PREPARO
         enemy.isPhase2 -> EnemyPose.FASE2_ESPERA
         else -> EnemyPose.ESPERA
     })
-    val painter = battleBitmapPainter(art.spriteRes)
+    val bitmap = battleBitmapResource(art.spriteRes)
+    val painter = remember(bitmap, lighting, ground.depth, mirror, reflection) {
+        LitEnemyPainter(bitmap, lighting, ground.depth, mirror, reflection)
+    }
     val aspect = painter.intrinsicSize.let { if (it.isSpecified && it.height > 0f) it.width / it.height else .75f }
     val charge = cargaToShow(enemy, spec)
     val glowBitmap = art.glowRes?.let { battleBitmapResource(it) }
     val glowTint = remember(personality.glow.color) { ColorFilter.tint(personality.glow.color, BlendMode.SrcIn) }
+    val rimColor = if (enemy.scorchStacks > 0) Color(0xFFFF893B) else hitTint
+    val rimFilter = remember(rimColor) { ColorFilter.tint(rimColor, BlendMode.SrcIn) }
+    val rimBrush = remember(rimColor) {
+        Brush.radialGradient(listOf(rimColor.copy(alpha = .63f), rimColor.copy(alpha = .22f), Color.Transparent),
+            center = Offset.Zero, radius = 1f)
+    }
     val coreGlow = personality.carga?.core
     val coreBrush = remember(coreGlow) {
         coreGlow?.let { Brush.radialGradient(listOf(it.color, it.color.copy(alpha = .35f), Color.Transparent), Offset.Zero, 1f) }
@@ -156,7 +177,7 @@ internal fun EnemySceneSprite(
         EnemyGlowSpec(personality.glow, idleClock, phase, enemyGlowLevel(enemy, spec), reducedMotion,
             visibility = { if (enemy.isAlive) 1f else 1f - dissolveAfterCracks(death.value, defeat.crackFraction) },
             heat = { if (enemy.isAlive || reducedMotion) 0f else crackLevel(death.value, defeat.crackFraction) },
-            boost = { if (enemy.isAlive) (if (phase2 || staging.pose == EnemyPose.PREPARO) .3f else 0f) else if (reducedMotion) 0f else crackLevel(death.value, defeat.crackFraction) })
+            boost = { if (enemy.isAlive) (if (phase2 || attackPose == EnemyPose.PREPARO) .3f else 0f) else if (reducedMotion) 0f else crackLevel(death.value, defeat.crackFraction) })
     }
     val deadAlpha = remember(death, deathTotal, reducedMotion) {
         { defeatedAlpha(death.value, deathTotal, reducedMotion) }
@@ -171,30 +192,25 @@ internal fun EnemySceneSprite(
         if (defeat.crackFraction <= 0f) null else EnemyCrackInk(seed, density, spec.tint?.ring ?: Color(0xFFFFC857))
     }
     val phase2Tint = remember { ColorFilter.lighting(Color(0xFFFFDACA), Color(0xFF1C0600)) }
-    val camera = if (cameraStrength == 0f && cameraShakeDp == 0f) Modifier else Modifier.graphicsLayer {
-        val progress = effectProgress()
-        val push = arenaCameraPush(progress) * cameraStrength
+    val camera = Modifier.graphicsLayer {
+        val push = if (cameraStrength > 0f) arenaCameraPush(effectProgress()) * cameraStrength else 0f
         val floorInset = BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp.toPx()
         transformOrigin = TransformOrigin(.5f, (1f - floorInset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f))
         scaleX = 1f + .071f * push
         scaleY = scaleX
-        val sinceImpact = (progress - BATTLE_IMPACT) / (1f - BATTLE_IMPACT) * frameDurationMs / 1000f
-        translationX = (18f * (cameraFocus - .5f) * push + stageShakeDp(cameraShakeDp, sinceImpact, false)).dp.toPx()
+        translationX = (18f * (cameraFocus - .5f) * push + shakeX()).dp.toPx()
+        translationY = shakeY().dp.toPx()
     }
-    Box(modifier.testTag("enemy-sprite:${enemy.instanceId}")
-        .semantics { contentDescription = if (!enemy.isAlive) "$enemyLabel, vencido" else
-            "$enemyLabel, ${enemy.hp} de ${enemy.maxHp} Vida, ${enemy.guard} Guarda. ${formatAnimatedEnemyIntentionText(enemy)}" }
-        .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)
-        .then(camera)) {
-        val poseBox = Modifier.fillMaxSize().padding(bottom = BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp)
-            .poseCanvas(art.extraTop, art.extraSide, aspect)
+    val poseBox = Modifier.fillMaxSize().padding(bottom = BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp)
+        .poseCanvas(art.extraTop, art.extraSide, aspect)
+    Box(placement.zIndex(BattleLayer.GROUND).then(camera)) {
         val contactFraction = (art.contactX - .5f) * mirror * .45f
         Box(poseBox.testTag("enemy-shadow:${enemy.instanceId}").drawWithCache {
             val paintedWidth = min(size.width, size.height * aspect) * ground.scale
             val paintedHeight = paintedWidth / aspect
             val shadow = Brush.radialGradient(
-                0f to world.shadow,
-                .48f to world.shadow.copy(alpha = .61f),
+                0f to Color.Black.copy(alpha = .65f),
+                .48f to Color.Black.copy(alpha = .36f),
                 1f to Color.Transparent,
                 center = Offset.Zero, radius = 1f
             )
@@ -204,33 +220,35 @@ internal fun EnemySceneSprite(
                 listOf(rimTint.copy(alpha = .23f), rimTint.copy(alpha = .096f), Color.Transparent),
                 center = Offset.Zero, radius = 1f
             )
+            val bounce = reflection?.let {
+                Brush.radialGradient(listOf(it.copy(alpha = .46f), Color.Transparent), Offset.Zero, 1f)
+            }
             val pawRadius = paintedWidth * .078f
             val pawHeight = min(3.4.dp.toPx(), pawRadius * .42f)
             val padY = 1.dp.toPx()
             val baseRadius = paintedWidth * .46f + 5.dp.toPx()
             val baseHeight = 7.dp.toPx()
-            val aim = if (enemy.isAlive && (selected || selectable)) GroundTargetInk(
-                if (selected && !validHover) world.danger else world.accent, selected, density
-            ) else null
             onDrawBehind {
                 val entry = if (arrivalActive) arrival() else settledEnemyArrival
-                val staging = stagingSnapshot.value
-                val impact = impactSnapshot.value
+                val staging = staging()
+                val impact = impactPose()
                 val lift = ((staging.lift + entry.lift) / EnemyStagingTuning.LEAP_HOP_DP).coerceIn(0f, 1f)
                 val floorTravel = impact.offset + staging.groundOffset + entry.groundOffset
                 val feet = Offset(size.width / 2f + floorTravel.x.dp.toPx(), size.height + floorTravel.y.dp.toPx())
                 val center = feet + Offset(contactFraction * paintedWidth, 0f)
-                val radius = baseRadius * (1f + lift * .25f)
-                val opacity = entry.visibility * if (enemy.isAlive) 1f - lift * .72f else .12f * deadAlpha()
+                val recoilScale = 1f + kotlin.math.abs(impact.offset.x) * .004f
+                val radius = baseRadius * recoilScale * (1f + lift * .25f + (staging.lensScale - 1f) * .64f)
+                val opacity = entry.visibility * if (enemy.isAlive) 1f - maxOf(lift * .72f, (staging.lensScale - 1f) * .88f) else .12f * deadAlpha()
                 val flat = min(baseHeight, radius * .22f)
                 reaction?.draw(this, feet, paintedWidth * .85f, effectProgress())
-                drawEnemyCastShadow(shadow, center, paintedWidth, paintedHeight, lift, opacity * .58f, floor)
+                drawEnemyCastShadow(shadow, center, paintedWidth, paintedHeight, lift, opacity * .84f, lighting.castDirection)
+                if (bounce != null) drawArenaLightEllipse(bounce, center, radius * 1.2f, flat * 2.6f, opacity, BlendMode.Screen)
                 val rimPulse = if (reaction != null) battleImpactPulse(effectProgress()) else 0f
                 val rimAlpha = maxOf(if (phase2) .54f else 0f, rimPulse)
                 if (rimAlpha > .01f) drawArenaLightEllipse(rim,
                     Offset(center.x, center.y - paintedHeight * .38f), paintedWidth * .60f, paintedHeight * .40f, rimAlpha)
                 drawArenaLightEllipse(shadow, center, radius, flat * (1f + lift * .26f), opacity * .78f)
-                drawArenaLightEllipse(shadow, center, baseRadius * .73f, flat * .58f, opacity * (1f - lift) * .51f)
+                drawArenaLightEllipse(shadow, center, baseRadius * .73f, flat * .58f, opacity * (1f - lift) * .78f)
                 if (art.pawContacts.isNotEmpty() && enemy.isAlive && lift == 0f && paintedWidth > 0f) {
                     for (index in art.pawContacts.indices) {
                         val paw = art.pawContacts[index]
@@ -240,53 +258,122 @@ internal fun EnemySceneSprite(
                         drawOval(world.shadow.copy(alpha = opacity * .51f), Offset(pad.x - contact.width / 2, pad.y - contact.height / 2), contact)
                     }
                 }
-                aim?.draw(this, center, baseRadius * .94f, entry.visibility)
             }
         })
-        val cargaProfile = personality.carga
-        if (charge > 0 && cargaProfile != null) ChargeRing(charge, cargaProfile.ringColor, idleClock, reducedMotion, enemy.instanceId, Modifier.fillMaxSize())
+    }
+    // A poeira fica no piso durante o salto e cobre apenas a base da pintura em repouso.
+    if (enemy.isAlive) Box(placement.zIndex(BattleLayer.SPRITES + .2f).then(camera)) {
+        Box(poseBox.drawWithCache {
+            val width = min(size.width, size.height * aspect) * ground.scale
+            val height = width / aspect
+            val mist = Brush.radialGradient(listOf(lighting.tint.copy(alpha = .20f),
+                floor.debris.copy(alpha = .085f), Color.Transparent), Offset.Zero, 1f)
+            onDrawBehind {
+                val entry = if (arrivalActive) arrival() else settledEnemyArrival
+                val travel = impactPose().offset + staging().groundOffset + entry.groundOffset
+                val at = Offset(size.width * .5f + travel.x.dp.toPx(), size.height + travel.y.dp.toPx() - .035f * height)
+                drawArenaLightEllipse(mist, at, width * .63f, height * .092f, entry.visibility)
+            }
+        })
+    }
+    val cargaProfile = personality.carga
+    if (enemy.isAlive && (selected || selectable || charge > 0 && cargaProfile != null)) {
+        val tint = when {
+            selected && !validHover -> world.danger
+            selected || selectable -> world.accent
+            else -> cargaProfile?.ringColor ?: world.accent
+        }
+        Box(placement.zIndex(BattleLayer.RUNES).then(camera)) {
+            val move = Modifier.align(Alignment.BottomCenter)
+                .offset(y = (-BossStageTuning.SPRITE_FLOOR_PADDING_DP).dp)
+                .fillMaxWidth(if (selected || selectable) .96f else .85f).height(if (selected || selectable) 58.dp else 48.dp)
+                .graphicsLayer {
+                    val entry = if (arrivalActive) arrival() else settledEnemyArrival
+                    val travel = impactPose().offset + staging().groundOffset + entry.groundOffset
+                    translationX = travel.x.dp.toPx()
+                    translationY = travel.y.dp.toPx() + size.height * .5f
+                    transformOrigin = TransformOrigin.Center
+                    scaleY = .35f
+                    rotationX = 55f
+                    alpha = if (selected) 1f else entry.visibility * if (reducedMotion) 1f else .91f + .09f * kotlin.math.sin(idleClock.value)
+                }
+            GroundSigil(tint, charge, selected || selectable, move.then(
+                if (charge > 0) Modifier.testTag("enemy-charge-ring:${enemy.instanceId}") else Modifier))
+        }
+    }
+    Box(modifier.testTag("enemy-sprite:${enemy.instanceId}")
+        .semantics { contentDescription = if (!enemy.isAlive) "$enemyLabel, vencido" else
+            "$enemyLabel, ${enemy.hp} de ${enemy.maxHp} Vida, ${enemy.guard} Guarda. ${formatAnimatedEnemyIntentionText(enemy)}" }
+        .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(camera)) {
         Image(painter, null,
             contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter,
             // The reddish phase-2 tint was the stand-in for the phase-2 painting: it stays only on a pose without its own phase-2 art (the strike).
             // A skin of Voltéria (B4.9) always wears its era's tint, also on the strike pose of its second phase.
-            colorFilter = if (impact.flash > 0f) ColorFilter.tint(world.danger.copy(alpha = impact.flash), BlendMode.SrcAtop)
-                else spec.tint?.colorFilter ?: if (phase2 && !spec.isPhase2Art(art)) phase2Tint else null,
+            colorFilter = spec.tint?.colorFilter ?: if (phase2 && !spec.isPhase2Art(art)) phase2Tint else null,
             modifier = poseBox.graphicsLayer {
                 val entry = if (arrivalActive) arrival() else settledEnemyArrival
-                val floorTravel = impact.offset + staging.groundOffset + entry.groundOffset
+                val movement = staging()
+                val floorTravel = impactPose().offset + movement.groundOffset + entry.groundOffset
                 val paintedHeight = min(size.height, size.width / aspect)
                 val sink = if (enemy.isAlive || reducedMotion) 0f else defeat.sinkFraction * paintedHeight * death.value.coerceIn(0f, 1f)
                 transformOrigin = TransformOrigin(.5f, 1f)
-                scaleX = ground.scale * mirror
-                scaleY = ground.scale
+                scaleX = ground.scale * mirror * (movement.lensScale + movement.squash * .34f)
+                val breath = if (enemy.isAlive && !reducedMotion && movement.pose == null && !arrivalActive)
+                    .015f * kotlin.math.sin(idleClock.value + phase) else 0f
+                scaleY = ground.scale * (movement.lensScale + breath - movement.squash)
                 translationX = floorTravel.x.dp.toPx()
-                translationY = (floorTravel.y - staging.lift - entry.lift).dp.toPx() +
+                translationY = (floorTravel.y - movement.lift - entry.lift).dp.toPx() +
                     (art.footPadding * paintedHeight + sink) * ground.scale
                 alpha = entry.visibility * if (enemy.isAlive) 1f else deadAlpha()
                 clip = false
             }.ashDissolve(defeat.coarseNoise, dissolve).drawWithContent {
                 drawContent()
-                if (glowSpec != null && glowBitmap != null) {
-                    drawEnemyGlow(glowBitmap, glowSpec, glowTint)
+                if (glowSpec != null) {
+                    drawEnemyGlow(glowBitmap!!, glowSpec, glowTint)
                     if (coreGlow != null && coreBrush != null) {
                         drawCoreGlow(coreGlow, coreBrush, glowBitmap.width.toFloat() / glowBitmap.height, idleClock.value, phase, charge, reducedMotion,
                             if (enemy.isAlive) 1f else 0f)
                     }
                 }
+                val flash = if (hurt && !reducedMotion) contactFlash() else 0f
+                val scorch = if (enemy.isAlive && enemy.scorchStacks > 0) {
+                    if (reducedMotion) .24f else .20f + .13f * kotlin.math.sin(idleClock.value * 4.3f + phase)
+                } else 0f
+                val focusGlow = staging().focusGlow
+                if (flash + scorch + focusGlow > .01f) {
+                    val strength = maxOf(flash, scorch, focusGlow)
+                    if (glowBitmap != null) {
+                        val ratio = min(size.width / glowBitmap.width, size.height / glowBitmap.height)
+                        val w = (glowBitmap.width * ratio).roundToInt()
+                        val h = (glowBitmap.height * ratio).roundToInt()
+                        val left = ((size.width - w) / 2f).roundToInt()
+                        drawImage(glowBitmap, dstOffset = androidx.compose.ui.unit.IntOffset(left, (size.height - h).roundToInt()),
+                            dstSize = androidx.compose.ui.unit.IntSize(w, h), alpha = strength * .91f,
+                            colorFilter = rimFilter, blendMode = BlendMode.Plus)
+                    }
+                    val focus = Offset(size.width * (if (ground.x < .5f) .66f else .34f), size.height * .60f)
+                    drawArenaLightEllipse(rimBrush, focus, size.width * .19f, size.height * .34f, strength * .43f, BlendMode.Screen)
+                }
                 val crack = cracks()
                 if (crack > 0f) crackInk?.draw(this, aspect, crack)
             })
+    }
+    Box(placement.zIndex(BattleLayer.IMPACT).then(camera)) {
         if (enemy.isAlive && !reducedMotion) {
-            if (staging.slash >= 0f) Box(Modifier.fillMaxSize().graphicsLayer {
-                val offset = stagingSnapshot.value.groundOffset
-                translationX = offset.x.dp.toPx()
-                translationY = offset.y.dp.toPx()
-            }.testTag("enemy-slash").drawWithCache {
-                val ink = EnemySlashInk(density, spec.tint?.ring)
-                onDrawBehind { ink.draw(this, stagingSnapshot.value.slash, facing) }
-            })
-            if (staging.sinceImpact >= 0f || arrivalActive) {
-                val effectTag = if (staging.sinceImpact >= 0f && attack == AttackStyle.GROUND_SLAM)
+            if (showsSlash) {
+                val vfxSprites = br.com.ressonancia.prototype.ui.vfx.rememberVfxSprites()
+                val ink = remember(spec.tint?.ring, vfxSprites) { EnemySlashInk(spec.tint?.ring, vfxSprites) }
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    val offset = staging().groundOffset
+                    translationX = offset.x.dp.toPx()
+                    translationY = offset.y.dp.toPx()
+                }.testTag("enemy-slash").drawWithCache {
+                    onDrawBehind { ink.draw(this, staging().slash, facing) }
+                })
+            }
+            if (hasLanded || arrivalActive) {
+                val effectTag = if (hasLanded && attack == AttackStyle.GROUND_SLAM)
                     "enemy-shockwave" else "enemy-ground-contact:${enemy.instanceId}"
                 Box(poseBox.testTag(effectTag).drawWithCache {
                     val outline = Stroke(1.6.dp.toPx())
@@ -298,7 +385,7 @@ internal fun EnemySceneSprite(
                         if (arrivalActive) drawGroundContact(floor, base + originPx,
                             arrivalProgress() / .50f, .73f, arrivalFacing, outline)
                         drawGroundContact(floor, base, entry.contact, if (attack == AttackStyle.ARC_LEAP) .68f else 1f, arrivalFacing, outline)
-                        val staging = stagingSnapshot.value
+                        val staging = staging()
                         if (staging.sinceImpact >= 0f) {
                             val landed = base + Offset(staging.contactOffset.x.dp.toPx(), staging.contactOffset.y.dp.toPx())
                             val strength = if (attack == AttackStyle.GROUND_SLAM) 1.35f else if (attack == AttackStyle.ARC_LEAP) .72f else .95f
@@ -314,24 +401,25 @@ internal fun EnemySceneSprite(
         if (!enemy.isAlive && !reducedMotion) ParticleBurst(defeat.particle, dissolve, seed, defeat.spreadX, Modifier.fillMaxSize(), particleTintOf(spec))
         val hurtParticle = personality.hurt.particle
         if (enemy.isAlive && hurt && !reducedMotion && hurtParticle != null && hurtSeconds != null)
-            ParticleBurst(hurtParticle, { hurtSeconds / ArenaParticles.BURST_SECONDS }, seed xor hurtSeed, 1f, Modifier.fillMaxSize(), particleTintOf(spec))
+            ParticleBurst(hurtParticle, { hurtSeconds() / ArenaParticles.BURST_SECONDS }, seed xor hurtSeed, 1f, Modifier.fillMaxSize(), particleTintOf(spec))
         val frost = enemy.isFrozen
         if (enemy.isAlive && (frost || enemy.scorchStacks > 0)) {
             val elemental = remember { ElementalInk() }
             Canvas(poseBox.testTag("elemental-status:${enemy.instanceId}")) {
                 val extent = min(size.width * .17f, 25.dp.toPx()).coerceAtLeast(1f)
-                val foot = Offset(size.width * .5f, size.height - extent * .5f)
+                val entry = if (arrivalActive) arrival() else settledEnemyArrival
+                val travel = impactPose().offset + staging().groundOffset + entry.groundOffset
+                val foot = Offset(size.width * .5f + travel.x.dp.toPx(), size.height + travel.y.dp.toPx() - extent * .12f)
+                val t = if (reducedMotion) 0f else clockSeconds(idleClock.value)
                 if (enemy.scorchStacks > 0) {
-                    drawFlameImpact(foot, extent * .79f, mirror, .61f, true, elemental)
+                    drawFlameImpact(foot, extent * .83f, mirror, .70f, reducedMotion, elemental, t)
                 }
                 if (frost) {
                     val separation = if (enemy.scorchStacks > 0) extent * .70f else 0f
-                    drawIceImpact(foot + Offset(separation, 0f), extent, -mirror, .83f, true, elemental)
+                    drawIceImpact(foot + Offset(separation, 0f), extent, -mirror, .79f, reducedMotion, elemental, t)
                 }
             }
         }
-        if (enemy.isAlive && enemy.guard > 0) Text("🛡 ${enemy.guard}", color = world.defense,
-            modifier = Modifier.align(Alignment.BottomCenter).background(world.background.copy(alpha = .85f), GameShapes.Panel).padding(4.dp))
     }
 }
 
@@ -366,9 +454,10 @@ internal fun Modifier.poseCanvas(extraTop: Float, extraSide: Float, poseAspect: 
 @Composable
 internal fun EnemyTargetChip(enemyId: String, compact: Boolean, modifier: Modifier = Modifier) {
     val world = LocalWorldVisualTheme.current
-    Text(if (compact) "◎ Alvo" else "◎ Escolher alvo", fontSize = if (compact) 10.sp else 11.sp, color = world.accent, maxLines = 1,
+    Text(if (compact) "◎" else "◎ Alvo", fontSize = if (compact) 11.sp else 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        color = world.accent, maxLines = 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         modifier = modifier.testTag("enemy-target-chip:$enemyId")
-            .background(world.background.copy(alpha = .9f), GameShapes.Panel).padding(horizontal = 5.dp, vertical = 4.dp)
+            .background(world.background.copy(alpha = .9f), GameShapes.Panel).padding(horizontal = 6.dp, vertical = 3.dp)
             .semantics { contentDescription = "Escolher alvo" })
 }

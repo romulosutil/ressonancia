@@ -169,7 +169,7 @@ internal const val TECHNIQUES_COLLECTION_NOTE_PT = "Fora da loja nesta versão."
 
 internal fun techniquesCollectionNotePt(): String =
     if (HeroId.entries.any { CollectionCatalogue.shopTechniqueAbilities(it).isNotEmpty() }) {
-        "Algumas técnicas podem ser desbloqueadas com Diamantes; as demais seguem fora da loja e chegam emprestadas nas jornadas."
+        "Desbloqueie técnicas com Diamantes. As demais chegam emprestadas nas jornadas."
     } else {
         "Fora da loja nesta versão; chegam emprestadas nas jornadas."
     }
@@ -371,7 +371,7 @@ fun CollectionScreen(
         }
         Text(
             if (merchant) "O mercador troca cartas por Diamantes. Cartas novas são alternativas, não versões mais fortes; desbloquear dá as 3 cópias."
-            else "Cartas novas são alternativas, não versões mais fortes. Desbloquear dá as 3 cópias.",
+            else "As abas contam cartas e técnicas desbloqueáveis. Cada desbloqueio dá 3 cópias.",
             color = world.muted, fontSize = 12.sp, lineHeight = 15.sp,
             modifier = Modifier.padding(top = 6.dp, bottom = 4.dp).testTag("collection-note")
         )
@@ -675,6 +675,9 @@ private fun CardDetailDialog(
                         }
                     }
                     EloDivider(Modifier.fillMaxWidth())
+                    // 0.7.0 E1: prévia da arte de cada nível (a carta acima fica na arte base). Só para cartas com ao menos uma arte de
+                    // nível própria; nas demais as três miniaturas seriam iguais.
+                    if (world.assets.hasTierArt(id)) CardTierArtPreview(id, def.namePt)
                     Text("Efeito por rank", color = world.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     for (rank in listOf(CardRank.BRONZE, CardRank.SILVER, CardRank.GOLD)) {
                         val spec = def.ranks[rank] ?: continue
@@ -685,9 +688,6 @@ private fun CardDetailDialog(
                             Text(spec.effectTextPt, color = world.text, fontSize = 13.sp, lineHeight = 17.sp)
                         }
                     }
-                    // 0.7.0 E1: prévia da arte de cada nível (a carta acima fica na arte base). Só para cartas com ao menos uma arte de
-                    // nível própria; nas demais as três miniaturas seriam iguais.
-                    if (world.assets.hasTierArt(id)) CardTierArtPreview(id, def.namePt)
                     def.alternativeTo?.let { base ->
                         Text("Alternativa a ${cardNamePt(base)}", color = world.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("card-alternative"))
@@ -724,11 +724,6 @@ private fun CardTierArtPreview(id: CardAbilityId, cardNamePt: String) {
         for (rank in listOf(CardRank.BRONZE, CardRank.SILVER, CardRank.GOLD)) {
             Column(Modifier.weight(1f).testTag("card-tier-art:${rank.name}"), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Image(worldArtPainter(world.assets.cardArtRes(id, rank), world.assets.cardArtCrop(id)),
-                    "$cardNamePt · arte do nível ${rank.displayName}",
-                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-                    modifier = Modifier.widthIn(max = 96.dp).fillMaxWidth().aspectRatio(7f / 9f)
-                        .clip(GameShapes.Card).border(1.5.dp, world.rank(rank), GameShapes.Card))
                 WordSafeText(
                     rank.displayName,
                     color = world.rank(rank),
@@ -737,6 +732,11 @@ private fun CardTierArtPreview(id: CardAbilityId, cardNamePt: String) {
                     maxLines = 1,
                     modifier = Modifier.testTag("card-tier-art-label:${rank.name}")
                 )
+                Image(worldArtPainter(world.assets.cardArtRes(id, rank), world.assets.cardArtCrop(id)),
+                    "$cardNamePt · arte do nível ${rank.displayName}",
+                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                    modifier = Modifier.widthIn(max = 96.dp).fillMaxWidth().aspectRatio(7f / 9f)
+                        .clip(GameShapes.Card).border(1.5.dp, world.rank(rank), GameShapes.Card))
             }
         }
     }

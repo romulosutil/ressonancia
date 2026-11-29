@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import br.com.ressonancia.prototype.ui.vfx.VfxSprites
+import br.com.ressonancia.prototype.ui.vfx.drawVfxSweepSprite
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -61,7 +63,6 @@ internal val LocalEnemySfx = staticCompositionLocalOf<(String) -> Unit> { {} }
 internal object EnemyStagingTuning {
     /** Share of the playback timeline of a hit that is the wind-up (the impact is at [BATTLE_IMPACT]). */
     const val GOLPE_UNTIL = BATTLE_IMPACT + .30f
-    const val LEAP_REACH = .80f
     const val LEAP_HOP_DP = 30f
     const val SLASH_FROM = .44f
     const val SLASH_TO = .74f
@@ -85,7 +86,10 @@ internal data class AttackStaging(
     val facing: Int? = null,
     val contactOffset: Offset = Offset.Zero,
     val sinceImpact: Float = -1f,
-    val slash: Float = -1f
+    val slash: Float = -1f,
+    val lensScale: Float = 1f,
+    val squash: Float = 0f,
+    val focusGlow: Float = 0f
 ) {
     companion object { val None = AttackStaging() }
 }
@@ -95,57 +99,47 @@ internal fun enemyMotionEase(t: Float): Float {
     return c * c * (3f - 2f * c)
 }
 
-internal fun enemyAttackStaging(style: AttackStyle, progress: Float, toTarget: Offset, facing: Int, reduced: Boolean, durationMs: Int): AttackStaging {
+internal fun enemyAttackStaging(
+    style: AttackStyle, progress: Float, lensTravel: Float, reduced: Boolean, durationMs: Int
+): AttackStaging {
     val p = progress.coerceIn(0f, 1f)
     val impact = BATTLE_IMPACT
-    val pose = when {
-        p < impact -> EnemyPose.PREPARO
-        p < EnemyStagingTuning.GOLPE_UNTIL -> EnemyPose.GOLPE
-        else -> null
+    if (reduced) return AttackStaging(pose = EnemyPose.GOLPE)
+    if (p >= 1f) return AttackStaging.None
+
+    val launch = .32f
+    val approach = enemyMotionEase((p - launch) / (impact - launch))
+    val recoveryTime = ((p - impact) / (1f - impact)).coerceIn(0f, 1f)
+    val recovery = (1f - recoveryTime) * (1f - recoveryTime) * (1f + 2f * recoveryTime)
+    val advance = approach * recovery
+    val windup = sin((p / launch).coerceIn(0f, 1f) * PI.toFloat())
+    val depth = when (style) {
+        AttackStyle.ARC_LEAP, AttackStyle.CHARGE -> .38f
+        AttackStyle.GROUND_SLAM -> .28f
+        AttackStyle.SLASH_HITSTOP -> .32f
     }
-    if (reduced) return AttackStaging(pose = pose)
-    val since = if (p >= impact) (p - impact) * durationMs / 1000f else -1f
-    return when (style) {
-        AttackStyle.CHARGE -> AttackStaging(pose = pose, sinceImpact = since)
-        AttackStyle.ARC_LEAP -> {
-            val launch = .18f
-            val retreat = .67f
-            val settle = .94f
-            val out = ((p - launch) / (impact - launch)).coerceIn(0f, 1f)
-            val back = ((p - retreat) / (settle - retreat)).coerceIn(0f, 1f)
-            val contact = toTarget * EnemyStagingTuning.LEAP_REACH
-            val reach = if (p < impact) enemyMotionEase(out) else 1f - enemyMotionEase(back)
-            val flight = if (p < impact) 4f * out * (1f - out) * EnemyStagingTuning.LEAP_HOP_DP
-                else 4f * back * (1f - back) * 12f
-            AttackStaging(
-                pose = when {
-                    p < launch || p >= settle -> null
-                    p < impact -> EnemyPose.PREPARO
-                    else -> EnemyPose.GOLPE
-                },
-                groundOffset = contact * reach,
-                lift = flight,
-                facing = if (p in launch..<settle && kotlin.math.abs(toTarget.x) > 1f) {
-                    if (toTarget.x < 0f) -1 else 1
-                } else null,
-                contactOffset = contact,
-                sinceImpact = since
-            )
-        }
-        AttackStyle.GROUND_SLAM -> AttackStaging(pose = pose, sinceImpact = since)
-        AttackStyle.SLASH_HITSTOP -> {
-            val strike = enemyMotionEase((p - .42f) / (impact - .42f))
-            val recover = 1f - enemyMotionEase((p - .71f) / .25f)
-            val step = Offset(toTarget.x.coerceIn(-16f, 16f) * .65f, 5f)
-            val direction = if (kotlin.math.abs(toTarget.x) > 8f) {
-                if (toTarget.x < 0f) -1 else 1
-            } else facing
-            val slash = if (p in EnemyStagingTuning.SLASH_FROM..EnemyStagingTuning.SLASH_TO)
-                (p - EnemyStagingTuning.SLASH_FROM) / (EnemyStagingTuning.SLASH_TO - EnemyStagingTuning.SLASH_FROM) else -1f
-            AttackStaging(pose, groundOffset = step * (strike * recover), facing = direction.takeIf { pose != null },
-                contactOffset = step, sinceImpact = since, slash = slash)
-        }
+    val lift = when (style) {
+        AttackStyle.ARC_LEAP, AttackStyle.CHARGE -> 18f
+        AttackStyle.GROUND_SLAM -> 4f
+        AttackStyle.SLASH_HITSTOP -> 8f
     }
+    val travel = Offset(lensTravel * (.28f * windup + .72f * advance), 0f)
+    val slash = if (style == AttackStyle.SLASH_HITSTOP && p in EnemyStagingTuning.SLASH_FROM..EnemyStagingTuning.SLASH_TO)
+        (p - EnemyStagingTuning.SLASH_FROM) / (EnemyStagingTuning.SLASH_TO - EnemyStagingTuning.SLASH_FROM) else -1f
+    return AttackStaging(
+        pose = when {
+            p < impact -> EnemyPose.PREPARO
+            p < EnemyStagingTuning.GOLPE_UNTIL -> EnemyPose.GOLPE
+            else -> null
+        },
+        groundOffset = travel,
+        lift = lift * advance,
+        sinceImpact = if (p >= impact) (p - impact) * durationMs / 1000f else -1f,
+        slash = slash,
+        lensScale = 1f + depth * advance,
+        squash = .11f * windup,
+        focusGlow = maxOf(windup * .55f, advance * .82f)
+    )
 }
 
 /** Stage shake (dp, horizontal) [seconds] after the impact of a heavy blow: at most [EnemyStagingTuning.SHAKE_MAX_DP], 250 ms, decaying. 0 under reduced motion. */
@@ -201,26 +195,30 @@ internal fun enemyFrameCues(frame: BattleFrame, specOf: (EnemyKind) -> EnemyVisu
 private val whiteHot = Color(0xFFFFF3D6)
 
 /** Ember slash arc of a strong blow, swept in front of the figure. [sweep] 0..1; mirrored by [facing]. Drawn in the sprite's own box. */
-internal class EnemySlashInk(density: Float, tint: Color?) {
-    private val hot = tint?.let { lerp(it, Color.White, .30f) } ?: Color(0xFFFFB54A)
-    private val halo = tint ?: Color(0xFFFF7A1A)
-    private val outside = Stroke(16f * density, cap = StrokeCap.Round)
-    private val middle = Stroke(8f * density, cap = StrokeCap.Round)
-    private val core = Stroke(3f * density, cap = StrokeCap.Round)
+internal class EnemySlashInk(private val tint: Color?, private val sprites: VfxSprites? = null) {
+    private val slash = TaperedSlashInk(tint ?: Color(0xFFFF9D42))
 
     fun draw(scope: DrawScope, sweep: Float, facing: Int) = with(scope) {
-        if (sweep < 0f || sweep > 1f) return@with
-        val radius = size.height * .6f
-        val center = Offset(size.width / 2f, size.height * .32f)
-        val head = (30f + 120f * enemyMotionEase(sweep)).let { if (facing < 0) it else 180f - it }
-        val trail = 58f * (1f - .35f * sweep)
-        val startAngle = if (facing < 0) head - trail else head
-        val fade = (1f - sweep * sweep).coerceIn(0f, 1f)
-        val topLeft = Offset(center.x - radius, center.y - radius)
-        val arc = Size(radius * 2f, radius * 2f)
-        drawArc(halo, startAngle, trail, false, topLeft, arc, alpha = .5f * fade, style = outside, blendMode = BlendMode.Plus)
-        drawArc(hot, startAngle, trail, false, topLeft, arc, alpha = .9f * fade, style = middle, blendMode = BlendMode.Plus)
-        drawArc(whiteHot, startAngle, trail, false, topLeft, arc, alpha = fade, style = core, blendMode = BlendMode.Plus)
+        if (sweep !in 0f..1f) return@with
+        val eased = enemyMotionEase(sweep)
+        val radius = minOf(size.width * .53f, size.height * .46f)
+        val center = Offset(size.width * .5f + facing * radius * .45f * eased, size.height * (.35f + eased * .19f))
+        if (sprites != null) {
+            drawVfxSweepSprite(
+                image = sprites.flameSlash,
+                center = center,
+                widthPx = radius * 1.95f,
+                heightPx = radius * 1.72f,
+                sweep = sweep,
+                rotationDeg = -32f + eased * 82f,
+                flipX = facing.toFloat(),
+                alpha = (1f - sweep * sweep) * 0.88f,
+                blendMode = BlendMode.Screen,
+                tint = tint
+            )
+            return@with
+        }
+        slash.draw(this, center, radius, facing.toFloat(), -35f + eased * 96f, 1f - sweep * sweep)
     }
 }
 
@@ -325,8 +323,8 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(1.dp)) {
         val statuses = buildList {
             if (enemy.isAlive && enemy.scorchStacks > 0) add("Brasa ${enemy.scorchStacks}")
-            if (enemy.isAlive && enemy.hasShatter) add("✧")
-            if (enemy.isAlive && enemy.resistanceUntilEndOfTurn >= turn) add("◇")
+            if (enemy.isAlive && enemy.hasShatter) add("Estilhaçar")
+            if (enemy.isAlive && enemy.resistanceUntilEndOfTurn >= turn) add("Resistência")
             // Sentença em Contagem (0.6.0 Etapa 5): the hourglass of a mark that detonates at the end of the turn.
             delayedMarkChipPt(enemy, tight = true)?.let(::add)
         }
@@ -364,17 +362,19 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                     modifier = Modifier.weight(1f).height(6.dp).testTag("boss-life-line"))
                 Text("${enemy.hp}/${enemy.maxHp}", color = world.muted, fontSize = 11.sp, maxLines = 1)
                 if (compact && (statuses.isNotEmpty() || frost != null)) statusLine("", "Geada $frost")
-            } else Text("✓ Vencido", color = world.muted, fontSize = 11.sp)
+            } else {
+                CombatGlyphIcon(CombatGlyph.DOWN, world.muted, Modifier.size(11.dp))
+                Text("Vencido", color = world.muted, fontSize = 11.sp)
+            }
         }
         if (!enemy.isAlive) return@Column
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val carga = "${if (enemy.isPhase2) "II · " else ""}⚡ ${enemy.charge}/3 Carga"
+            CombatGlyphIcon(CombatGlyph.CHARGE, world.secondary, Modifier.size(12.dp))
+            val carga = "${if (enemy.isPhase2) "II · " else ""}${enemy.charge}/3 Carga"
             if (compact) Text(carga, color = world.secondary, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1)
             else statusLine(carga, "Geada $frost")
-            val intent = if (enemy.currentIntention.isCancelled) "Intenção cancelada" else formatAnimatedEnemyIntentionText(enemy)
-            Text(intent, color = if (enemy.currentIntention.isSpecial) world.accent else world.text, fontSize = 11.sp,
-                maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f).testTag("enemy-intent:${enemy.instanceId}"))
+            val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)
+            EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f))
         }
     }
 }

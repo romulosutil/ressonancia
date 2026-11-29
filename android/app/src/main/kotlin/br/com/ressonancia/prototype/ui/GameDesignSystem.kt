@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.*
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.R
+import br.com.ressonancia.prototype.ui.vfx.paintedRoleIconRes
 
 /** Quiet geometry leaves the painted metal silhouette and engraving in charge. */
 object GameShapes {
@@ -131,15 +133,14 @@ internal fun roleLabel(type: CardType): String = when (type) {
 }
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun RoleIcon(type: CardType, modifier: Modifier = Modifier, tint: Color = LocalWorldVisualTheme.current.text) {
-    val resource = when (type) {
-        CardType.ATTACK -> R.drawable.ic_role_attack
-        CardType.POSTURE, CardType.GUARD -> R.drawable.ic_role_defense
-        CardType.CONTROL -> R.drawable.ic_role_control
-        CardType.INSPIRATION, CardType.ULTIMATE -> R.drawable.ic_role_inspiration
-        CardType.BRIDGE -> R.drawable.ic_role_bridge
-    }
-    Icon(painterResource(resource), roleLabel(type), modifier, tint = tint)
+    Image(
+        painter = battleBitmapPainter(paintedRoleIconRes(type)),
+        contentDescription = roleLabel(type),
+        modifier = modifier,
+        contentScale = ContentScale.Fit
+    )
 }
 
 /** One face for the fan, queue, reader and playback. Tiny thumbnails omit type names. */

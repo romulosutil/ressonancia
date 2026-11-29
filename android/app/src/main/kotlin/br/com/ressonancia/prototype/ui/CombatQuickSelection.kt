@@ -109,10 +109,10 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
     val theme = LocalWorldVisualTheme.current
     val roleColor = theme.role(stack.cardType)
     val targetPrompt = when (CardPlayTargets.kindOf(stack.abilityId, options.rank, rules)) {
-        PlayTargetKind.CHOSEN_ENEMY, PlayTargetKind.ALL_ENEMIES -> "Toque um inimigo"
-        PlayTargetKind.CHOSEN_HERO -> "Toque um herói"
-        PlayTargetKind.PARTNER, PlayTargetKind.PROMOTION -> "Toque sua dupla"
-        PlayTargetKind.SELF -> "Toque seu herói"
+        PlayTargetKind.CHOSEN_ENEMY, PlayTargetKind.ALL_ENEMIES -> "Escolha o inimigo"
+        PlayTargetKind.CHOSEN_HERO -> "Escolha um herói"
+        PlayTargetKind.PARTNER, PlayTargetKind.PROMOTION -> "Toque na dupla"
+        PlayTargetKind.SELF -> "Toque no seu herói"
     }
     GameSurface(color = theme.surface, shape = GameShapes.Panel,
         border = BorderStroke(1.dp, roleColor.copy(alpha = .6f)),
@@ -125,14 +125,14 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
                     Text(options.cardNamePt, fontSize = 13.sp, color = theme.text,
                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(when {
-                        stack.inTransit -> "Em trânsito até o fim do turno"
-                        placementActive -> "Escolha o encaixe · ${placementCost ?: "grátis"}"
-                        options.canSendBridge && options.canPlay -> "Toque o inimigo ou sua dupla"
-                        options.canSendBridge -> "Toque sua dupla"
-                        !options.canPlay -> options.playInvalidReasonPt ?: "Consulte as opções em Ler"
+                        stack.inTransit -> "Em trânsito neste turno"
+                        placementActive -> "Encaixe · ${placementCost ?: "grátis"}"
+                        options.canSendBridge && options.canPlay -> "Inimigo ou dupla"
+                        options.canSendBridge -> "Toque na dupla"
+                        !options.canPlay -> options.playInvalidReasonPt ?: "Veja em Ler"
                         pendingPaidSlot != null -> "Ação ${pendingPaidSlot + 1} · $targetPrompt"
                         else -> targetPrompt
-                    }, fontSize = 11.sp, lineHeight = 13.sp, color = theme.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    }, fontSize = 11.sp, lineHeight = 13.sp, color = theme.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (pendingPaidSlot != null) Modifier.testTag("pending-action-target:$pendingPaidSlot") else Modifier)
                 }
                 contextualTip?.invoke()

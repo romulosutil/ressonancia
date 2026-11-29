@@ -5,16 +5,52 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import br.com.ressonancia.core.model.HeroId
+import br.com.ressonancia.core.model.TurnResolutionResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal val LocalReplayArtwork = staticCompositionLocalOf<ReplayArtwork?> { null }
+internal val LocalPreparedReplayArtwork = staticCompositionLocalOf<PreparedReplayArtwork?> { null }
+
+internal class PreparedReplayArtwork(
+    val resultId: String,
+    val viewer: HeroId,
+    val artwork: ReplayArtwork
+) {
+    var ready by mutableStateOf(false)
+}
+
+@Composable
+internal fun prepareSavedReplayArtwork(
+    resources: Resources,
+    assets: WorldVisualAssets,
+    result: TurnResolutionResult,
+    viewer: HeroId
+): PreparedReplayArtwork {
+    val prepared = remember(resources, assets, result.resultId, viewer) {
+        PreparedReplayArtwork(result.resultId, viewer, ReplayArtwork(resources))
+    }
+    LaunchedEffect(prepared) {
+        withContext(Dispatchers.IO) {
+            val frames = CombatPresentation.frames(result)
+            prepared.artwork.prepare(assets, frames, techniqueCutInsByFrame(frames).values, viewer)
+        }
+        prepared.ready = true
+    }
+    return prepared
+}
 
 /** Reuses the replay's smaller card images across the hands, effects and technique banners. */
 internal class ReplayArtwork(private val resources: Resources) {
@@ -56,7 +92,7 @@ internal class ReplayArtwork(private val resources: Resources) {
         for (cue in cutIns) resourceIds += cue.artResource(assets)
         for (resource in resourceIds) {
             currentCoroutineContext().ensureActive()
-            bitmap(resource)
+            bitmap(resource)?.prepareToDraw()
         }
     }
 }

@@ -155,8 +155,8 @@ private fun noiseMap(width: Int, height: Int, salt: Int): ImageBitmap {
 }
 
 /** Fine grain (ash) and coarse blocks (crumbling stone); each cell is one sample of a deterministic noise. */
-private val fineNoise: ImageBitmap by lazy { noiseMap(48, 72, 9) }
-private val coarseNoise: ImageBitmap by lazy { noiseMap(11, 16, 11) }
+private val fineNoise: ImageBitmap by lazy { noiseMap(128, 192, 9) }
+private val coarseNoise: ImageBitmap by lazy { noiseMap(28, 40, 11) }
 
 private fun thresholdMatrix(threshold: Float, r: Float, g: Float, b: Float): ColorMatrix = ColorMatrix(floatArrayOf(
     0f, 0f, 0f, 0f, r * 255f,
@@ -191,42 +191,14 @@ internal fun Modifier.ashDissolve(coarse: Boolean, progress: () -> Float): Modif
             if (p > 0f && p < 1f) {
                 val sample = (p * DissolveInk.lastStep).roundToInt()
                 drawImage(noise, dstSize = size, colorFilter = glow[sample],
-                    blendMode = BlendMode.SrcAtop, filterQuality = FilterQuality.None)
+                    blendMode = BlendMode.SrcAtop, filterQuality = FilterQuality.Low)
                 drawImage(noise, dstSize = size, colorFilter = erase[sample],
-                    blendMode = BlendMode.DstOut, filterQuality = FilterQuality.None)
+                    blendMode = BlendMode.DstOut, filterQuality = FilterQuality.Low)
             }
         }
     }
 
 // ------------------------------------------------------------------------------------------------------ Carga telegraph (C1)
-
-/** Ember ring on the ground that grows with the Carga (1/3, 2/3, 3/3). Drawn behind the sprite. */
-@Composable
-internal fun ChargeRing(charge: Int, color: Color, clock: State<Float>, reduced: Boolean, enemyId: String, modifier: Modifier = Modifier) {
-    val world = LocalWorldVisualTheme.current
-    // The ring is recorded once per Carga value; the slow pulse only changes the layer opacity (no re-recording per frame).
-    Canvas(modifier.testTag("enemy-charge-ring:$enemyId").graphicsLayer {
-        alpha = if (reduced) 1f else .88f + .12f * sin(clock.value * 1.6f)
-    }) {
-        if (charge <= 0) return@Canvas
-        val fraction = charge / 3f
-        val cx = size.width / 2f
-        val footY = size.height - 9.dp.toPx() - 4.dp.toPx()
-        val maxRx = size.width * .46f
-        val rx = maxRx * (.38f + .62f * fraction)
-        val ry = rx * .17f
-        // The full ring that the Carga is heading to, faint.
-        drawOval(color.copy(alpha = .16f), Offset(cx - maxRx, footY - maxRx * .17f), Size(maxRx * 2f, maxRx * .34f), style = Stroke(1.2.dp.toPx()))
-        drawOval(Brush.radialGradient(listOf(color.copy(alpha = .10f + .10f * charge), Color.Transparent), Offset(cx, footY), rx),
-            Offset(cx - rx, footY - ry), Size(rx * 2f, ry * 2f))
-        val ringAlpha = (.55f + .12f * charge).coerceIn(0f, 1f)
-        drawOval(color.copy(alpha = ringAlpha), Offset(cx - rx, footY - ry), Size(rx * 2f, ry * 2f), style = Stroke((1.8f + .9f * charge).dp.toPx()))
-        if (charge >= 2) drawOval(world.highlight.copy(alpha = ringAlpha * .35f), Offset(cx - rx * .86f, footY - ry * .86f),
-            Size(rx * 1.72f, ry * 1.72f), style = Stroke(1.dp.toPx()))
-        if (charge >= 3) drawOval(lerp(color, whiteHot, .45f).copy(alpha = ringAlpha * .8f), Offset(cx - rx * 1.08f, footY - ry * 1.08f),
-            Size(rx * 2.16f, ry * 2.16f), style = Stroke(1.6.dp.toPx()))
-    }
-}
 
 /**
  * Sparks rising from the armour while the Carga is up. Nothing is drawn under reduced motion. [tint] (P9, B5.15): the enemy's era colour
@@ -293,18 +265,17 @@ internal fun specialTelegraph(enemies: List<EnemyCombatState>): SpecialTelegraph
 internal fun SpecialVignette(clock: State<Float>, reduced: Boolean, modifier: Modifier = Modifier) {
     val red = Color(0xFFB3121E)
     // Recorded once; the pulse changes only the layer opacity.
-    Canvas(modifier.testTag("special-vignette").graphicsLayer {
+    Box(modifier.testTag("special-vignette").graphicsLayer {
         alpha = if (reduced) .9f else (.78f + .22f * sin(clock.value * 2.3f)).coerceIn(0f, 1f)
-    }) {
+    }.drawWithCache {
         val rx = size.width / 2f
         val ry = size.height / 2f
-        if (rx <= 0f || ry <= 0f) return@Canvas
-        withTransform({ translate(rx, ry); scale(1f, ry / rx, Offset.Zero) }) {
-            drawCircle(Brush.radialGradient(
-                0f to Color.Transparent, .5f to Color.Transparent, .68f to red.copy(alpha = .16f), .84f to red.copy(alpha = .42f),
-                .94f to red.copy(alpha = .2f), 1f to red.copy(alpha = 0f), center = Offset.Zero, radius = rx), rx, Offset.Zero)
-        }
-    }
+        val rim = Brush.radialGradient(
+            0f to Color.Transparent, .5f to Color.Transparent, .68f to red.copy(alpha = .16f),
+            .84f to red.copy(alpha = .42f), .94f to red.copy(alpha = .2f), 1f to Color.Transparent,
+            center = Offset.Zero, radius = 1f)
+        onDrawBehind { drawArenaLightEllipse(rim, Offset(rx, ry), rx, ry) }
+    })
 }
 
 /**

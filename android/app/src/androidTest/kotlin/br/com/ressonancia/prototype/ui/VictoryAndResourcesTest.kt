@@ -44,7 +44,7 @@ class VictoryAndResourcesTest {
             UltimateDetailModal(combat, combat.rhen, combat.publicPartnerStateFor(HeroId.RHEN), combat.planRhen, {}, {}, {})
         } }
         val close = compose.onNodeWithContentDescription("Fechar Supremo").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val title = compose.onNodeWithText("🔥 ${RulesetCatalogue.ultimateDefinition(HeroId.RHEN, RulesetCatalogue.defaultRuleset).namePt} (Supremo U)")
+        val title = compose.onNodeWithText("${RulesetCatalogue.ultimateDefinition(HeroId.RHEN, RulesetCatalogue.defaultRuleset).namePt} (Supremo U)")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("The title must leave a separate accessible close target", title.right <= close.left + 1f)
         compose.onNodeWithText("Medidor completo", substring = true).performScrollTo().assertIsDisplayed()

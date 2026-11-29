@@ -154,7 +154,7 @@ internal fun rememberNarrationPlayhead(
 }
 
 /**
- * The narrator line of a journey screen: the caption in sync with the voice, ▶/Ⅱ and the same "Voz ligada/desligada" switch as the
+ * The narrator line of a journey screen: the caption in sync with the voice, play/pause and the same "Voz ligada/desligada" switch as the
  * classic scenes. Speaks [clipId] when the screen opens and stops when it leaves. Without a clip, only [captionOnlyPt] (if any).
  */
 @Composable
@@ -165,7 +165,7 @@ internal fun JourneyNarratorBar(
     modifier: Modifier = Modifier,
     captionColor: androidx.compose.ui.graphics.Color = LocalWorldVisualTheme.current.text,
     maxCaptionLines: Int = 2,
-    /** B4.10: the caption shown alone (no voice, no ▶ nor "Voz") when the step has no clip; null shows nothing then. */
+    /** B4.10: the caption shown alone (no voice, no play button or "Voz") when the step has no clip; null shows nothing then. */
     captionOnlyPt: String? = null
 ) {
     val narrator = rememberJourneyNarrator(sceneKey, clipId, hooks)
@@ -208,14 +208,14 @@ internal fun JourneyNarratorCaption(
         modifier = modifier.testTag("narrator-caption").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
-/** ▶/Ⅱ and the "Voz ligada/desligada" switch, both with 48 dp touch targets. [compactVoice] trims the switch's side padding. */
+/** play/pause and the "Voz ligada/desligada" switch, both with 48 dp touch targets. [compactVoice] trims the switch's side padding. */
 @Composable
 internal fun JourneyNarratorControls(narrator: JourneyNarrator, compactVoice: Boolean = false) {
     val world = LocalWorldVisualTheme.current
     val hooks = narrator.hooks
     IconButton(onClick = { if (hooks.enabled) hooks.onNarrate(narrator.sceneKey, narrator.clip.resource, false) else hooks.onToggle(true) },
         modifier = Modifier.size(48.dp).testTag("narrator-play").semantics { contentDescription = if (narrator.playing) "Pausar mestre" else "Ouvir mestre" }) {
-        Text(if (narrator.playing) "Ⅱ" else "▶", color = world.accent, fontSize = 16.sp)
+        CombatGlyphIcon(if (narrator.playing) CombatGlyph.PAUSE else CombatGlyph.NEXT, world.accent, Modifier.size(16.dp))
     }
     TextButton(onClick = { hooks.onToggle(!hooks.enabled) },
         contentPadding = if (compactVoice) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding,

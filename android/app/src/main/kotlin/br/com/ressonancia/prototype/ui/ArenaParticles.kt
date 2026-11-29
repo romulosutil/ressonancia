@@ -1,9 +1,12 @@
 package br.com.ressonancia.prototype.ui
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.sin
@@ -197,24 +200,63 @@ private val stoneColor = Color(0xFF8F8A86)
 private val emberColor = Color(0xFFFF9A3C)
 private val sparkColor = Color(0xFFFFD27A)
 
+private val unitEmberMote = Brush.radialGradient(
+    0.00f to Color(0xFFFFF4D2),
+    0.28f to Color(0xFFFF9A3C).copy(alpha = 0.78f),
+    0.65f to Color(0xFFD9381E).copy(alpha = 0.24f),
+    1.00f to Color.Transparent,
+    center = Offset.Zero,
+    radius = 1f
+)
+
+private val unitAshMote = Brush.radialGradient(
+    0.00f to Color(0xFFC8BEB6).copy(alpha = 0.65f),
+    0.48f to Color(0xFF8F8A86).copy(alpha = 0.30f),
+    1.00f to Color.Transparent,
+    center = Offset.Zero,
+    radius = 1f
+)
+
 /**
  * Draws [slots] particles of [kind] inside the rectangle at ([left], [top]) of size ([width], [height]) pixels. No allocation per call
  * ([sample] is reused; colors and offsets are value classes).
  */
 internal fun DrawScope.drawArenaParticles(kind: ParticleKind, seed: Long, slots: Int, timeSeconds: Float, sample: ParticleSample,
     left: Float, top: Float, width: Float, height: Float, spreadX: Float = 1f, tint: Color? = null,
-    particleScale: Float = 1f, opacity: Float = 1f) {
+    particleScale: Float = 1f, opacity: Float = 1f, diffuseMote: Brush? = null) {
     val density = this.density
+    val isColdKind = kind == ParticleKind.ASH_FALLING || kind == ParticleKind.HURT_CHIP ||
+        kind == ParticleKind.CRUMBLE || kind == ParticleKind.GROUND_DUST
     for (slot in 0 until ArenaParticles.slots(kind, slots)) {
         if (!ArenaParticles.sample(kind, seed, slot, timeSeconds, sample)) continue
         val cx = left + (.5f + (sample.x - .5f) * spreadX) * width
         val cy = top + sample.y * height
         val half = sample.sizeDp * density * particleScale
-        val base = tint ?: if (kind == ParticleKind.AURA_SPARK || kind == ParticleKind.HURT_SPARK) sparkColor else emberColor
-        val cold = if (kind == ParticleKind.HURT_CHIP || kind == ParticleKind.CRUMBLE || kind == ParticleKind.GROUND_DUST) stoneColor else ashColor
-        val color = lerpColor(cold, base, sample.heat)
-        // Small squares (no halo box: it read as a grey tile): cheap on every GPU (AA circles were the most expensive part of the arena on the software-rendered emulator).
-        drawRect(color.copy(alpha = sample.alpha * opacity), Offset(cx - half, cy - half), Size(half * 2f, half * 2f))
+        val a = (sample.alpha * opacity).coerceIn(0f, 1f)
+        if (diffuseMote != null) {
+            drawArenaLightEllipse(diffuseMote, Offset(cx, cy), half * 2.8f, half * 2.1f, a, BlendMode.Screen)
+        } else if (tint != null) {
+            val glowR = half * 2.1f
+            drawCircle(tint.copy(alpha = a * 0.34f), glowR, Offset(cx, cy), blendMode = BlendMode.Screen)
+            drawCircle(lerpColor(Color.White, tint, 0.35f).copy(alpha = a * 0.85f), half * 0.75f, Offset(cx, cy), blendMode = BlendMode.Plus)
+        } else if (isColdKind && sample.heat < 0.25f) {
+            val r = half * (if (kind == ParticleKind.GROUND_DUST) 2.6f else 1.7f)
+            translate(cx, cy) {
+                scale(r, r * 0.85f, Offset.Zero) {
+                    drawCircle(unitAshMote, 1f, Offset.Zero, alpha = a * 0.78f)
+                }
+            }
+        } else {
+            val r = half * 2.2f
+            translate(cx, cy) {
+                scale(r, r, Offset.Zero) {
+                    drawCircle(unitEmberMote, 1f, Offset.Zero, alpha = a * 0.86f, blendMode = BlendMode.Screen)
+                }
+            }
+            val base = if (kind == ParticleKind.AURA_SPARK || kind == ParticleKind.HURT_SPARK) sparkColor else emberColor
+            val color = lerpColor(ashColor, base, sample.heat)
+            drawCircle(color.copy(alpha = a * 0.90f), half * 0.52f, Offset(cx, cy), blendMode = BlendMode.Plus)
+        }
     }
 }
 

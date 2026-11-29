@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
@@ -66,10 +67,11 @@ import kotlin.math.roundToInt
 fun CombatScreen(
     uiState: RessonanciaUiState,
     viewModel: RessonanciaViewModel,
-    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {}
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {},
+    sceneActive: Boolean = true
 ) {
     val actions = remember(viewModel) { LocalCombatActions(viewModel) }
-    CombatScreen(uiState, actions, onPlaySoundCue, onEnemyEntranceShown = viewModel::consumeEnemyEntrance)
+    CombatScreen(uiState, actions, onPlaySoundCue, sceneActive = sceneActive, onEnemyEntranceShown = viewModel::consumeEnemyEntrance)
 }
 
 @Composable
@@ -78,9 +80,76 @@ fun CombatScreen(
     viewModel: CombatActions,
     onPlaySoundCue: (PlaybackSoundCue) -> Unit = {},
     remote: RemoteCombatContext? = null,
+    sceneActive: Boolean = true,
     onEnemyEntranceShown: (String) -> Unit = {}
 ) {
     val reduced = battleMotionReduced(uiState.reducedMotionEnabled, systemAnimationsOff())
+    val adventure = uiState.adventure ?: return
+    val combat = adventure.activeCombat ?: return
+    val world = LocalWorldVisualTheme.current
+    val pendingPlayback = uiState.activeTurnResolutionModal
+    val journeySceneId = adventure.journeySceneId()
+    val scene = pendingPlayback?.presentationStartState ?: combat
+    val backdropRes = world.assets.combatBackdropRes(scene.enemies, journeySceneId)
+    val backdropLabel = world.assets.combatScenarioLabel(scene.enemies, journeySceneId)
+    val display = LocalConfiguration.current
+    val backdropCamera = remember(pendingPlayback?.resultId) { mutableStateOf<() -> Offset>({ Offset.Zero }) }
+    var groundBaseline by remember(combat.combatId, display.screenWidthDp, display.screenHeightDp, display.fontScale) { mutableFloatStateOf(0f) }
+
+    Box(Modifier.fillMaxSize().background(world.background)) {
+        BattleSceneBackdrop(backdropRes, backdropLabel, groundBaseline, Modifier.fillMaxSize(),
+            world.assets.combatGroundFraction(backdropRes), reduced) { backdropCamera.value() }
+        AnimatedContent(
+            targetState = pendingPlayback?.resultId,
+            transitionSpec = { gameSceneTransition(reduced, 200, if (targetState == null) -1 else 1, animateSize = false) },
+            label = "planning-replay"
+        ) { playbackId ->
+            val isCurrent = playbackId == pendingPlayback?.resultId
+            val isInteractive = sceneActive && isCurrent
+            var sceneState by remember { mutableStateOf(uiState) }
+            if (isCurrent) SideEffect { sceneState = uiState }
+            val visibleState = if (isCurrent) uiState else sceneState
+            val turnResolution = visibleState.activeTurnResolutionModal
+            Box(Modifier.fillMaxSize().departingScene(isInteractive)) {
+                if (turnResolution != null) {
+                    BattlePlaybackScreen(
+                        result = turnResolution,
+                        activeHeroId = visibleState.activeHumanPlannerHero(),
+                        activeStepIndex = visibleState.activeTurnPlaybackStepIndex,
+                        speedMultiplier = visibleState.playbackSpeedMultiplier,
+                        reducedMotionEnabled = reduced,
+                        onUpdateStepIndex = viewModel::updateTurnPlaybackStepIndex,
+                        onToggleSpeedMultiplier = viewModel::setPlaybackSpeedMultiplier,
+                        onSkipToEnd = viewModel::skipTurnPlaybackToEnd,
+                        onPlaySoundCue = onPlaySoundCue,
+                        onContinue = viewModel::dismissTurnResolutionModal,
+                        onConnection = remote?.onConnection,
+                        publicPartnerHand = remote?.playbackPartnerHand,
+                        journeySceneId = journeySceneId,
+                        sharedBackdrop = true,
+                        onBackdropCamera = { backdropCamera.value = it },
+                        playbackActive = isInteractive
+                    )
+                } else {
+                    CombatPlanningScreen(visibleState, viewModel, onPlaySoundCue, remote, onEnemyEntranceShown,
+                        reduced, isInteractive) { if (isInteractive && groundBaseline == 0f && it > 0f) groundBaseline = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CombatPlanningScreen(
+    uiState: RessonanciaUiState,
+    viewModel: CombatActions,
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit,
+    remote: RemoteCombatContext?,
+    onEnemyEntranceShown: (String) -> Unit,
+    reduced: Boolean,
+    sceneActive: Boolean,
+    onGroundBaseline: (Float) -> Unit
+) {
     val world = LocalWorldVisualTheme.current
     val adventure = uiState.adventure ?: return
     val combat = adventure.activeCombat ?: return
@@ -96,28 +165,10 @@ fun CombatScreen(
     val currentPlan = combat.planFor(activeHeroId)
     val ready = activeHero.ultimateState == UltimateState.READY
     val bothReady = ready && combat.hero(partnerHeroId).ultimateState == UltimateState.READY
-    val pendingPlayback = uiState.activeTurnResolutionModal
     val battleSfx = LocalBattleSfx.current
     var lastReadyCue by remember(combat.combatId, activeHeroId) { mutableIntStateOf(0) }
-    if (pendingPlayback != null) {
-        BattlePlaybackScreen(
-            result = pendingPlayback,
-            activeHeroId = activeHeroId,
-            activeStepIndex = uiState.activeTurnPlaybackStepIndex,
-            speedMultiplier = uiState.playbackSpeedMultiplier,
-            reducedMotionEnabled = reduced,
-            onUpdateStepIndex = viewModel::updateTurnPlaybackStepIndex,
-            onToggleSpeedMultiplier = viewModel::setPlaybackSpeedMultiplier,
-            onSkipToEnd = viewModel::skipTurnPlaybackToEnd,
-            onPlaySoundCue = onPlaySoundCue,
-            onContinue = viewModel::dismissTurnResolutionModal,
-            onConnection = remote?.onConnection,
-            publicPartnerHand = remote?.playbackPartnerHand,
-            journeySceneId = journeySceneId
-        )
-        return
-    }
-    LaunchedEffect(ready, bothReady) {
+    LaunchedEffect(ready, bothReady, sceneActive) {
+        if (!sceneActive) return@LaunchedEffect
         val cue = if (bothReady) 2 else if (ready) 1 else 0
         if (cue > lastReadyCue) {
             battleSfx(BattleSound(BattleSoundKind.READY,
@@ -186,12 +237,49 @@ fun CombatScreen(
     }
     val targetBounds = remember { mutableStateMapOf<String, Rect>() }
     val cardBounds = remember { mutableStateMapOf<String, Rect>() }
+    val dragHitSlopPx = with(LocalDensity.current) { 26.dp.toPx() }
     val draggedStack = cardDrag?.physicalId?.let { id -> planningStack(id) }
+    val highlightedStack = draggedStack ?: selectedPhysicalCardId?.let(::planningStack)
+    val partnerArmed = highlightedStack != null && (highlightedStack.primaryPhysicalId in synergyHints ||
+        highlightedStack.cardType == CardType.BRIDGE && highlightedStack.members.any { it.owner == partnerHeroId })
+    val draggedElement = draggedStack?.let {
+        when {
+            it.cardType == CardType.BRIDGE -> world.gold
+            activeHeroId == HeroId.RHEN -> Color(0xFFFF9746)
+            else -> Color(0xFF83EBFF)
+        }
+    }
     val draggedOptions = remember(combat, currentPlan, draggedStack) {
         draggedStack?.let { cardOptions(it) }
     }
+    val validDragDestinations = remember(combat, currentPlan, draggedStack, draggedOptions, activeHeroId, rules) {
+        if (draggedStack == null || draggedOptions == null) null
+        else buildSet<CombatDropDestination> {
+            for (enemy in combat.enemies) {
+                if (!enemy.isAlive) continue
+                val dest = CombatDropDestination.Enemy(enemy.instanceId)
+                if (legalCombatDragChoices(draggedStack, draggedOptions, dest, currentPlan, activeHeroId, rules).isNotEmpty()) add(dest)
+            }
+            if (legalCombatDragChoices(draggedStack, draggedOptions, CombatDropDestination.Self, currentPlan, activeHeroId, rules).isNotEmpty()) {
+                add(CombatDropDestination.Self)
+            }
+            if (legalCombatDragChoices(draggedStack, draggedOptions, CombatDropDestination.Partner, currentPlan, activeHeroId, rules).isNotEmpty()) {
+                add(CombatDropDestination.Partner)
+            }
+        }
+    }
     val hoveredDrop = cardDrag?.let { drag ->
-        findCombatDropDestination(drag.pointerPosition, drag.physicalId, planningHand, targetBounds, dragGeometry.ifEmpty { cardBounds }, enemyPaintOrder(combat.enemies))
+        findCombatDropDestination(
+            pointer = drag.pointerPosition,
+            sourcePhysicalId = drag.physicalId,
+            hand = planningHand,
+            targetBounds = targetBounds,
+            cardBounds = dragGeometry.ifEmpty { cardBounds },
+            enemyPaintOrder = enemyPaintOrder(combat.enemies),
+            hitSlopPx = dragHitSlopPx,
+            arenaBounds = targetBounds["arena"],
+            validDestinations = validDragDestinations
+        )
     }
     val hoverValid = hoveredDrop?.let { drop ->
         draggedStack?.let { stack -> draggedOptions?.let { options ->
@@ -332,7 +420,7 @@ fun CombatScreen(
             }
         }
     }
-    BackHandler(enabled = movePlacement != null || targetSlot != null || selectedPhysicalCardId != null) {
+    BackHandler(enabled = sceneActive && (movePlacement != null || targetSlot != null || selectedPhysicalCardId != null)) {
         movePlacement = null
         targetSlot = null
         selectedPhysicalCardId = null
@@ -343,18 +431,9 @@ fun CombatScreen(
         if (placement.verb == ActionVerb.PAID_MOVE) paidDestinations(options) else options.moveDestinations
     } }.orEmpty()
 
-    var groundBaseline by remember(combat.combatId) { mutableFloatStateOf(0f) }
-    val arenaMotionRunning = !showLastTurnHistoryModal && !showCombatOptionsModal && !showFullCardDetails &&
+    val arenaMotionRunning = sceneActive && !showLastTurnHistoryModal && !showCombatOptionsModal && !showFullCardDetails &&
         !showPlanReviewModal && !showUltimateModal && !showGameplayGuide && !showPartnerPanelExpanded && !showPingsModal
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(world.background)
-    ) {
-        // Encounter-specific vertical background (Vila, Rota dos Rastros, or Portão de Cinzas)
-        BattleSceneBackdrop(backgroundRes, scenarioLabelPt, groundBaseline, Modifier.fillMaxSize(),
-            world.assets.combatGroundFraction(backgroundRes), reducedMotion = reduced, motionRunning = arenaMotionRunning)
-
+    Box(Modifier.fillMaxSize()) {
         // Subtle top and bottom gradient overlays for text readability (§7)
         Box(
             modifier = Modifier
@@ -441,9 +520,9 @@ fun CombatScreen(
                     reducedMotionEnabled = reduced,
                     bossBarInStage = false,
                     motionRunning = arenaMotionRunning,
-                    onGroundBaseline = { groundBaseline = it },
+                    onGroundBaseline = onGroundBaseline,
                     ambient = world.assets.ambientParticleStyle(backgroundRes),
-                    floor = ArenaGround.of(backgroundRes),
+                    backdropRes = backgroundRes, draggedElement = draggedElement, partnerArmed = partnerArmed,
                     playEnemyArrival = newEncounter && boss == null,
                     onEnemyBounds = { id, bounds -> targetBounds["enemy:$id"] = bounds },
                     highlightedEnemyId = (hoveredDrop as? CombatDropDestination.Enemy)?.instanceId,
@@ -474,7 +553,11 @@ fun CombatScreen(
                             }.toSet()
                         }
                     }.orEmpty(),
-                    onHeroBounds = { key, bounds -> targetBounds[key] = bounds },
+                    onHeroBounds = { key, bounds ->
+                        val padV = 14f * (bounds.height / 48f).coerceAtLeast(1f)
+                        targetBounds[key] = Rect(bounds.left, bounds.top - padV, bounds.right, bounds.bottom + padV * 0.5f)
+                    },
+                    onArenaBounds = { bounds -> targetBounds["arena"] = bounds },
                     onEnemyClick = { chooseQuickTarget(CombatDropDestination.Enemy(it)) },
                     onHeroClick = { id ->
                         if (selectedPhysicalCardId != null) chooseQuickTarget(if (id == activeHeroId) CombatDropDestination.Self else CombatDropDestination.Partner)
@@ -621,9 +704,9 @@ fun CombatScreen(
                                 cardDrag = CombatCardDrag(id, bounds, pointer)
                                 onPlaySoundCue(PlaybackSoundCue.SELECT)
                             },
-                            onDragDelta = { id, pointer ->
+                            onDragDelta = { id, pointer, timeMs ->
                                 cardDrag?.takeIf { it.physicalId == id }?.let {
-                                    cardDrag = it.follow(pointer)
+                                    cardDrag = it.follow(pointer, timeMs)
                                 }
                             },
                             onDragEnd = { id ->
@@ -631,7 +714,15 @@ fun CombatScreen(
                                     var destinationPoint = drag.sourceBounds.topLeft
                                     var accepted = false
                                     val target = findCombatDropDestination(
-                                        drag.pointerPosition, id, planningHand, targetBounds, dragGeometry.ifEmpty { cardBounds }, enemyPaintOrder(combat.enemies)
+                                        pointer = drag.pointerPosition,
+                                        sourcePhysicalId = id,
+                                        hand = planningHand,
+                                        targetBounds = targetBounds,
+                                        cardBounds = dragGeometry.ifEmpty { cardBounds },
+                                        enemyPaintOrder = enemyPaintOrder(combat.enemies),
+                                        hitSlopPx = dragHitSlopPx,
+                                        arenaBounds = targetBounds["arena"],
+                                        validDestinations = validDragDestinations
                                     )
                                     val stack = planningStack(id)
                                     val options = stack?.let {
@@ -706,26 +797,34 @@ fun CombatScreen(
         // the finger above every HUD layer. The engine is only called after a legal drop.
         val visualDrag = cardDrag ?: releasedDrag?.first
         val visualStack = visualDrag?.let { planningStack(it.physicalId) }
+        val inArenaDuringDrag = cardDrag != null && cardDrag!!.pointerPosition.y < (targetBounds["hand"]?.top ?: Float.MAX_VALUE)
         val dragScale by animateFloatAsState(
-            if (reduced || cardDrag == null) 1f else if (hoverValid) 1.06f else 1.025f,
+            when {
+                reduced || cardDrag == null -> 1f
+                inArenaDuringDrag && hoverValid -> 0.76f
+                hoverValid -> 1.04f
+                else -> 1.02f
+            },
             if (reduced) tween(0) else spring(dampingRatio = .70f, stiffness = 620f),
             label = "drag-lift"
         )
         if (visualDrag != null && visualStack != null && (!reduced || cardDrag != null)) {
             val drag = visualDrag
-            val from = drag.sourceBounds.topLeft + drag.displacement
-            val position = if (cardDrag != null) from else from + (releasedDrag!!.second - from) * releaseMotion.value
             val density = LocalDensity.current
+            val fingerOffsetY = if (inArenaDuringDrag && !reduced) with(density) { (-28).dp.toPx() } else 0f
+            val from = drag.sourceBounds.topLeft + drag.displacement + Offset(0f, fingerOffsetY)
+            val position = if (cardDrag != null) from else from + (releasedDrag!!.second - from) * releaseMotion.value
             val cardWidth = with(density) { drag.sourceBounds.width.toDp() }
             val cardHeight = with(density) { drag.sourceBounds.height.toDp() }
             val pitch = (drag.displacement.y / (96f * density.density)).coerceIn(-1f, 1f)
-            val yaw = (drag.displacement.x / (84f * density.density)).coerceIn(-1f, 1f)
+            val yaw = (.28f * drag.displacement.x / (84f * density.density) +
+                .72f * drag.horizontalSpeed / (970f * density.density)).coerceIn(-1f, 1f)
             val lift = if (reduced) .22f else ((kotlin.math.abs(pitch) + kotlin.math.abs(yaw) * .25f) * .76f + .24f).coerceAtMost(1f)
             val readyEdge = if (cardDrag != null) hoverValid else releaseAccepted
             if (cardDrag != null) {
                 val aim = combatAimPoint(hoveredDrop.takeIf { hoverValid }, targetBounds, dragGeometry, drag.pointerPosition)
                 CombatDragAim(drag.sourceBounds.center, aim, hoverValid, reduced,
-                    if (hoverValid) world.accent else world.secondary, Modifier.matchParentSize().zIndex(99f))
+                    if (hoverValid) heroSignature(activeHeroId).tint else world.secondary, Modifier.matchParentSize().zIndex(99f))
             }
             Box(
                 modifier = Modifier
@@ -739,6 +838,18 @@ fun CombatScreen(
                     .testTag("dragging-card")
                     .zIndex(100f)
             ) {
+                if (!reduced && cardDrag != null) {
+                    val tint = heroSignature(activeHeroId).tint
+                    Canvas(Modifier.matchParentSize()) {
+                        val tip = Offset(size.width * .5f, size.height * .93f)
+                        for (i in 0..5) {
+                            val fade = 1f - i / 6f
+                            val point = tip + Offset(-yaw * i * 7.dp.toPx() + (i % 3 - 1) * 8.dp.toPx(), i * 4.dp.toPx())
+                            drawLine(tint, point, point + Offset(-yaw * 8.dp.toPx(), 7.dp.toPx()),
+                                2.2.dp.toPx(), alpha = fade * (.16f + .28f * kotlin.math.abs(yaw)))
+                        }
+                    }
+                }
                 FanCardItem(
                     stack = visualStack,
                     rules = rules,
@@ -753,7 +864,8 @@ fun CombatScreen(
                         cameraDistance = 200.dp.toPx()
                         if (!reduced && arenaMotionRunning) {
                             rotationX = -pitch * 8f
-                            rotationY = yaw * 13f
+                            rotationY = yaw * 16f
+                            rotationZ = yaw * 4f
                         }
                         if (cardDrag == null) {
                             alpha = 1f - releaseMotion.value
@@ -762,25 +874,27 @@ fun CombatScreen(
                         } else {
                             scaleX = dragScale
                             scaleY = dragScale
+                            alpha = if (inArenaDuringDrag && hoverValid) 0.86f else 1f
                         }
                     }.dragCardEdge(if (readyEdge) world.accent else world.secondary, readyEdge)
                 )
             }
-            val hoverText = when (val destination = hoveredDrop) {
-                is CombatDropDestination.Hand -> "${if (hoverValid) "Solte para mover" else "Movimento indisponível"}"
-                is CombatDropDestination.Slot -> "${if (destination.index == -1) "Movimento grátis" else "Ação ${destination.index + 1}"} · ${if (hoverValid) "solte para escolher" else "não cabe aqui"}"
-                is CombatDropDestination.Enemy -> if (hoverValid) "Solte para preparar o golpe" else "Esta carta não atinge esse inimigo"
-                CombatDropDestination.Self -> if (hoverValid) "Solte para se proteger" else "Esta carta não pode mirar você"
-                CombatDropDestination.Partner -> if (hoverValid) "Solte para apoiar sua dupla" else "Esta carta não pode mirar sua dupla"
-                else -> "Solte na mão, numa ação ou no alvo"
-            }
-            if (cardDrag != null) GameSurface(
-                color = if (hoverValid) world.outline else world.background,
+            val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
+            val hoverText = if (hoverValid) when (val destination = hoveredDrop) {
+                is CombatDropDestination.Hand -> "Mover"
+                is CombatDropDestination.Slot -> if (destination.index == -1) "Mover grátis" else "Ação ${destination.index + 1}"
+                is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}"
+                CombatDropDestination.Self -> "Proteger · ${activeHeroId.displayName}"
+                CombatDropDestination.Partner -> "Apoiar · ${partnerHeroId.displayName}"
+                else -> null
+            } else null
+            if (cardDrag != null && hoverText != null) GameSurface(
+                color = world.outline,
                 shape = GameShapes.Panel,
-                border = BorderStroke(1.dp, if (hoverValid) world.accent else world.secondary),
+                border = BorderStroke(1.5.dp, world.accent),
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp).zIndex(101f)
             ) {
-                Text(hoverText, color = world.text, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+                Text(hoverText, color = world.text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
             }
         }
 
@@ -1002,7 +1116,7 @@ fun CombatScreen(
         }
 
         // 9. Victory / Defeat Overlay (shown once turn summary modal is dismissed or immediately)
-        if (combat.phase == CombatPhase.VICTORY || combat.phase == CombatPhase.DEFEAT) {
+        if (sceneActive && (combat.phase == CombatPhase.VICTORY || combat.phase == CombatPhase.DEFEAT)) {
             LaunchedEffect(combat.phase) {
                 if (combat.phase == CombatPhase.VICTORY) {
                     onPlaySoundCue(PlaybackSoundCue.VICTORY)
@@ -1196,14 +1310,14 @@ private fun HeroesAndPartnerBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "♥ ${activeHero.heroId.displayName} ${activeHero.hp}/${activeHero.maxHp}",
+                        text = "${activeHero.heroId.displayName} ${activeHero.hp}/${activeHero.maxHp}",
                         color = world.text,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                     if (activeHero.guard > 0) {
                         Text(
-                            text = "🛡+${activeHero.guard}",
+                            text = "Guarda +${activeHero.guard}",
                             color = world.accent,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -1226,16 +1340,17 @@ private fun HeroesAndPartnerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val readyPrefix = if (partnerPublic.planConfirmed) "✓ " else ""
+                    if (partnerPublic.planConfirmed) CombatGlyphIcon(CombatGlyph.DOWN, world.recovery,
+                        Modifier.size(13.dp).semantics { contentDescription = "Plano confirmado" })
                     Text(
-                        text = "$readyPrefix${partnerPublic.heroId.displayName} ${partnerPublic.hp}/${partnerPublic.maxHp}",
+                        text = "${partnerPublic.heroId.displayName} ${partnerPublic.hp}/${partnerPublic.maxHp}",
                         color = world.text,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                     if (partnerPublic.guard > 0) {
                         Text(
-                            text = "🛡+${partnerPublic.guard}",
+                            text = "Guarda +${partnerPublic.guard}",
                             color = world.accent,
                             fontSize = 12.sp
                         )

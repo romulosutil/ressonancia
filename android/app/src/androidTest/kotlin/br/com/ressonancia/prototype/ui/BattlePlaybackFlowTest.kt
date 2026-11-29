@@ -2,12 +2,14 @@ package br.com.ressonancia.prototype.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.replay.ReferenceScenarios
@@ -37,8 +39,12 @@ class BattlePlaybackFlowTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(context.getExternalFilesDir(null), "emulator-evidence").apply { mkdirs() }
         val width = context.resources.configuration.screenWidthDp
-        val image = compose.onRoot().captureFromDisplay()
-        File(folder, "$name-${width}dp.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            File(folder, "$name-${width}dp.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            image.recycle()
+        }
     }
 
     @Test fun longPlanKeepsBothButtonsVisibleAtLargeFontSize() {
@@ -87,16 +93,35 @@ class BattlePlaybackFlowTest {
             }
         }
         val stage = compose.onNodeWithTag("battlefield-stage").fetchSemanticsNode().boundsInRoot
+        val display = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
         for (frame in attacks + listOf(guard, elo)) {
             compose.runOnIdle { index = frame.index }
             compose.onNodeWithTag("battle-effect-card").assertIsDisplayed()
             val bounds = compose.onNodeWithTag("battle-effect-card").fetchSemanticsNode().boundsInRoot
             assertTrue("The played card must fit vertically inside the arena", bounds.top >= stage.top && bounds.bottom <= stage.bottom)
+            val slot = compose.onNodeWithTag("battle-card-slot").fetchSemanticsNode().boundsInRoot
+            assertTrue("The played card must stay in its reserved slot",
+                bounds.left >= slot.left && bounds.right <= slot.right && bounds.top >= slot.top && bounds.bottom <= slot.bottom)
+            assertEquals("The played card sits at the horizontal center of the arena",
+                stage.center.x, bounds.center.x, 2f)
+            for (enemy in frame.before.enemies) {
+                val enemyNode = compose.onNodeWithTag("enemy-sprite:${enemy.instanceId}")
+                val sprite = enemyNode.fetchSemanticsNode().boundsInRoot
+                val hud = compose.onNodeWithTag("enemy-life:${enemy.instanceId}").fetchSemanticsNode().boundsInRoot
+                assertTrue("The card must clear each sprite and each intention plate",
+                    bounds.top >= sprite.bottom && !bounds.overlaps(hud))
+                if (enemy.kind == EnemyKind.KAEL && display.screenHeightDp in 560..600 && display.fontScale <= 1.2f) {
+                    val visible = enemyNode.getBoundsInRoot()
+                    assertTrue("Kael precisa ter altura para ler a pose no replay compacto", visible.bottom - visible.top >= 64.dp)
+                }
+            }
             assertEquals("Attack/support copy must not displace the arena", stage,
                 compose.onNodeWithTag("battlefield-stage").fetchSemanticsNode().boundsInRoot)
             compose.onNodeWithText("${frame.card!!.heroId.displayName} · ${if (frame.card.heroId == HeroId.RHEN) "Em ação" else "Com você"}").assertIsDisplayed()
+            val actor = compose.onNodeWithTag("battle-card-actor").fetchSemanticsNode().boundsInRoot
+            assertTrue("The played card leaves the actor label clear", bounds.bottom <= actor.top)
             assertTrue("The played card and its actor label must not cover the heroes' status",
-                compose.onNodeWithTag("battle-card-actor").fetchSemanticsNode().boundsInRoot.bottom <=
+                actor.bottom <=
                     compose.onNodeWithTag("battle-hero:RHEN").fetchSemanticsNode().boundsInRoot.top)
             snapshot("played-${frame.card.abilityId}")
         }

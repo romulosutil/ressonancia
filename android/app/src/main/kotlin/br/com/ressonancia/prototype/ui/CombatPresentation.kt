@@ -82,7 +82,12 @@ internal data class BattleFrame(
     val durationMs: Int get() = when (val ev = event) {
         is CombatDomainEvent.HandMerged -> 700
         is CombatDomainEvent.DamageDealtToEnemy -> if (ev.isResonance || card?.ultimate == true) 1050 else if (card != null) 900 else 620
-        is CombatDomainEvent.DamageDealtToHero -> 600
+        is CombatDomainEvent.DamageDealtToHero -> {
+            val attacker = before.enemies.firstOrNull { it.instanceId == ev.sourceEnemyId }
+            val isHeavy = attacker?.currentIntention?.isSpecial == true ||
+                attacker?.kind == EnemyKind.KAEL || attacker?.kind == EnemyKind.AURORA_PERPETUA
+            if (isHeavy) 900 else 760
+        }
         is CombatDomainEvent.BridgeTransferred -> 650
         is CombatDomainEvent.CardPromoted -> 540
         is CombatDomainEvent.GuardGainedByHero -> if (card != null) 800 else 280
@@ -135,8 +140,8 @@ internal data class BattleFrame(
         is CombatDomainEvent.OverloadStarted -> OVERLOAD_SEAL_PT.uppercase()
         is CombatDomainEvent.GuardReducedByOverload -> "${ev.heroId.displayName} · Guarda reduzida"
         is CombatDomainEvent.GridMeterReset -> "A Rede voltou a ${ev.newValue}"
-        is CombatDomainEvent.DelayedStrikeMarked -> "$DELAYED_MARK_ICON ${ev.ownerHeroId.displayName} marca ${ev.targetNamePt}"
-        is CombatDomainEvent.DelayedStrikeDetonated -> "$DELAYED_MARK_ICON ${ev.sourceLabelPt.substringBefore(" (")} detona"
+        is CombatDomainEvent.DelayedStrikeMarked -> "${ev.ownerHeroId.displayName} marca ${ev.targetNamePt}"
+        is CombatDomainEvent.DelayedStrikeDetonated -> "${ev.sourceLabelPt.substringBefore(" (")} detona"
         is CombatDomainEvent.MultiHitOverflow -> "Golpes seguem para ${ev.toEnemyNamePt}"
         else -> step.causeTitlePt
     }
@@ -146,28 +151,28 @@ internal data class BattleFrame(
         is CombatDomainEvent.ActionExecuted -> when {
             ev.verb == ActionVerb.FREE_MOVE || ev.verb == ActionVerb.PAID_MOVE -> "Reorganiza a mão antes das ações."
             ev.abilityId == CardAbilityId.ELO_INSPIRACAO && card?.rank == CardRank.BRONZE ->
-                "Ilsa prepara o próximo Ataque de Rhen. É hora de combinar!"
-            ev.abilityId == CardAbilityId.ELO_INSPIRACAO -> "Ilsa lança sua inspiração. O apoio é para Rhen!"
+                "Prepara o próximo Ataque de Rhen."
+            ev.abilityId == CardAbilityId.ELO_INSPIRACAO -> "Apoio para Rhen."
             ev.abilityId in setOf(CardAbilityId.ELO_DE_RESSONANCIA, CardAbilityId.CLAMOR_DA_FORJA) ->
-                "${ev.heroId.displayName} fortalece o parceiro!"
-            ev.abilityId == CardAbilityId.POSTURA_LEAO -> "Rhen chama o perigo para si e protege o espaço de Ilsa."
-            ev.abilityId == CardAbilityId.MURALHA_RUBRA -> "${ev.heroId.displayName} chama o perigo para si e levanta Guarda."
+                "Fortalece o parceiro."
+            ev.abilityId == CardAbilityId.POSTURA_LEAO -> "Provoca e protege."
+            ev.abilityId == CardAbilityId.MURALHA_RUBRA -> "Provoca + Guarda."
             else -> null
         }
         is CombatDomainEvent.BridgeTransferred -> if (ev.mergedWithReceiverBridge)
-            "Ponte fundida! Centelhas seguem o teto de cada herói. A carta poderá agir no próximo turno."
-            else "Transferência sem fusão de Ponte. Quem enviou não ganha Centelha de Ponte; a carta poderá agir no próximo turno."
+            "Ponte fundida! Em trânsito."
+            else "Em trânsito até o fim do turno."
         is CombatDomainEvent.CardPromoted -> PromotionTextPt.arenaHint(ev, rules)
-        is CombatDomainEvent.GuardGainedByHero -> "+${ev.amount} de Guarda para ${ev.heroId.displayName}."
-        is CombatDomainEvent.StatusAppliedToEnemy -> if (step.cancelledIntention) "${ev.enemyNamePt} não age nesta vez!" else null
-        is CombatDomainEvent.CombatEnded -> if (ev.victory) "O caminho está aberto. Sigam juntos." else "Uma nova tentativa, uma nova combinação."
-        is CombatDomainEvent.GridMeterRose -> if (ev.newValue >= ev.threshold) "O próximo turno começa em Sobrecarga." else "A Rede sobe a cada turno."
+        is CombatDomainEvent.GuardGainedByHero -> "+${ev.amount} Guarda (${ev.heroId.displayName})."
+        is CombatDomainEvent.StatusAppliedToEnemy -> if (step.cancelledIntention) "${ev.enemyNamePt} não age neste turno." else null
+        is CombatDomainEvent.CombatEnded -> null
+        is CombatDomainEvent.GridMeterRose -> if (ev.newValue >= ev.threshold) "O próximo turno começa em Sobrecarga." else null
         is CombatDomainEvent.OverloadStarted ->
-            "A primeira carta de Ataque de cada herói causa +${ev.attackBonusPct}% neste turno, e a Guarda que os heróis ganham perde 1/${ev.guardLossDivisor}."
-        is CombatDomainEvent.GuardReducedByOverload -> "Sobrecarga: ${ev.gainAfter} de Guarda em vez de ${ev.gainBefore} (${ev.sourcePt})."
-        is CombatDomainEvent.DelayedStrikeMarked -> "${ev.targetNamePt} sofre o golpe no fim do turno, depois dos inimigos."
-        is CombatDomainEvent.DelayedStrikeDetonated -> "Fim do turno: a marca de ${ev.ownerHeroId.displayName} detona em ${ev.targetNamePt}."
-        is CombatDomainEvent.MultiHitOverflow -> "${ev.remainingHits} golpes restantes passam ao próximo inimigo."
+            "1º Ataque +${ev.attackBonusPct}% · Guarda ÷${ev.guardLossDivisor}."
+        is CombatDomainEvent.GuardReducedByOverload -> "Sobrecarga: +${ev.gainAfter} Guarda."
+        is CombatDomainEvent.DelayedStrikeMarked -> "Detona no fim do turno."
+        is CombatDomainEvent.DelayedStrikeDetonated -> null
+        is CombatDomainEvent.MultiHitOverflow -> "${ev.remainingHits} golpes seguem."
         else -> null
     }
 }

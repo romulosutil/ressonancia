@@ -85,14 +85,14 @@ class VolteriaCombatTextsTest {
         assertTrue(marked.index < detonated.index)
         val markedEnemy = marked.after.enemies.first { it.instanceId == target }
         assertEquals(1, markedEnemy.delayedStrikes.size)
-        assertEquals("⏳ Sentença", delayedMarkChipPt(markedEnemy))
-        assertEquals("⏳", delayedMarkChipPt(markedEnemy, tight = true))
+        assertEquals("Sentença", delayedMarkChipPt(markedEnemy))
+        assertEquals("Marca", delayedMarkChipPt(markedEnemy, tight = true))
         assertEquals("Sentença em Contagem de Ilsa: detona no fim do turno", delayedMarkDescriptionPt(markedEnemy))
-        assertEquals("⏳ Ilsa marca ${markedEnemy.kind.displayName}", marked.title)
+        assertEquals("Ilsa marca ${markedEnemy.kind.displayName}", marked.title)
         // Between the play and the detonation the mark stays on every frame.
         assertTrue(frames.filter { it.index in marked.index until detonated.index }.all { f -> f.after.enemies.first { it.instanceId == target }.delayedStrikes.isNotEmpty() })
         assertTrue(detonated.after.enemies.first { it.instanceId == target }.delayedStrikes.isEmpty())
-        assertEquals("⏳ Sentença em Contagem detona", detonated.title)
+        assertEquals("Sentença em Contagem detona", detonated.title)
         // The hit of the detonation shows the mark's label, not the last card Ilsa played.
         val hit = frames.first { it.index > detonated.index && it.event is CombatDomainEvent.DamageDealtToEnemy }
         assertNull(hit.card)

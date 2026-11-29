@@ -200,7 +200,7 @@ object EnemyVisualRegistry {
         },
         EnemyFraming(displayScale = 1.3f, riseDp = 28f, facing = 1),
         EnemyPersonality(
-            attack = AttackProfile(AttackStyle.GROUND_SLAM),
+            attack = AttackProfile(AttackStyle.GROUND_SLAM, hitstopMs = 45),
             hurt = HurtProfile(HurtStyle.BARELY_MOVES_CHIPS, recoilScale = .12f, particle = ParticleKind.HURT_CHIP),
             defeat = DefeatProfile(DefeatStyle.CRUMBLE_BLOCKS, durationMs = 800, coarseNoise = true, sinkFraction = .10f, particle = ParticleKind.CRUMBLE),
             glow = GlowProfile(ember, base = .42f, gain = .30f),
@@ -214,7 +214,7 @@ object EnemyVisualRegistry {
             footPadding = .0534f)),
         EnemyFraming(displayScale = 1.5f, riseDp = 28f, facing = 1),
         EnemyPersonality(
-            attack = AttackProfile(AttackStyle.GROUND_SLAM),
+            attack = AttackProfile(AttackStyle.GROUND_SLAM, hitstopMs = 52),
             hurt = HurtProfile(HurtStyle.BARELY_MOVES_CHIPS, recoilScale = .08f, particle = ParticleKind.HURT_CHIP),
             defeat = DefeatProfile(DefeatStyle.CRUMBLE_BLOCKS, durationMs = 900, coarseNoise = true, sinkFraction = .12f, particle = ParticleKind.CRUMBLE),
             glow = GlowProfile(Color(0xFFFFB24A), base = .45f, gain = .40f),

@@ -65,7 +65,7 @@ class CardTierArtUiTest {
     @Composable private fun Phone(fontScale: Float, content: @Composable () -> Unit) {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-            RessonanciaTheme(tierWorld) { Box(Modifier.size(360.dp, 752.dp)) { content() } }
+            RessonanciaTheme(tierWorld) { Box(Modifier.size(360.dp, 640.dp)) { content() } }
         }
     }
 
@@ -92,7 +92,7 @@ class CardTierArtUiTest {
         closeOpeningDialogs()
         compose.onNodeWithTag("collection-card:CORTE_SOLAR").performClick()
         val detail = compose.onNodeWithTag("card-detail:CORTE_SOLAR").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithTag("card-tier-art", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("card-tier-art", useUnmergedTree = true).assertIsDisplayed()
         val boxes = listOf("BRONZE", "SILVER", "GOLD").map {
             compose.onNodeWithTag("card-tier-art:$it", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         }

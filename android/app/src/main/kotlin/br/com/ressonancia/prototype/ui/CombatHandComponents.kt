@@ -7,7 +7,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitDragOrCancellation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +32,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -80,7 +84,7 @@ internal fun OverlappingSixCardFanHand(
     hoverValid: Boolean,
     onCardBounds: (String, Rect) -> Unit,
     onDragStart: (String, Rect, Offset) -> Unit,
-    onDragDelta: (String, Offset) -> Unit,
+    onDragDelta: (String, Offset, Long) -> Unit,
     onDragEnd: (String) -> Unit,
     onDragCancel: () -> Unit,
     onCardClick: (Int) -> Unit,
@@ -227,21 +231,26 @@ internal fun OverlappingSixCardFanHand(
                                 (if (isBridgeEdge) ". Borda da Ponte" else "") +
                                 (synergyHints[stack.primaryPhysicalId]?.let { ". ${it.fullLabel}" } ?: "") }
                         .pointerInput(stack.primaryPhysicalId) {
-                            detectDragGestures(
-                                onDragStart = { local ->
-                                    ownCoordinates?.takeIf { it.isAttached }?.let {
-                                        latestStart(stack.primaryPhysicalId, it.boundsInRoot(), it.localToRoot(local))
-                                    }
-                                },
-                                onDragEnd = { latestEnd(stack.primaryPhysicalId) },
-                                onDragCancel = { latestCancel() },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    ownCoordinates?.takeIf { it.isAttached }?.let {
-                                        latestDelta(stack.primaryPhysicalId, it.localToRoot(change.position))
-                                    }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                    ?: return@awaitEachGesture
+                                ownCoordinates?.takeIf { it.isAttached }?.let {
+                                    latestStart(stack.primaryPhysicalId, it.boundsInRoot(), it.localToRoot(start.position))
                                 }
-                            )
+                                var change = awaitDragOrCancellation(start.id)
+                                while (change != null && change.pressed) {
+                                    val move = change
+                                    move.consume()
+                                    ownCoordinates?.takeIf { it.isAttached }?.let {
+                                        latestDelta(stack.primaryPhysicalId, it.localToRoot(move.position), move.uptimeMillis)
+                                    }
+                                    change = awaitDragOrCancellation(move.id)
+                                }
+                                // A native cancel reaches Compose as a consumed release. Only a real lift may plan a move.
+                                if (change?.changedToUp() == true) latestEnd(stack.primaryPhysicalId)
+                                else latestCancel()
+                            }
                         }
                         .clickable(interactionSource = interaction, indication = LocalIndication.current) { onCardClick(index) }
                         )
@@ -385,7 +394,7 @@ internal fun AccessibleHandListSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (synergy != null) Text(synergy.shortLabel, color = world.gold, fontWeight = FontWeight.Bold, fontSize = 11.sp,
                             modifier = Modifier.semantics { contentDescription = synergy.fullLabel })
-                        if (canMerge) Text("✨ Funde", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        if (canMerge) Text("Funde", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         if (stack.inspired) Text("Inspirada", color = world.accent, fontSize = 11.sp)
                         if (stack.inTransit) Text("Em trânsito", color = world.secondary, fontSize = 11.sp)
                         if (badge != null) Text(badge, color = world.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)

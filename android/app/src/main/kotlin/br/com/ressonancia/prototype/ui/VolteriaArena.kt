@@ -17,6 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
@@ -42,6 +46,28 @@ import br.com.ressonancia.core.rules.OverloadRules
 // Sobrecarga in the arena (0.6.0 Etapa 4, W-1): the public Rede meter, the "Sobrecarga" seal and the rule in one sentence. Every number
 // comes from the fight's state ([CombatState.gridMeter]) and the era's rule ([RulesetConfig.overload]); nothing is computed here.
 // ---------------------------------------------------------------------------------------------------------------------------------
+
+/** Reflexos de duas fontes no asfalto molhado. Ganham largura ao se aproximar da dupla. */
+internal class VolteriaFloorLight {
+    private fun reflection(tint: Color) = Brush.radialGradient(
+        listOf(tint.copy(alpha = .34f), tint.copy(alpha = .09f), Color.Transparent), Offset.Zero, 1f)
+    private val cyan = reflection(VolteriaPalette.Cyan)
+    private val neon = reflection(VolteriaPalette.Magenta)
+
+    fun draw(scope: DrawScope, width: Float, horizon: Float, depth: Float) = with(scope) {
+        for (i in 1..9) {
+            val distance = i * i / 100f
+            val y = horizon + depth * distance
+            val spread = width * (.06f + .13f * distance)
+            val ripple = depth * (.012f + .025f * distance)
+            val drift = width * .025f * kotlin.math.sin(i * 3.7f)
+            drawArenaLightEllipse(cyan, Offset(width * (.66f + .17f * distance) + drift, y),
+                spread, ripple, .85f, BlendMode.Screen)
+            drawArenaLightEllipse(neon, Offset(width * (.32f - .18f * distance) - drift, y + ripple),
+                spread * .85f, ripple * .70f, .66f, BlendMode.Screen)
+        }
+    }
+}
 
 /** The seal of a Sobrecarga turn and the name of the help tab. */
 internal const val OVERLOAD_SEAL_PT = "Sobrecarga"

@@ -19,10 +19,12 @@ class DamageAccountingPresentationTest {
 
     @Test fun finalPlaybackLabelsEffectiveHpGuardAndExcessIndividually() {
         val base = ReferenceScenarios.createVisualCombatScenario()
-        val state = base.copy(enemies = listOf(base.enemies.single().copy(hp = 3, guard = 2)))
+        val first = base.enemies.single()
+        val survivingMate = first.copy(instanceId = "surviving-mate", hp = 40, guard = 0)
+        val state = base.copy(enemies = listOf(first.copy(hp = 3, guard = 2), survivingMate))
         val result = GameEngine.resolveTurn(state, HeroTurnPlan(HeroId.RHEN, paidActions = listOf(
             PlannedAction(ActionVerb.PLAY, state.rhen.hand.first().primaryPhysicalId,
-                ActionTarget.EnemyTarget(state.enemies.single().instanceId)))), HeroTurnPlan(HeroId.ILSA))
+                ActionTarget.EnemyTarget(first.instanceId)))), HeroTurnPlan(HeroId.ILSA))
         compose.setContent { RessonanciaTheme {
             BattlePlaybackScreen(result, HeroId.RHEN, CombatPresentation.frames(result).size, 1, true, {}, {}, {}, {}, {})
         } }
@@ -40,5 +42,28 @@ class DamageAccountingPresentationTest {
         File(folder, "damage-summary-${config.screenWidthDp}dp-font${config.fontScale}.png").outputStream().use {
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    @Test fun victoryPlaybackHidesNpcCardsAndReceiptAndShowsVictoryCrest() {
+        val base = ReferenceScenarios.createVisualCombatScenario()
+        val enemy = base.enemies.single()
+        val state = base.copy(enemies = listOf(enemy.copy(hp = 3, guard = 2)))
+        val result = GameEngine.resolveTurn(state, HeroTurnPlan(HeroId.RHEN, paidActions = listOf(
+            PlannedAction(ActionVerb.PLAY, state.rhen.hand.first().primaryPhysicalId,
+                ActionTarget.EnemyTarget(enemy.instanceId)))), HeroTurnPlan(HeroId.ILSA))
+        assertEquals(CombatPhase.VICTORY, result.nextState.phase)
+        compose.setContent { RessonanciaTheme {
+            BattlePlaybackScreen(result, HeroId.RHEN, CombatPresentation.frames(result).size, 1, true, {}, {}, {}, {}, {})
+        } }
+        compose.onNodeWithTag("battle-victory-banner").assertIsDisplayed()
+        compose.onNodeWithText("VITÓRIA!").assertIsDisplayed()
+        compose.onNodeWithText("Vitória · Continuar").assertIsDisplayed()
+        compose.onNodeWithTag("enemy-life:${enemy.instanceId}").assertDoesNotExist()
+        compose.onNodeWithText("Vencido").assertDoesNotExist()
+        compose.onNodeWithText("Sequência concluída").assertDoesNotExist()
+        compose.onNodeWithText("em Vida ·", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("1x").assertDoesNotExist()
+        compose.onNodeWithText("Histórico").performClick()
+        compose.onNodeWithText("Rever turno 1").assertIsDisplayed()
     }
 }

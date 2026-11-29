@@ -2,21 +2,29 @@ package br.com.ressonancia.prototype.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import br.com.ressonancia.prototype.ui.vfx.VfxSprites
+import br.com.ressonancia.prototype.ui.vfx.drawVfxSprite
 import kotlin.math.cos
 import kotlin.math.sin
 
 /** One drawing kit per effect. Geometry and pens are reused across the visual clock. */
-internal class BattleImpactInk(density: Float) {
+internal class BattleImpactInk(density: Float, val sprites: VfxSprites? = null) {
     val path = Path()
     val line = Stroke(1.6f * density, cap = StrokeCap.Round)
     val glow = Stroke(6f * density, cap = StrokeCap.Round)
     val elemental = ElementalInk()
+    val slash = TaperedSlashInk()
 }
 
 internal fun DrawScope.drawBattleImpact(
@@ -37,19 +45,19 @@ internal fun DrawScope.drawBattleImpact(
     val radius = (if (emphasized) 39.dp else 30.dp).toPx() * (1f + beat * .07f)
     val side = if ((source.x <= target.x) == (beat % 2 == 0)) 1f else -1f
     val point = target + Offset(if (reduced) 0f else beat % 2 * side * .16f * radius, 0f)
-    val elementalPoint = if (footing == null) point else point + (footing - point) * (.56f + .25f * (1f - pulse))
+    val elementalPoint = if (footing == null) point else point + (footing - point) * (.73f + .19f * (1f - pulse))
+    val time = if (reduced) .32f else (1f - pulse) * .47f + beat * .22f
     when (signature) {
         BattleSignature.EMBER -> {
             if (!reduced) {
-                blade(ink.path, point + Offset(-side * radius * .2f, radius * .16f), radius * 1.25f, side, .37f)
-                drawPath(ink.path, Color(0xFF6A3229), alpha = pulse * .46f)
+                ink.slash.draw(this, point, radius * 1.32f, side, -17f + time * 27f, pulse)
             }
-            drawFlameImpact(elementalPoint, radius, side, pulse, reduced, ink.elemental)
+            drawFlameImpact(elementalPoint, radius * .87f, side, pulse, reduced, ink.elemental, time)
             if (!reduced) drawDebris(ink, point, radius, pulse, tint, side, false, 7)
         }
         BattleSignature.CRYSTAL -> {
             drawGroundWave(ink, elementalPoint, radius * .73f, tint, pulse * .67f, 1)
-            drawIceImpact(elementalPoint, radius, side, pulse, reduced, ink.elemental)
+            drawIceImpact(elementalPoint, radius, side, pulse, reduced, ink.elemental, time)
             if (!reduced) drawDebris(ink, point, radius, pulse, tint, side, true, 8)
         }
         BattleSignature.MARK -> {
@@ -66,20 +74,50 @@ internal fun DrawScope.drawBattleImpact(
         }
         else -> {
             drawGroundWave(ink, point, radius * .72f, tint, pulse, 1)
-            if (!reduced) drawDebris(ink, point, radius, pulse, tint, side, false, 6)
+            if (!reduced) {
+                ink.slash.draw(this, point, radius * 1.17f, side, 13f - time * 29f, pulse)
+                drawDebris(ink, point, radius, pulse, tint, side, false, 6)
+            }
         }
     }
 }
 
-private fun blade(path: Path, center: Offset, r: Float, side: Float, width: Float) {
-    val x = r * side
-    path.rewind()
-    path.moveTo(center.x - 1.18f * x, center.y + .56f * r)
-    path.cubicTo(center.x - .23f * x, center.y + .92f * r,
-        center.x + .87f * x, center.y + .29f * r, center.x + 1.02f * x, center.y - .83f * r)
-    path.cubicTo(center.x + .53f * x, center.y + (.27f - width) * r,
-        center.x - .15f * x, center.y + (.65f - width) * r, center.x - 1.18f * x, center.y + .56f * r)
-    path.close()
+/** Traço de corte afilado, com núcleo aditivo e marcas descontínuas na trajetória. */
+internal class TaperedSlashInk(tint: Color = Color(0xFFFF9D42)) {
+    private val path = Path()
+    private val edge = Stroke(.025f, cap = StrokeCap.Round)
+    private val bloom = Stroke(.136f, cap = StrokeCap.Round)
+    private val light = Brush.linearGradient(
+        0f to Color.Transparent, .18f to tint.copy(alpha = .38f), .57f to tint,
+        .77f to Color(0xFFFFF4D7), 1f to Color.Transparent,
+        start = Offset(-1.15f, .48f), end = Offset(1.02f, -.83f))
+
+    fun draw(scope: DrawScope, center: Offset, radius: Float, side: Float, angle: Float, pulse: Float) = with(scope) {
+        translate(center.x, center.y) {
+            rotate(angle * side, Offset.Zero) {
+                scale(radius * side, radius, Offset.Zero) {
+                    path.rewind()
+                    path.moveTo(-1.18f, .56f)
+                    path.cubicTo(-.23f, .99f, .87f, .31f, 1.02f, -.83f)
+                    path.cubicTo(.45f, .16f, -.11f, .55f, -1.18f, .56f)
+                    path.close()
+                    drawPath(path, light, alpha = pulse * .40f, style = bloom, blendMode = BlendMode.Screen)
+                    drawPath(path, light, alpha = pulse * .79f, blendMode = BlendMode.Plus)
+                    path.rewind()
+                    path.moveTo(-1.13f, .57f)
+                    path.cubicTo(-.23f, .95f, .86f, .29f, 1.02f, -.83f)
+                    drawPath(path, light, alpha = pulse, style = edge, blendMode = BlendMode.Plus)
+                    for (i in 0..7) {
+                        val t = i / 7f
+                        val x = -.69f + t * 1.49f
+                        val y = .63f - t * t * .92f
+                        drawLine(Color(0xFFFFD38E), Offset(x, y), Offset(x + .09f, y - (.04f + t * .06f)),
+                            .010f, alpha = pulse * (.32f + t * .57f))
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun facet(path: Path, center: Offset, x: Float, y: Float, tilt: Float) {
@@ -92,13 +130,16 @@ private fun facet(path: Path, center: Offset, x: Float, y: Float, tilt: Float) {
 }
 
 private fun DrawScope.drawRunes(ink: BattleImpactInk, center: Offset, radius: Float, tint: Color, alpha: Float, count: Int) {
-    drawCircle(tint, radius, center, alpha = alpha * .46f, style = ink.line)
-    drawCircle(tint, radius * .83f, center, alpha = alpha * .38f, style = ink.line)
+    drawCircle(tint.copy(alpha = alpha * .24f), radius, center, blendMode = BlendMode.Screen)
+    drawArc(tint, (1f - alpha) * 45f, 128f, false, center - Offset(radius, radius), Size(radius * 2f, radius * 2f),
+        alpha = alpha * .46f, style = ink.glow, blendMode = BlendMode.Screen)
+    drawArc(tint, (1f - alpha) * 45f + 180f, 128f, false, center - Offset(radius, radius), Size(radius * 2f, radius * 2f),
+        alpha = alpha * .52f, style = ink.line, blendMode = BlendMode.Screen)
     for (i in 0 until count) {
         val a = i * 6.283185f / count + (1f - alpha) * .75f
-        val unit = Offset(cos(a), sin(a))
-        drawLine(tint, center + unit * (radius * .75f), center + unit * (radius * 1.08f),
-            ink.line.width, StrokeCap.Square, alpha = alpha)
+        val pos = center + Offset(cos(a), sin(a)) * (radius * .88f)
+        drawCircle(tint.copy(alpha = alpha * .42f), ink.line.width * 2.2f, pos, blendMode = BlendMode.Screen)
+        drawCircle(Color(0xFFFFF4D2).copy(alpha = alpha * .75f), ink.line.width * .7f, pos, blendMode = BlendMode.Plus)
     }
 }
 
@@ -110,17 +151,19 @@ private fun DrawScope.drawDebris(
     for (i in 0 until count) {
         val angle = i * 2.399963f
         val speed = radius * (.51f + (i % 3) * .24f)
-        val dx = cos(angle) * speed * (.7f + time) + side * time * speed * .45f
-        val dy = sin(angle) * speed * (.5f + time) - time * speed * .41f + time * time * speed * .62f
+        val dx = cos(angle) * speed * (.29f + time) + side * time * speed * 1.32f
+        val dy = sin(angle) * speed * (.38f + time) - time * speed * .87f + time * time * speed * .93f
         val point = center + Offset(dx, dy)
         if (crystal) {
             val twist = cos(angle + 4.6f * time) * .63f
             facet(ink.path, point, radius * .047f, radius * (.13f + (i % 2) * .051f), twist)
             drawPath(ink.path, if (i % 3 == 0) Color.White else tint, alpha = pulse * .8f)
         } else {
-            drawLine(tint, point, point + Offset(-dx * .22f, -dy * .20f), ink.line.width,
-                StrokeCap.Round, alpha = pulse * .72f)
-            drawCircle(Color(0xFFFFF6D6), ink.line.width * .67f, point, alpha = pulse * .88f)
+            val tail = point + Offset(-dx * .25f - side * speed * .11f, -dy * .19f + speed * .05f)
+            drawLine(tint, point, tail, ink.line.width * .67f,
+                StrokeCap.Round, alpha = pulse * .55f, blendMode = BlendMode.Screen)
+            drawLine(Color(0xFFFFF6D6), point, point + (tail - point) * .37f, ink.line.width * .38f,
+                StrokeCap.Round, alpha = pulse * .90f, blendMode = BlendMode.Plus)
         }
     }
 }
@@ -129,9 +172,21 @@ private fun DrawScope.drawGroundWave(ink: BattleImpactInk, point: Offset, radius
     for (index in 0 until count) {
         val w = radius * (.75f + (1f - pulse) * 1.4f + .33f * index)
         val h = w * .24f
-        val top = point + Offset(-w, radius * .48f - h)
-        drawOval(tint, top, Size(w * 2f, h * 2f), alpha = pulse * .18f, style = ink.glow)
-        drawOval(tint, top, Size(w * 2f, h * 2f), alpha = pulse * (.84f - .24f * index), style = ink.line)
+        val cy = point.y + radius * .48f
+        val ringBrush = Brush.radialGradient(
+            0.00f to tint.copy(alpha = .14f),
+            0.55f to tint.copy(alpha = .08f),
+            0.78f to tint.copy(alpha = .42f),
+            0.92f to tint.copy(alpha = .16f),
+            1.00f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f
+        )
+        translate(point.x, cy) {
+            scale(w, h, Offset.Zero) {
+                drawCircle(ringBrush, 1f, Offset.Zero, alpha = pulse * (.84f - .22f * index), blendMode = BlendMode.Screen)
+            }
+        }
     }
 }
 
@@ -169,28 +224,42 @@ internal fun DrawScope.drawRankArrival(
     val frame = Size(cardSize.width * scale, cardSize.height * scale)
     val point = center + Offset(0f, frame.height * .29f)
     drawGroundWave(ink, point, frame.width * .54f, tint, pulse, if (reduced) 1 else 2)
-    drawFantasyDust(point, frame.width * (.75f + .26f * (1f - pulse)), 1f - pulse, pulse, tint, ink.elemental)
+    val sprites = ink.sprites
+    if (sprites != null) {
+        val age = if (reduced) 0.34f else (1f - pulse)
+        val span = frame.width * (1.26f + 0.32f * age)
+        drawVfxSprite(
+            image = sprites.arcaneAura,
+            center = point,
+            widthPx = span,
+            rotationDeg = age * 95f,
+            alpha = pulse * 0.78f,
+            blendMode = BlendMode.Screen,
+            tint = tint
+        )
+        drawVfxSprite(
+            image = sprites.arcaneAura,
+            center = point,
+            widthPx = span * 0.72f,
+            rotationDeg = -age * 120f,
+            flipX = -1f,
+            alpha = pulse * 0.48f,
+            blendMode = BlendMode.Screen,
+            tint = Color(0xFFFFEAC9)
+        )
+    } else {
+        drawFantasyDust(point, frame.width * (.75f + .26f * (1f - pulse)), 1f - pulse, pulse, tint, ink.elemental)
+    }
 }
 
 internal fun DrawScope.drawGuardArrival(
     center: Offset, tint: Color, pulse: Float, reduced: Boolean, ink: BattleImpactInk
 ) {
-    val radius = (22f + (1f - pulse) * 7f).dp.toPx()
-    if (!reduced) drawRunes(ink, center, radius * 1.15f, tint, pulse * .77f, 6)
-    val path = ink.path
-    path.rewind()
-    path.moveTo(center.x, center.y - radius)
-    path.lineTo(center.x + radius * .79f, center.y - radius * .56f)
-    path.lineTo(center.x + radius * .66f, center.y + radius * .43f)
-    path.lineTo(center.x, center.y + radius)
-    path.lineTo(center.x - radius * .66f, center.y + radius * .43f)
-    path.lineTo(center.x - radius * .79f, center.y - radius * .56f)
-    path.close()
-    drawPath(path, tint, alpha = pulse * .24f)
-    drawPath(path, tint, alpha = pulse * .92f, style = ink.line)
-    drawLine(tint, center - Offset(0f, radius), center + Offset(0f, radius), ink.line.width, alpha = pulse * .59f)
-    drawLine(tint, center + Offset(-radius * .73f, -.20f * radius),
-        center + Offset(radius * .73f, -.20f * radius), ink.line.width, alpha = pulse * .55f)
+    val radius = (24f + (1f - pulse) * 8f).dp.toPx()
+    if (!reduced) drawRunes(ink, center, radius * 1.15f, tint, pulse * .64f, 6)
+    drawCircle(tint.copy(alpha = pulse * .26f), radius * 1.05f, center, blendMode = BlendMode.Screen)
+    drawCircle(tint.copy(alpha = pulse * .52f), radius * .86f, center, style = ink.glow, blendMode = BlendMode.Screen)
+    drawCircle(Color(0xFFE4F8FF).copy(alpha = pulse * .65f), radius * .86f, center, style = ink.line, blendMode = BlendMode.Plus)
 }
 
 /** Bridge stays connected through transit, with a visible packet arriving at the real hand edge. */
@@ -208,31 +277,6 @@ internal fun DrawScope.drawBridgeArc(
     if (!reduced && progress < BATTLE_IMPACT) {
         val tip = battleBridgePoint(from, to, progress, depth)
         drawFantasyDust(tip, 13.dp.toPx(), progress, strength, tint, ink.elemental)
-    }
-}
-
-internal fun DrawScope.drawPromotionThread(
-    from: Offset, target: Offset, progress: Float, ink: BattleImpactInk
-) {
-    val tint = BattleSignature.DUET.tint
-    val flight = battleFlightProgress(progress)
-    val width = (1f - flight) * 27.dp.toPx()
-    val tip = from + (target - from) * (.42f + flight * .58f)
-    val path = ink.path
-    for (i in -1..1) {
-        path.rewind()
-        val bend = width * i
-        path.moveTo(from.x, from.y)
-        path.cubicTo(from.x + bend, from.y - 16.dp.toPx(), tip.x - bend, tip.y + 24.dp.toPx(), tip.x, tip.y)
-        drawPath(path, tint, alpha = if (i == 0) .82f else .30f, style = ink.line)
-    }
-    val loop = ((flight - .48f) * 1.92f).coerceIn(0f, 1f)
-    if (loop > 0f) {
-        val widthPx = 52.dp.toPx() * loop
-        val heightPx = 17.dp.toPx() * loop
-        drawOval(tint, target - Offset(widthPx / 2, heightPx * .24f),
-            Size(widthPx, heightPx), alpha = loop * .76f, style = ink.line)
-        drawFantasyDust(target, 22.dp.toPx(), flight, loop * .82f, tint, ink.elemental)
     }
 }
 

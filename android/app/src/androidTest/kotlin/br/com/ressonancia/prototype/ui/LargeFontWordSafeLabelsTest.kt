@@ -315,6 +315,7 @@ class LargeFontWordSafeLabelsTest {
         }
         compose.onNodeWithTag("collection-card:MURALHA_RUBRA").performClick()
         val dialog = compose.onNodeWithTag("card-detail:MURALHA_RUBRA").assertIsDisplayed()
+        captureJourneyScreen("colecao-niveis")
         val dialogBounds = dialog.fetchSemanticsNode().boundsInRoot
         for (rank in listOf(
             br.com.ressonancia.core.model.CardRank.BRONZE,
@@ -322,7 +323,8 @@ class LargeFontWordSafeLabelsTest {
             br.com.ressonancia.core.model.CardRank.GOLD
         )) {
             val labelTag = "card-tier-art-label:${rank.name}"
-            compose.onNodeWithTag(labelTag, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            val caption = compose.onNodeWithTag(labelTag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("Legenda inteira antes de rolar", caption.size.height.toFloat(), caption.boundsInRoot.height, 1f)
             val labelNode = compose.onNode(hasText(rank.displayName) and hasAnyAncestor(hasTestTag(labelTag)), useUnmergedTree = true)
             assertWholeBySemantics("Legenda 3-tier ${rank.name} ($fontScale)", labelNode)
             assertNoVisualOverflowAndFits(

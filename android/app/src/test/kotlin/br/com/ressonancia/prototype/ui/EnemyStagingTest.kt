@@ -9,71 +9,47 @@ import org.junit.Test
 
 /** 0.4.0 W12: attack staging, shake, frame cues (sounds, hitstop, slow motion) and the boss entrance rules. Pure functions: no rules involved. */
 class EnemyStagingTest {
-    private val toTarget = Offset(120f, 80f)
+    private val lensTravel = 16f
 
     @Test fun everyStyleAnticipatesWithPreparoThenStrikesWithGolpeThenRests() {
         for (style in AttackStyle.values()) {
-            assertEquals("$style anticipation", EnemyPose.PREPARO, enemyAttackStaging(style, .2f, toTarget, -1, false, 800).pose)
-            assertEquals("$style impact", EnemyPose.GOLPE, enemyAttackStaging(style, BATTLE_IMPACT + .01f, toTarget, -1, false, 800).pose)
-            assertNull("$style resting", enemyAttackStaging(style, .95f, toTarget, -1, false, 800).pose)
+            assertEquals("$style anticipation", EnemyPose.PREPARO, enemyAttackStaging(style, .2f, lensTravel, false, 800).pose)
+            assertEquals("$style impact", EnemyPose.GOLPE, enemyAttackStaging(style, BATTLE_IMPACT + .01f, lensTravel, false, 800).pose)
+            assertNull("$style resting", enemyAttackStaging(style, .95f, lensTravel, false, 800).pose)
         }
     }
 
     @Test fun reducedMotionSwitchesPosesButNeverMoves() {
         for (style in AttackStyle.values()) for (i in 0..20) {
-            val staging = enemyAttackStaging(style, i / 20f, toTarget, -1, true, 800)
+            val staging = enemyAttackStaging(style, i / 20f, lensTravel, true, 800)
             assertEquals(AttackStaging(pose = staging.pose), staging)
         }
         assertEquals(0f, stageShakeDp(8f, .1f, true), 0f)
     }
 
-    @Test fun wolfFacesItsTargetAndLandsBeforeRetreating() {
-        fun at(p: Float) = enemyAttackStaging(AttackStyle.ARC_LEAP, p, toTarget, -1, false, 800)
-        val start = at(0f)
-        val air = at(.33f)
-        val land = at(BATTLE_IMPACT)
-        assertEquals(Offset.Zero, start.groundOffset)
-        assertEquals(0f, start.lift, 0f)
-        assertTrue(air.groundOffset.x > 10f && land.groundOffset.x > air.groundOffset.x)
-        assertTrue(air.lift > 20f)
-        assertEquals(1, air.facing)
-        assertEquals(toTarget * EnemyStagingTuning.LEAP_REACH, land.groundOffset)
-        assertEquals(land.groundOffset, land.contactOffset)
-        assertEquals(0f, land.lift, 0f)
-        assertEquals(land.contactOffset, at(.61f).groundOffset)
-        assertTrue(at(.80f).lift > 0f)
-        assertEquals(land.contactOffset, at(.80f).contactOffset)
-        assertEquals(Offset.Zero, at(1f).groundOffset)
-        assertEquals(0f, at(1f).lift, 0f)
+    @Test fun wolfSurgesInDepthAndSettlesWithoutMovingDownTheArena() {
+        fun at(p: Float) = enemyAttackStaging(AttackStyle.ARC_LEAP, p, lensTravel, false, 800)
+        assertEquals(Offset.Zero, at(0f).groundOffset)
+        assertTrue(at(.16f).squash > .08f)
+        val lens = at(BATTLE_IMPACT)
+        assertEquals(1.38f, lens.lensScale, .001f)
+        assertEquals(0f, lens.groundOffset.y, 0f)
+        assertTrue(lens.groundOffset.x in 1f..lensTravel)
+        assertTrue(lens.lift > 12f)
+        assertTrue(at(.80f).lensScale in 1f..lens.lensScale)
+        assertEquals(AttackStaging.None, at(1f))
+        assertTrue(enemyAttackStaging(AttackStyle.ARC_LEAP, BATTLE_IMPACT, -lensTravel, false, 800).groundOffset.x < 0f)
     }
 
-    @Test fun sentinelRaisesTheHammerAndSlamsWithItsFeetPlanted() {
-        val rise = enemyAttackStaging(AttackStyle.GROUND_SLAM, .36f, toTarget, 1, false, 800)
-        val slam = enemyAttackStaging(AttackStyle.GROUND_SLAM, BATTLE_IMPACT, toTarget, 1, false, 800)
-        assertEquals(EnemyPose.PREPARO, rise.pose)
-        assertEquals(EnemyPose.GOLPE, slam.pose)
-        assertEquals(Offset.Zero, rise.groundOffset)
-        assertEquals(Offset.Zero, slam.groundOffset)
-        assertEquals(0f, rise.lift, 0f)
-        assertEquals(0f, slam.lift, 0f)
-        assertTrue(rise.sinceImpact < 0f)
-        assertEquals(0f, slam.sinceImpact, 1e-4f)
-        assertTrue(enemyAttackStaging(AttackStyle.GROUND_SLAM, .9f, toTarget, 1, false, 1000).sinceImpact > .2f)
-    }
-
-    @Test fun kaelStepsTowardTheTargetAndSlashesAtContact() {
-        val wind = enemyAttackStaging(AttackStyle.SLASH_HITSTOP, .4f, toTarget, -1, false, 900)
-        val strike = enemyAttackStaging(AttackStyle.SLASH_HITSTOP, BATTLE_IMPACT, toTarget, -1, false, 900)
-        assertEquals(Offset.Zero, wind.groundOffset)
-        assertTrue(strike.groundOffset.x > 0f)
-        assertEquals(strike.groundOffset, strike.contactOffset)
-        assertEquals(0f, strike.lift, 0f)
-        assertTrue(wind.slash < 0f)
-        assertTrue(strike.slash in 0f..1f)
-        val rest = enemyAttackStaging(AttackStyle.SLASH_HITSTOP, 1f, toTarget, -1, false, 900)
-        assertTrue(rest.slash < 0f)
-        assertEquals(Offset.Zero, rest.groundOffset)
-        assertEquals(null, rest.facing)
+    @Test fun sentinelAndBossUseDifferentLensesAndPreserveContactCues() {
+        val slam = enemyAttackStaging(AttackStyle.GROUND_SLAM, BATTLE_IMPACT, lensTravel, false, 800)
+        val cleave = enemyAttackStaging(AttackStyle.SLASH_HITSTOP, BATTLE_IMPACT, lensTravel, false, 900)
+        assertEquals(1.28f, slam.lensScale, .001f)
+        assertEquals(1.32f, cleave.lensScale, .001f)
+        assertTrue(slam.lift < cleave.lift)
+        assertEquals(Offset.Zero, slam.contactOffset)
+        assertEquals(0f, slam.sinceImpact, .001f)
+        assertTrue(cleave.slash in 0f..1f)
     }
 
     @Test fun shakeIsAtMostEightDpFor250MsAndDecays() {

@@ -33,7 +33,7 @@ internal enum class ArenaGround(val debris: Color, val light: Color) {
 }
 
 /** Revestimento projetado sobre o próprio cenário, sem mover a junção entre chão e patas. */
-internal class ArenaFloorSketch(width: Float, height: Float, footY: Float, ground: ArenaGround, perspectiveDepth: Float) {
+internal class ArenaFloorSketch(height: Float, footY: Float, ground: ArenaGround, perspectiveDepth: Float) {
     private val horizon = (footY - perspectiveDepth).coerceAtLeast(height * .15f)
     private val floorHeight = (height - horizon).coerceAtLeast(1f)
     private val grid = ground == ArenaGround.GRID
@@ -51,57 +51,11 @@ internal class ArenaFloorSketch(width: Float, height: Float, footY: Float, groun
         1f to dark.copy(alpha = .63f),
         startY = horizon, endY = height
     )
-    private val litSeams = Brush.verticalGradient(
-        0f to Color.Transparent,
-        .23f to light.copy(alpha = if (grid) .20f else .115f),
-        .66f to light.copy(alpha = if (grid) .31f else .19f),
-        1f to light.copy(alpha = .023f),
-        startY = horizon, endY = height
-    )
-    private val grain = Path().apply {
-        for (i in 0 until 36) {
-            val depth = ((i * 41 + 7) % 83) / 82f
-            val y = horizon + floorHeight * depth * depth
-            val x = width * (((i * 37 + 13) % 89) / 88f)
-            val step = width * (.003f + .016f * depth)
-            moveTo(x - step, y)
-            lineTo(x, y - step * .31f)
-            if (ground != ArenaGround.DIRT) lineTo(x + step * .60f, y + step * .22f)
-        }
-    }
-    private val seams = Path().apply {
-        val vanish = width * .5f
-        when (ground) {
-            ArenaGround.STONE, ArenaGround.GRID -> {
-                val spacing = if (grid) .27f else .23f
-                for (i in -4..4) {
-                    moveTo(vanish, horizon)
-                    lineTo(vanish + i * width * spacing, height)
-                }
-                for (i in 1..7) {
-                    val y = horizon + floorHeight * i * i / 49f
-                    moveTo(0f, y)
-                    lineTo(width, y)
-                }
-            }
-            ArenaGround.DIRT, ArenaGround.ASH -> {
-                // Sulcos descontínuos da estrada e do leito de cinzas.
-                for (i in -3..3) {
-                    if (i == 0) continue
-                    val bearing = i * width * .18f
-                    val reach = .58f + (i + 3) * .031f
-                    moveTo(vanish + bearing * .13f, horizon)
-                    quadraticTo(vanish + bearing * .47f, horizon + floorHeight * .31f,
-                        vanish + bearing * reach, horizon + floorHeight * reach)
-                }
-            }
-        }
-    }
+    private val reflection = if (grid) VolteriaFloorLight() else null
 
-    fun draw(scope: DrawScope, width: Float, line: Stroke) = with(scope) {
+    fun draw(scope: DrawScope, width: Float) = with(scope) {
         drawRect(contrast, Offset(0f, horizon), Size(width, floorHeight))
-        drawPath(seams, litSeams, style = line)
-        drawPath(grain, litSeams, style = line, alpha = if (grid) .45f else .83f)
+        reflection?.draw(this, width, horizon, floorHeight)
     }
 }
 
@@ -144,41 +98,20 @@ internal fun DrawScope.drawArenaLightEllipse(
     }
 }
 
-/** Pulso curto que ilumina o piso e deixa um vestígio no mesmo ponto enquanto o golpe se dissolve. */
-internal class ArenaFloorReaction(private val impact: ArenaFloorImpact, lineWidth: Float) {
+/** Pulso curto que ilumina o piso e deixa um reflexo suave no mesmo ponto enquanto o golpe se dissolve. */
+internal class ArenaFloorReaction(private val impact: ArenaFloorImpact, @Suppress("UNUSED_PARAMETER") lineWidth: Float) {
     private val light = Brush.radialGradient(
-        listOf(impact.tint.copy(alpha = .73f), impact.tint.copy(alpha = .33f), Color.Transparent),
+        listOf(impact.tint.copy(alpha = .58f), impact.tint.copy(alpha = .24f), Color.Transparent),
         center = Offset.Zero, radius = 1f
     )
-    private val rim = Stroke(lineWidth)
-    private val mark = Path().apply {
-        for (i in 0 until 7) {
-            val x = (i - 3) * .19f
-            val y = .11f - (i * 3 % 7) * .043f
-            when (impact.residue) {
-                ArenaResidue.EMBER -> {
-                    moveTo(x - .04f, y)
-                    lineTo(x, y - .043f)
-                    lineTo(x + .07f, y - .027f)
-                    lineTo(x + .028f, y + .011f)
-                    close()
-                }
-                ArenaResidue.FROST, ArenaResidue.CRACK -> {
-                    moveTo(0f, 0f)
-                    lineTo(x * .48f, y)
-                    lineTo(x, y * .7f)
-                    lineTo(x * 1.32f, y * 1.25f)
-                    moveTo(x * .48f, y)
-                    lineTo(x * .65f, y * 1.31f)
-                }
-                ArenaResidue.CIRCUIT -> {
-                    moveTo(x, -.16f)
-                    lineTo(x * 1.2f, -.01f)
-                    lineTo(x * 1.2f, .12f)
-                }
-            }
-        }
-    }
+    private val ringWave = Brush.radialGradient(
+        0.00f to Color.Transparent,
+        0.60f to impact.tint.copy(alpha = .12f),
+        0.78f to impact.tint.copy(alpha = .44f),
+        0.92f to impact.tint.copy(alpha = .14f),
+        1.00f to Color.Transparent,
+        center = Offset.Zero, radius = 1f
+    )
 
     fun draw(scope: DrawScope, center: Offset, baseRadius: Float, progress: Float) = with(scope) {
         if (progress < BATTLE_IMPACT || progress >= 1f) return@with
@@ -186,22 +119,16 @@ internal class ArenaFloorReaction(private val impact: ArenaFloorImpact, lineWidt
         val left = 1f - elapsed
         val spread = .57f + .57f * enemyMotionEase(elapsed)
         val radius = baseRadius * spread
-        drawArenaLightEllipse(light, center, radius, radius * .22f, left * left, BlendMode.Screen)
+        drawArenaLightEllipse(light, center, radius * 0.92f, radius * .22f, left * left, BlendMode.Screen)
         if (impact.residue != ArenaResidue.EMBER) {
-            val h = radius * .19f
-            drawOval(impact.tint, Offset(center.x - radius, center.y - h), Size(radius * 2f, h * 2f),
-                alpha = left * left * .52f, style = rim)
+            drawArenaLightEllipse(ringWave, center, radius, radius * .24f, left * left * .80f, BlendMode.Screen)
         }
-        translate(center.x, center.y) {
-            scale(baseRadius, baseRadius, pivot = Offset.Zero) {
-                drawPath(mark, impact.tint, alpha = left * .54f)
-                drawPath(mark, impact.tint, alpha = left * .52f, style = MarkStroke)
-            }
+        for (i in 0 until 6) {
+            val angle = i * 1.0472f + elapsed * 0.4f
+            val dist = baseRadius * (0.32f + (i % 3) * 0.22f)
+            val motePos = center + Offset(kotlin.math.cos(angle) * dist, kotlin.math.sin(angle) * dist * 0.24f)
+            drawArenaLightEllipse(light, motePos, baseRadius * 0.10f, baseRadius * 0.045f, left * 0.72f, BlendMode.Screen)
         }
-    }
-
-    private companion object {
-        val MarkStroke = Stroke(.019f)
     }
 }
 
@@ -238,30 +165,29 @@ internal fun DrawScope.drawGroundContact(
     progress: Float,
     strength: Float,
     direction: Int,
-    outline: Stroke
+    @Suppress("UNUSED_PARAMETER") outline: Stroke
 ) {
     if (progress !in 0f..<1f) return
     val fade = 1f - progress
     val spread = (10f + enemyMotionEase(progress) * 35f) * strength
     val radius = spread.dp.toPx()
-    val flat = radius * .18f
-    drawOval(ground.debris.copy(alpha = .26f * fade), Offset(center.x - radius, center.y - flat), Size(radius * 2f, flat * 2f))
+    val flat = radius * .20f
+    drawCircle(ground.debris.copy(alpha = .18f * fade), radius * 0.88f, center)
     if (ground != ArenaGround.DIRT || strength >= 1f) {
-        drawOval(ground.light.copy(alpha = .50f * fade), Offset(center.x - radius, center.y - flat),
-            Size(radius * 2f, flat * 2f), style = outline)
+        drawOval(ground.light.copy(alpha = .24f * fade), Offset(center.x - radius, center.y - flat),
+            Size(radius * 2f, flat * 2f), blendMode = BlendMode.Screen)
     }
     for (i in 0 until 8) {
         val t = (i + .5f) / 8f
         val outward = t * 2f - 1f
         val height = (4f + (i % 3) * 4f).dp.toPx() * strength * 4f * progress * fade
         val fragment = center + Offset(radius * (outward + direction * progress * .15f), flat * outward * .5f - height)
-        when (ground) {
-            ArenaGround.DIRT, ArenaGround.ASH -> drawCircle(ground.debris.copy(alpha = .65f * fade),
-                (2.3f + i % 3).dp.toPx() * strength, fragment)
-            ArenaGround.STONE -> drawRect(ground.debris.copy(alpha = .82f * fade), fragment,
-                Size((2.5f + i % 3).dp.toPx() * strength, 2.5f.dp.toPx() * strength))
-            ArenaGround.GRID -> drawLine(ground.light.copy(alpha = .82f * fade), fragment,
-                fragment - Offset(0f, (3f + i % 3).dp.toPx() * strength), strokeWidth = 1.5f.dp.toPx())
+        val r = (2.8f + (i % 3) * 1.1f).dp.toPx() * strength
+        drawCircle(ground.debris.copy(alpha = .32f * fade), r * 1.9f, fragment)
+        if (ground == ArenaGround.GRID) {
+            drawCircle(ground.light.copy(alpha = .72f * fade), r * 0.55f, fragment, blendMode = BlendMode.Plus)
+        } else {
+            drawCircle(ground.light.copy(alpha = .48f * fade), r * 0.65f, fragment)
         }
     }
 }

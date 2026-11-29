@@ -9,11 +9,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.*
@@ -33,6 +37,19 @@ import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
 import kotlin.math.*
+import kotlinx.coroutines.launch
+
+internal object BattleLayer {
+    const val DISTANCE = 0f
+    const val RUINS = 1f
+    const val GROUND = 2f
+    const val SPRITES = 3f
+    const val RUNES = 4f
+    const val IMPACT = 5f
+    const val NUMBERS = 6f
+    const val HUD = 7f
+    const val CARD = 8f
+}
 
 /** The same arena and target positions are used for planning and confirmed playback. */
 @Composable
@@ -47,15 +64,15 @@ internal fun BattlefieldStage(
     selectableHeroIds: Set<HeroId> = emptySet(),
     onEnemyBounds: (String, Rect) -> Unit = { _, _ -> },
     onHeroBounds: (String, Rect) -> Unit = { _, _ -> },
+    onArenaBounds: (Rect) -> Unit = {},
     onEnemyClick: ((String) -> Unit)? = null,
     onPartnerClick: (() -> Unit)? = null,
     onHeroClick: ((HeroId) -> Unit)? = null,
     frame: BattleFrame? = null,
     progress: () -> Float = { 0f },
-    showHands: Boolean = false,
+    playbackMode: Boolean = false,
     motionRunning: Boolean = true,
     onGroundBaseline: (Float) -> Unit = {},
-    publicPartnerHand: List<PartnerCardPublicView>? = null,
     /** Ambient embers/ash of the backdrop (0.4.0); drawn only with motion enabled. */
     ambient: AmbientParticleStyle = AmbientParticleStyle.NONE,
     /** Telegraph of a revealed special intention (banner, vignette, target markers): planning view only, never replayed over the turn playback. */
@@ -74,42 +91,75 @@ internal fun BattlefieldStage(
     bossAttackPoses: Boolean = frame != null,
     hitCount: Int = 1,
     floor: ArenaGround? = null,
+    backdropRes: Int? = null,
+    draggedElement: Color? = null,
+    partnerArmed: Boolean = false,
     highlightedHeroId: HeroId? = null,
-    playEnemyArrival: Boolean = false
+    playEnemyArrival: Boolean = false,
+    visualOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    completionVictory: Boolean? = null,
+    replayAnchors: BattleOverlayAnchors? = null,
+    victoryCelebration: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val rules = RulesetCatalogue.configFor(state)
-    val groundMaterial = floor ?: ArenaGround.of(world.assets.combatBackgroundRes(state.enemies))
+    val resource = backdropRes ?: world.assets.combatBackgroundRes(state.enemies)
+    val lighting = ArenaLighting.of(resource)
+    val groundMaterial = floor ?: ArenaGround.of(resource)
     val arrivalEnabled = playEnemyArrival && !reducedMotionEnabled && frame == null
-    val compactArena = LocalConfiguration.current.screenHeightDp <= 680
-    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val screenHeight = LocalConfiguration.current.screenHeightDp
+    val fontScaleNow = LocalDensity.current.fontScale
+    var stageHeightPx by remember { mutableIntStateOf(0) }
+    val compactArena = screenHeight <= 680 ||
+        (stageHeightPx > 0 && with(LocalDensity.current) { stageHeightPx.toDp() } <= 470.dp)
+    val compactText = compactArena && fontScaleNow > 1.2f
+    val localAnchors = remember { BattleOverlayAnchors() }
+    val effectAnchors = replayAnchors ?: localAnchors
+    val bounds = effectAnchors.bounds
+    val laneBounds = remember { mutableStateMapOf<String, Rect>() }
     val enemyLabels = remember(state.enemies) { combatEnemyLabelsPt(state.enemies) }
-    var stageOrigin by remember { mutableStateOf(Offset.Zero) }
-    fun record(key: String, coordinates: LayoutCoordinates) { bounds[key] = coordinates.boundsInRoot() }
+    fun record(key: String, coordinates: LayoutCoordinates) { bounds[key] = coordinates.battleLayoutRect() }
+    fun reportEnemyDropBounds(enemy: EnemyCombatState) {
+        val sprite = bounds["enemy:${enemy.instanceId}"]
+        val lane = laneBounds[enemy.instanceId]
+        val merged = when {
+            !enemy.isAlive -> sprite
+            sprite != null && lane != null -> Rect(
+                left = minOf(sprite.left, lane.left),
+                top = minOf(sprite.top, lane.top),
+                right = maxOf(sprite.right, lane.right),
+                bottom = maxOf(sprite.bottom, lane.bottom)
+            )
+            else -> sprite ?: lane
+        }
+        if (merged != null) onEnemyBounds(enemy.instanceId, merged)
+    }
     val event = frame?.event
     val impact by remember(progress) { derivedStateOf { progress() >= BATTLE_IMPACT } }
     val enemyHit = (event as? CombatDomainEvent.DamageDealtToEnemy)?.targetEnemyId
     val enemyAttack = (event as? CombatDomainEvent.DamageDealtToHero)?.sourceEnemyId
     val idleClock = key(state.combatId, state.attemptId) {
-        rememberEnemyIdleClock(!reducedMotionEnabled && motionRunning && state.enemies.any { it.isAlive })
+        // A respiração e a poeira têm cadência própria. O impacto continua no relógio do replay.
+        rememberEnemyIdleClock(!reducedMotionEnabled && motionRunning && state.enemies.any { it.isAlive },
+            stepMs = if (arrivalEnabled) 16 else 32)
     }
     val ambientTick = remember(idleClock) {
         derivedStateOf(structuralEqualityPolicy()) { (clockSeconds(idleClock.value) * 24f).toInt() / 24f }
     }
     val ambientSeconds = remember(ambientTick) { { ambientTick.value } }
     val telegraph = if (telegraphs) specialTelegraph(state.enemies) else null
-    val threat = if (state.overloadThisTurn) VolteriaPalette.Magenta else phaseGradeTintOf(state.enemies)
-        ?: world.danger.takeIf { state.enemies.any { enemy -> enemy.isAlive && enemy.isPhase2 } }
+    val threat = arenaThreatTint(state, world.danger)
     val ambientStyle = when {
         groundMaterial == ArenaGround.GRID -> AmbientParticleStyle.GRID
+        lighting == ArenaLighting.RUINS -> AmbientParticleStyle.DUST
         ambient != AmbientParticleStyle.NONE -> ambient
         else -> AmbientParticleStyle.DUST
     }
     val particleSeed = remember(state.combatId) { ArenaParticles.seedOf(state.combatId) }
     val density = LocalDensity.current.density
-    val attackFrame = enemyAttack != null
     val sfx = LocalEnemySfx.current
     val bossStage = state.enemies.any { world.assets.enemyVisualSpec(it.kind).role == EnemyRole.CHEFE }
+    val labelHeights = remember(state.combatId, state.attemptId) { mutableStateMapOf<String, Int>() }
     var bossBarHeightPx by remember { mutableIntStateOf(0) }
     // The Juízo rumble sounds once when the special is revealed in the planning view (key = enemy, intention and turn).
     LaunchedEffect(telegraph?.enemyId, telegraph?.intentionId, state.turnNumber) {
@@ -124,159 +174,284 @@ internal fun BattlefieldStage(
         if (reducedMotionEnabled) 0f else arenaCameraStrength(frame)
     }
     val cameraFocus = remember(frame) { arenaCameraFocusX(frame) }
+    val shakeX = remember { Animatable(0f) }
+    val shakeY = remember { Animatable(0f) }
+    val shakeSize = if (frame?.isHit == true) maxOf(2.1f, shake) else shake
+    var shakeStarted by remember(frame) { mutableStateOf(false) }
+    LaunchedEffect(frame, impact, reducedMotionEnabled, motionRunning) {
+        if (!impact || reducedMotionEnabled) {
+            shakeX.snapTo(0f)
+            shakeY.snapTo(0f)
+        } else if (motionRunning && shakeSize > 0f) {
+            if (!shakeStarted) {
+                shakeX.snapTo((if (cameraFocus < .5f) 1f else -1f) * shakeSize)
+                shakeY.snapTo(shakeSize * .35f)
+                shakeStarted = true
+            }
+            kotlinx.coroutines.coroutineScope {
+                launch { shakeX.animateTo(0f, spring(dampingRatio = .49f, stiffness = 790f)) }
+                launch { shakeY.animateTo(0f, spring(dampingRatio = .52f, stiffness = 860f)) }
+            }
+        }
+    }
     val floorImpact = remember(frame, reducedMotionEnabled) {
         if (reducedMotionEnabled) null else arenaFloorImpact(frame)
     }
 
-    Box(modifier.onGloballyPositioned { stageOrigin = it.positionInRoot() }.testTag("battlefield-stage")) {
+    Box(modifier.onSizeChanged { stageHeightPx = it.height }
+        .then(if (replayAnchors == null) Modifier.onGloballyPositioned { localAnchors.viewport = it.battleLayoutRect() } else Modifier)
+        .testTag("battlefield-stage")) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // While an enemy attacks the whole arena draws above the hero row, so a leaping wolf lands in front of the hero it targets.
-            Column(Modifier.fillMaxWidth().weight(1f).zIndex(if (attackFrame) 2f else 0f)) {
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).testTag("enemy-ground-plane")) {
-                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-                    val hasStatuses = state.enemies.any { it.scorchStacks > 0 || it.hasShatter || it.resistanceUntilEndOfTurn >= state.turnNumber ||
-                        enemyFrostTurnsLeft(state, it) != null }
-                    // A boss has no label under its feet (name, Vida, Carga and intention live in the boss bar at the top), so the floor goes all the way down.
-                    val labelSpace = (if (bossStage) 0.dp else if (hasStatuses) 90.dp else 70.dp) * fontScale
-                    val groundSpace = (maxHeight - labelSpace).coerceAtLeast(50.dp)
-                    val laneWidth = maxWidth / state.enemies.size.coerceAtLeast(1)
-                    // The boss bar's measured height (an estimate until its first layout): the boss stands entirely below it.
-                    // 0.5.1: with the bar in the screen header the limit is the top of the stage itself.
-                    val bossBarBottom = if (!bossBarInStage) 0.dp else if (bossBarHeightPx > 0) with(LocalDensity.current) { bossBarHeightPx.toDp() }
-                        else BossStageTuning.BAR_ESTIMATE_DP.dp * fontScale
-                    val bossGap = if (bossBarInStage) BossStageTuning.BAR_GAP_DP else BossStageTuning.HEADER_GAP_DP
-                    fun feetFor(ground: EnemyGroundPose, boss: Boolean): Dp {
-                        if (boss) return groundSpace - BossStageTuning.FEET_ABOVE_PLANE_DP.dp
-                        // A fileira traseira recua dentro do mesmo trecho transitável da rua.
-                        val rearInset = minOf(groundSpace * .06f, 12.dp) * (1f - ground.depth)
-                        return (groundSpace * .94f - rearInset).coerceIn(minOf(64.dp, groundSpace), groundSpace)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)
+                .onGloballyPositioned {
+                    val arenaRect = it.battleLayoutRect()
+                    effectAnchors.arena = arenaRect
+                    if (victoryCelebration) {
+                        val victoryFloorY = arenaRect.top + arenaRect.height * 0.84f
+                        effectAnchors.floorY = victoryFloorY
+                        onGroundBaseline(victoryFloorY)
                     }
-                    val firstIsBoss = state.enemies.firstOrNull()?.let { world.assets.enemyVisualSpec(it.kind).role == EnemyRole.CHEFE } ?: false
-                    val footLine = with(LocalDensity.current) {
-                        (feetFor(enemyGroundPose(0, state.enemies.size), firstIsBoss) - BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp).toPx()
-                    }
-                    if (!reducedMotionEnabled) AmbientParticles(ambientStyle, particleSeed, ambientSeconds, front = false,
-                        modifier = Modifier.fillMaxSize())
-                    if (floorImpact != null && floorImpact.targetId == null) {
-                        Box(Modifier.fillMaxSize().drawWithCache {
-                            val reaction = ArenaFloorReaction(floorImpact, 1.dp.toPx())
-                            val contact = Offset(size.width * .5f, footLine)
-                            val radius = size.width * .43f
-                            onDrawBehind { reaction.draw(this, contact, radius, progress()) }
-                        })
-                    }
-                    state.enemies.forEachIndexed { index, enemy ->
-                        key(enemy.instanceId) {
-                            val ground = enemyGroundPose(index, state.enemies.size)
-                            val spec = world.assets.enemyVisualSpec(enemy.kind)
-                            val spriteWidth = laneWidth * spec.framing.widthFraction
-                            val isBoss = spec.role == EnemyRole.CHEFE
-                            val footY = feetFor(ground, isBoss)
-                            // A scaled figure may rise a little above the ground plane (into the strip under the header badges); the feet stay on the floor line.
-                            // A boss never does: its tallest pose stays under the boss bar (Kael was hidden behind the header and the bar at 360 dp).
-                            val displayScale = spec.framing.displayScale
-                            val scaledHeight = groundSpace * EnemySceneTuning.spriteHeightFraction * displayScale
-                            val spriteHeight = if (isBoss)
-                                bossSpriteBoxHeight(footY.value, bossBarBottom.value, scaledHeight.value, bossPoseHeadroom(spec, bossAttackPoses), bossGap).dp
-                            else scaledHeight.coerceAtMost(footY + if (displayScale > 1f) spec.framing.riseDp.dp else 0.dp)
-                            val artX = .5f + (ground.x - .5f) * (.76f + .24f * ground.depth)
-                            val x = (maxWidth * artX - spriteWidth / 2).coerceIn(0.dp, (maxWidth - spriteWidth).coerceAtLeast(0.dp))
-                            val damage = event as? CombatDomainEvent.DamageDealtToEnemy
-                            val hit = enemy.instanceId == enemyHit && damage != null && (damage.hpLost > 0 || damage.absorbedByGuard > 0)
-                            val attacking = enemy.instanceId == enemyAttack && frame != null && enemy.isAlive
-                            val poseProgress = if (hit || attacking) progress() else 0f
-                            val recoil = enemyImpactPose(poseProgress, if (ground.x < .5f) -1f else 1f, hit, reducedMotionEnabled)
-                                .withRecoilScale(spec.personality.hurt.recoilScale)
-                            // Time since the confirmed impact of the hit playing on this enemy (hit chips and sparks follow it).
-                            val hurtSeconds = if (hit)
-                                (poseProgress - BATTLE_IMPACT) / (1f - BATTLE_IMPACT) * ((frame?.durationMs ?: 600) / 1000f) else null
-                            val attackStyle = spec.personality.attack.style
-                            val staging = if (attacking) {
-                                val heroKey = "hero:${(event as CombatDomainEvent.DamageDealtToHero).targetHeroId.name}"
-                                val target = bounds[heroKey]
-                                val me = bounds["enemy:${enemy.instanceId}"]
-                                // The contact point is just in front of the portrait in the confirmed target's panel.
-                                val toTarget = if (target != null && me != null)
-                                    Offset((target.left - me.center.x) / density + 21f,
-                                        ((target.top - me.bottom) / density + BossStageTuning.SPRITE_FLOOR_PADDING_DP + 4f).coerceAtLeast(0f))
-                                    else Offset.Zero
-                                enemyAttackStaging(attackStyle, poseProgress, toTarget, spec.framing.facing, reducedMotionEnabled, frame?.durationMs ?: 600)
-                            } else AttackStaging.None
-                            val enemyLabel = enemyLabels.getValue(enemy.instanceId)
-                            EnemySceneSprite(enemy, ground, idleClock,
-                                recoil, highlightedEnemyId == enemy.instanceId, isValidHover,
-                                enemy.instanceId in selectableEnemyIds, onEnemyClick?.let { { it(enemy.instanceId) } },
-                                // wrapContentSize(unbounded): a boss taller than the plane (it rises behind the header badges) must keep its size instead of being clamped by the plane's constraints.
-                                modifier = Modifier.offset(x = x, y = footY - spriteHeight).wrapContentSize(Alignment.TopStart, unbounded = true).size(spriteWidth, spriteHeight)
-                                    .zIndex(ground.zIndex).onGloballyPositioned {
-                                        record("enemy:${enemy.instanceId}", it)
-                                        onEnemyBounds(enemy.instanceId, it.boundsInRoot())
-                                        if (index == 0) onGroundBaseline(
-                                            it.boundsInRoot().bottom - BossStageTuning.SPRITE_FLOOR_PADDING_DP * density
-                                        )
-                                    },
-                                reducedMotion = reducedMotionEnabled, hurtSeconds = hurtSeconds, hurtSeed = (frame?.index ?: 0).toLong(),
-                                staging = staging, deathTimeScale = slowMotion, motionRunning = motionRunning,
-                                enemyLabel = enemyLabel, floor = groundMaterial,
-                                arrivalProgress = {
-                                    if (arrivalEnabled && enemy.isAlive)
-                                        ((clockSeconds(idleClock.value) * 1000f - index * ENEMY_ARRIVAL_STAGGER_MS) / ENEMY_ARRIVAL_MS).coerceIn(0f, 1f)
-                                    else 1f
-                                },
-                                arrivalFacing = if (ground.x <= .5f) 1 else -1,
-                                floorImpact = floorImpact?.takeIf { it.targetId == enemy.instanceId },
-                                effectProgress = progress,
-                                cameraStrength = cameraStrength,
-                                cameraFocus = cameraFocus,
-                                cameraShakeDp = if (reducedMotionEnabled) 0f else shake,
-                                frameDurationMs = frame?.durationMs ?: 600)
-                            val laneX = (maxWidth * ground.x - laneWidth / 2).coerceIn(0.dp, (maxWidth - laneWidth).coerceAtLeast(0.dp))
-                            val tight = state.enemies.size >= 3
-                            // The boss's chip sits at the feet (the top belongs to the boss bar).
-                            if (enemy.instanceId in selectableEnemyIds && enemy.isAlive) Box(
-                                Modifier.offset(x = laneX, y = if (isBoss) footY - 30.dp else (footY - spriteHeight).coerceAtLeast(0.dp)).width(laneWidth).zIndex(4f),
-                                contentAlignment = Alignment.TopCenter
-                            ) { EnemyTargetChip(enemy.instanceId, compact = laneWidth < 140.dp) }
-                            if (isBoss) {
-                                if (bossBarInStage) BossBarSlot(enemy, state.turnNumber, onEnemyClick?.let { { it(enemy.instanceId) } },
-                                    Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(6f).onSizeChanged { bossBarHeightPx = it.height },
-                                    frostTurnsLeft = enemyFrostTurnsLeft(state, enemy))
-                            } else {
-                                val planeHeight = maxHeight
-                                var labelHeight by remember { mutableIntStateOf(0) }
-                                Box(Modifier.offset {
-                                    // A mixed boss encounter leaves the full floor for the boss; its smaller enemies still need
-                                    // room for HP and intention above the hero row, including taller text at font scale 1.5.
-                                    val limit = (planeHeight.roundToPx() - labelHeight - 3.dp.roundToPx()).coerceAtLeast(0)
-                                    IntOffset(laneX.roundToPx(), (footY + 3.dp).roundToPx().coerceIn(0, limit))
-                                }.width(laneWidth).zIndex(2f + ground.zIndex)
-                                    .onSizeChanged { labelHeight = it.height }
-                                    .onGloballyPositioned { record("enemy-label:${enemy.instanceId}", it) }
-                                    .testTag("enemy-life:${enemy.instanceId}")
-                                    .then(if (onEnemyClick != null && enemy.isAlive) Modifier.clickable { onEnemyClick(enemy.instanceId) } else Modifier)) {
-                                    EnemyBattleLabel(enemy, enemyLabel, compactArena || state.enemies.size > 1,
-                                        state.turnNumber, tight, enemyFrostTurnsLeft(state, enemy))
+                    onArenaBounds(it.boundsInRoot())
+                }.testTag("enemy-ground-plane")) {
+                val displayDensity = LocalDensity.current
+                val fontScale = displayDensity.fontScale.coerceAtLeast(1f)
+                val hasEnemyPlates = !victoryCelebration && state.enemies.any { world.assets.enemyVisualSpec(it.kind).role != EnemyRole.CHEFE }
+                val bossBarBottom = when {
+                    victoryCelebration || !bossStage || !bossBarInStage -> 0.dp
+                    bossBarHeightPx > 0 -> with(displayDensity) { bossBarHeightPx.toDp() }
+                    else -> BossStageTuning.BAR_ESTIMATE_DP.dp * fontScale
+                }
+                // Reserve a compact overhead band for non-boss NPC HUDs so every enemy stands grounded on the real floor.
+                val labelBandHeight = if (hasEnemyPlates) {
+                    val measured = state.enemies
+                        .filter { world.assets.enemyVisualSpec(it.kind).role != EnemyRole.CHEFE }
+                        .maxOfOrNull { labelHeights[it.instanceId] ?: 0 } ?: 0
+                    val estimate = if (compactText) 42.dp else 36.dp
+                    maxOf(estimate, with(displayDensity) { measured.toDp() }) + 6.dp
+                } else 0.dp
+                val bossArtTop = bossBarBottom.coerceAtMost(maxHeight)
+                val enemyArtTop = (bossBarBottom + labelBandHeight).coerceAtMost((maxHeight - 1.dp).coerceAtLeast(0.dp))
+                val spritesBottom = (maxHeight - BossStageTuning.FEET_ABOVE_PLANE_DP.dp).coerceAtLeast(enemyArtTop + 1.dp)
+                val bossGroundSpace = (maxHeight - bossArtTop).coerceAtLeast(1.dp)
+                val enemyGroundSpace = (spritesBottom - enemyArtTop).coerceAtLeast(1.dp)
+                val artWidth = maxWidth.coerceAtLeast(1.dp)
+                val laneWidth = maxWidth / state.enemies.size.coerceAtLeast(1)
+                val artLaneWidth = artWidth / state.enemies.size.coerceAtLeast(1)
+                val bossGap = if (bossBarInStage) BossStageTuning.BAR_GAP_DP else BossStageTuning.HEADER_GAP_DP
+                fun feetFor(ground: EnemyGroundPose, boss: Boolean): Dp {
+                    if (boss) return (maxHeight - BossStageTuning.FEET_ABOVE_PLANE_DP.dp).coerceAtLeast(bossArtTop)
+                    val rearInset = minOf(enemyGroundSpace * .06f, 12.dp) * (1f - ground.depth)
+                    return (spritesBottom - rearInset).coerceAtLeast(enemyArtTop + 1.dp)
+                }
+                val firstIsBoss = state.enemies.firstOrNull()?.let { world.assets.enemyVisualSpec(it.kind).role == EnemyRole.CHEFE } ?: false
+                val footLine = with(LocalDensity.current) {
+                    if (victoryCelebration) (maxHeight * 0.84f).toPx()
+                    else (feetFor(enemyGroundPose(0, state.enemies.size), firstIsBoss) - BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp).toPx()
+                }
+                if (!reducedMotionEnabled) AmbientParticles(ambientStyle, particleSeed, ambientSeconds, front = false,
+                    modifier = Modifier.offset(y = bossArtTop).width(artWidth).height(bossGroundSpace)
+                        .clipToBounds().zIndex(BattleLayer.RUINS))
+                if (floorImpact != null && floorImpact.targetId == null) {
+                    Box(Modifier.fillMaxSize().zIndex(BattleLayer.GROUND).drawWithCache {
+                        val reaction = ArenaFloorReaction(floorImpact, 1.dp.toPx())
+                        val contact = Offset(size.width * .5f, footLine)
+                        val radius = size.width * .43f
+                        onDrawBehind { reaction.draw(this, contact, radius, progress()) }
+                    })
+                }
+                if (!victoryCelebration) state.enemies.forEachIndexed { index, enemy ->
+                    key(enemy.instanceId) {
+                        val ground = enemyGroundPose(index, state.enemies.size)
+                        val spec = world.assets.enemyVisualSpec(enemy.kind)
+                        val spriteWidth = artLaneWidth * spec.framing.widthFraction
+                        val isBoss = spec.role == EnemyRole.CHEFE
+                        val footY = feetFor(ground, isBoss)
+                        val displayScale = spec.framing.displayScale
+                        val scaledHeight = (if (isBoss) bossGroundSpace else enemyGroundSpace) * EnemySceneTuning.spriteHeightFraction * displayScale
+                        val spriteHeight = if (isBoss) {
+                            bossSpriteBoxHeight(footY.value, bossArtTop.value, scaledHeight.value, bossPoseHeadroom(spec, bossAttackPoses), bossGap).dp
+                        } else {
+                            val restPainter = battleBitmapPainter(spec.art(EnemyPose.ESPERA).spriteRes)
+                            val restAspect = restPainter.intrinsicSize.let {
+                                if (it.isSpecified && it.height > 0f) it.width / it.height else 0.9f
+                            }
+                            val naturalFitHeight = spriteWidth / restAspect + BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp
+                            minOf(scaledHeight, naturalFitHeight).coerceIn(0.dp, (footY - enemyArtTop).coerceAtLeast(0.dp))
+                        }
+                        val villagePack = lighting == ArenaLighting.VILLAGE && state.enemies.size == 2 && enemy.kind == EnemyKind.ECO_LOBO
+                        val inset = if (villagePack) .092f * (1f - ground.depth) else 0f
+                        val artX = .5f + (ground.x - .5f) * (.76f + .24f * ground.depth) - inset
+                        val x = (artWidth * artX - spriteWidth / 2).coerceIn(0.dp, (artWidth - spriteWidth).coerceAtLeast(0.dp))
+                        val damage = event as? CombatDomainEvent.DamageDealtToEnemy
+                        val hit = enemy.instanceId == enemyHit && damage != null && (damage.hpLost > 0 || damage.absorbedByGuard > 0)
+                        val attacking = enemy.instanceId == enemyAttack && enemy.isAlive
+                        val durationMs = frame?.durationMs ?: 600
+                        val direction = if (ground.x < .5f) -1f else 1f
+                        val recoilScale = spec.personality.hurt.recoilScale
+                        val recoil = remember(progress, direction, hit, reducedMotionEnabled, recoilScale) {
+                            val sample = derivedStateOf {
+                                enemyImpactPose(if (hit) progress() else 0f, direction, hit, reducedMotionEnabled)
+                                    .withRecoilScale(recoilScale)
+                            }
+                            val read: () -> EnemyImpactPose = { sample.value }
+                            read
+                        }
+                        val hurtSeconds = remember(progress, hit, durationMs) {
+                            if (hit) {
+                                { (progress() - BATTLE_IMPACT) / (1f - BATTLE_IMPACT) * (durationMs / 1000f) }
+                            } else null
+                        }
+                        val targetDirection = if ((event as? CombatDomainEvent.DamageDealtToHero)?.targetHeroId == HeroId.RHEN) -1 else 1
+                        val sideRoom = if (targetDirection < 0) x.value else (artWidth - x - spriteWidth).value
+                        val lensTravel = targetDirection * sideRoom.coerceIn(0f, 16f)
+                        val staging = remember(progress, attacking, spec, lensTravel, reducedMotionEnabled, durationMs) {
+                            val sample = derivedStateOf {
+                                if (attacking) enemyAttackStaging(
+                                    spec.personality.attack.style, progress(), lensTravel,
+                                    reducedMotionEnabled, durationMs
+                                ) else AttackStaging.None
+                            }
+                            val read: () -> AttackStaging = { sample.value }
+                            read
+                        }
+                        val enemyLabel = enemyLabels.getValue(enemy.instanceId)
+                        val y = footY - spriteHeight
+                        val placement = Modifier.offset(x = x, y = y)
+                            .wrapContentSize(Alignment.TopStart, unbounded = true).size(spriteWidth, spriteHeight)
+                        val laneX = (maxWidth * ground.x - laneWidth / 2).coerceIn(0.dp, (maxWidth - laneWidth).coerceAtLeast(0.dp))
+                        val tight = state.enemies.size >= 3
+                        Box(
+                            Modifier.offset(x = laneX, y = bossBarBottom)
+                                .width(laneWidth)
+                                .height((maxHeight - bossBarBottom).coerceAtLeast(1.dp))
+                                .zIndex(BattleLayer.DISTANCE)
+                                .onGloballyPositioned {
+                                    laneBounds[enemy.instanceId] = it.boundsInRoot()
+                                    reportEnemyDropBounds(enemy)
                                 }
+                                .then(
+                                    if (onEnemyClick != null && enemy.isAlive) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                            indication = null
+                                        ) { onEnemyClick(enemy.instanceId) }
+                                    } else Modifier
+                                )
+                        )
+                        EnemySceneSprite(enemy, ground, idleClock, recoil, highlightedEnemyId == enemy.instanceId,
+                            isValidHover, enemy.instanceId in selectableEnemyIds, onEnemyClick?.let { { it(enemy.instanceId) } },
+                            placement = placement,
+                            modifier = placement.zIndex(BattleLayer.SPRITES + (if (attacking) 1f else 0f) + ground.depth * .1f).onGloballyPositioned {
+                                record("enemy:${enemy.instanceId}", it)
+                                reportEnemyDropBounds(enemy)
+                                if (index == 0) {
+                                    val floorY = it.battleLayoutRect().bottom - BossStageTuning.SPRITE_FLOOR_PADDING_DP * density
+                                    effectAnchors.floorY = floorY
+                                    onGroundBaseline(floorY)
+                                }
+                            },
+                            reducedMotion = reducedMotionEnabled, hurtSeconds = hurtSeconds, hurtSeed = (frame?.index ?: 0).toLong(),
+                            staging = staging, deathTimeScale = slowMotion, motionRunning = motionRunning,
+                            enemyLabel = enemyLabel, floor = groundMaterial, lighting = lighting,
+                            reflection = draggedElement.takeIf { enemy.isAlive && highlightedEnemyId == enemy.instanceId && isValidHover },
+                            arrivalProgress = {
+                                if (arrivalEnabled && enemy.isAlive)
+                                    ((clockSeconds(idleClock.value) * 1000f - index * ENEMY_ARRIVAL_STAGGER_MS) / ENEMY_ARRIVAL_MS).coerceIn(0f, 1f)
+                                else 1f
+                            },
+                            arrivalFacing = if (ground.x <= .5f) 1 else -1,
+                            oppositeRestFacing = villagePack && ground.depth == 0f,
+                            floorImpact = floorImpact?.takeIf { it.targetId == enemy.instanceId },
+                            effectProgress = progress, cameraStrength = cameraStrength, cameraFocus = cameraFocus,
+                            shakeX = { if (replayAnchors != null && enemyAttack != null) 0f else shakeX.value },
+                            shakeY = { if (replayAnchors != null && enemyAttack != null) 0f else shakeY.value },
+                            hitTint = frame?.let(::battleSignature)?.tint ?: world.attack)
+                        // Target chip sits at the feet (near the ground sigil) so the overhead HUD stays uncluttered.
+                        if (enemy.instanceId in selectableEnemyIds && enemy.isAlive) Box(
+                            Modifier.offset(x = laneX, y = (footY - 28.dp).coerceAtLeast(y)).width(laneWidth).zIndex(BattleLayer.HUD),
+                            contentAlignment = Alignment.TopCenter
+                        ) { EnemyTargetChip(enemy.instanceId, compact = laneWidth < 140.dp) }
+                        if (isBoss) {
+                            if (bossBarInStage) BossBarSlot(enemy, state.turnNumber, onEnemyClick?.let { { it(enemy.instanceId) } },
+                                Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(BattleLayer.HUD).onSizeChanged { bossBarHeightPx = it.height },
+                                frostTurnsLeft = enemyFrostTurnsLeft(state, enemy))
+                        } else {
+                            val measuredPx = labelHeights[enemy.instanceId] ?: 0
+                            val measuredDp = if (measuredPx > 0) with(displayDensity) { measuredPx.toDp() }
+                                else if (compactText) 40.dp else 34.dp
+                            val labelTop = (y - measuredDp - 6.dp).coerceAtLeast(bossBarBottom)
+                            Box(
+                                Modifier.offset(x = laneX, y = labelTop).width(laneWidth).zIndex(BattleLayer.HUD)
+                                    .onSizeChanged { labelHeights[enemy.instanceId] = it.height }
+                                    .testTag("enemy-life:${enemy.instanceId}")
+                                    .then(if (onEnemyClick != null && enemy.isAlive) Modifier.clickable { onEnemyClick(enemy.instanceId) } else Modifier),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                EnemyBattleLabel(
+                                    enemy = enemy,
+                                    label = enemyLabel,
+                                    compact = compactArena || state.enemies.size > 1,
+                                    turn = state.turnNumber,
+                                    tight = tight,
+                                    frostTurnsLeft = enemyFrostTurnsLeft(state, enemy),
+                                    reducedMotion = reducedMotionEnabled,
+                                    maxVisualWidth = if (state.enemies.size == 1) 188.dp else 168.dp
+                                )
                             }
                         }
                     }
-                    val mistHeight = (maxHeight * .28f).coerceAtMost(42.dp)
-                    val mistTop = with(LocalDensity.current) { (footLine.toDp() - mistHeight * .42f).coerceAtLeast(0.dp) }
-                    ArenaGroundMist(groundMaterial,
-                        Modifier.offset(y = mistTop).fillMaxWidth().height(mistHeight).zIndex(1.35f), focusX = cameraFocus,
-                        compression = floorImpact?.let { { battleImpactPulse(progress()) } })
-                    if (!reducedMotionEnabled) AmbientParticles(ambientStyle, particleSeed xor 0x77a1L, ambientSeconds, front = true,
-                        modifier = Modifier.fillMaxSize().zIndex(1.5f).testTag("ambient-particles"))
-                    if (threat != null) ArenaThreatLight(threat, reducedMotionEnabled, ambientSeconds,
-                        Modifier.fillMaxSize().zIndex(1.6f))
+                }
+                val mistHeight = (maxHeight * .28f).coerceAtMost(42.dp)
+                val mistTop = with(LocalDensity.current) { (footLine.toDp() - mistHeight * .42f).coerceAtLeast(0.dp) }
+                ArenaGroundMist(groundMaterial,
+                    Modifier.offset(y = mistTop).fillMaxWidth().height(mistHeight).zIndex(BattleLayer.GROUND),
+                    focusX = cameraFocus, clock = ambientSeconds,
+                    compression = floorImpact?.let { { battleImpactPulse(progress()) } })
+                if (!reducedMotionEnabled) AmbientParticles(ambientStyle, particleSeed xor 0x77a1L, ambientSeconds, front = true,
+                    modifier = Modifier.offset(y = bossArtTop).width(artWidth).height(bossGroundSpace)
+                        .clipToBounds().graphicsLayer {
+                            val push = if (cameraStrength == 0f) 0f else arenaCameraPush(progress()) * cameraStrength
+                            scaleX = 1f + push * .10f
+                            scaleY = scaleX
+                            translationX = (28f * (cameraFocus - .5f) * push).dp.toPx()
+                        }.zIndex(BattleLayer.IMPACT).testTag("ambient-particles"))
+                if (frame != null || victoryCelebration) {
+                    if (visualOverlay != null) {
+                        val overlayTop = bossArtTop.coerceAtMost((maxHeight - 64.dp).coerceAtLeast(0.dp))
+                        val overlayHeight = (maxHeight - overlayTop).coerceAtLeast(1.dp)
+                        Box(Modifier.offset(y = overlayTop).width(artWidth).height(overlayHeight)
+                            .clipToBounds().zIndex(BattleLayer.HUD), content = visualOverlay)
+                    }
                 }
             }
+            if (playbackMode && frame != null) {
+                val cardSpace = when {
+                    compactText && screenHeight <= 600 -> 58.dp
+                    compactText -> 66.dp
+                    screenHeight <= 600 -> 110.dp
+                    compactArena -> 118.dp
+                    else -> 148.dp
+                }
+                Box(Modifier.fillMaxWidth().height(cardSpace).zIndex(BattleLayer.CARD)) {
+                    BattleCardSlot(
+                        frame = frame,
+                        viewer = activeHeroId,
+                        reduced = reducedMotionEnabled,
+                        progress = progress,
+                        modifier = Modifier.fillMaxSize(),
+                        onCardBounds = { rect ->
+                            if (rect == null) bounds.remove("card:active") else bounds["card:active"] = rect
+                        }
+                    )
+                }
+                BattleTurnBanner(frame, activeHeroId, Modifier.zIndex(BattleLayer.HUD))
+            }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(HeroId.RHEN, HeroId.ILSA).forEach { id ->
                     val hero = state.hero(id)
                     val heroEvent = event as? CombatDomainEvent.DamageDealtToHero
-                    val isHurt = heroEvent?.targetHeroId == id && impact
+                    val isHurt = heroEvent?.targetHeroId == id && impact && (heroEvent.hpLost > 0 || heroEvent.absorbedByGuard > 0)
                     Column(Modifier.weight(1f)) {
                         val marker = telegraph?.markerFor(id) ?: TargetMarker.NONE
                         val hovered = highlightedHeroId == id
@@ -288,6 +463,15 @@ internal fun BattlefieldStage(
                         }
                         val heroThreatTint = world.danger.takeIf { marker != TargetMarker.NONE }
                         Box(Modifier.fillMaxWidth()) {
+                        val guardOnlyBlock = heroEvent != null && heroEvent.hpLost == 0 && heroEvent.absorbedByGuard > 0
+                        val targetBgTint = when {
+                            hovered && isValidHover -> world.defense.copy(alpha = 0.24f)
+                            hovered && !isValidHover -> world.danger.copy(alpha = 0.18f)
+                            isTarget -> world.defense.copy(alpha = 0.11f)
+                            victoryCelebration -> world.background.copy(alpha = 0.56f)
+                            else -> Color.Transparent
+                        }
+                        val heroVictoryBorder = if (victoryCelebration) world.gold.copy(alpha = if (hero.hp > 0) 0.42f else 0.16f) else null
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .testTag("battle-hero:${id.name}")
@@ -296,37 +480,84 @@ internal fun BattlefieldStage(
                                     onHeroBounds(if (id == activeHeroId) "self" else "partner", it.boundsInRoot())
                                 }
                                 .graphicsLayer {
-                                    translationX = if (isHurt && !reducedMotionEnabled) {
-                                        val value = progress()
-                                        sin(value * 47f) * 6f * (1f - value)
-                                    } else 0f
+                                    val heroRecoil = if (isHurt && !reducedMotionEnabled) enemySpringImpulse(progress()) else 0f
+                                    if (heroRecoil != 0f) {
+                                        translationX = (if (id == HeroId.RHEN) -1f else 1f) * 2.dp.toPx() * heroRecoil
+                                        translationY = 3.dp.toPx() * kotlin.math.abs(heroRecoil)
+                                        val s = (1f - 0.055f * kotlin.math.abs(heroRecoil)).coerceIn(0.92f, 1.04f)
+                                        scaleX = s
+                                        scaleY = s
+                                    } else {
+                                        translationX = 0f
+                                        translationY = 0f
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                    }
                                 }
-                                .then(if (isHurt) Modifier.background(world.attack.copy(alpha = .45f), GameShapes.Panel) else Modifier)
+                                .background(targetBgTint, GameShapes.Panel)
+                                .then(
+                                    when {
+                                        targetTint != null -> Modifier.border(if (hovered) 2.dp else 1.2.dp, targetTint.copy(alpha = if (hovered) 0.95f else 0.72f), GameShapes.Panel)
+                                        heroVictoryBorder != null -> Modifier.border(1.dp, heroVictoryBorder, GameShapes.Panel)
+                                        else -> Modifier
+                                    }
+                                )
                                 .then(if (onHeroClick != null) Modifier.clickable { onHeroClick(id) }
                                     else if (id != activeHeroId && onPartnerClick != null) Modifier.clickable(onClick = onPartnerClick) else Modifier)
-                                .padding(horizontal = 4.dp, vertical = 5.dp),
+                                .padding(horizontal = if (victoryCelebration) 8.dp else 4.dp, vertical = if (victoryCelebration) 6.dp else 5.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Image(world.assets.heroPainter(id, avatar = true), null,
                                 contentScale = ContentScale.Crop, modifier = Modifier.size(35.dp)
+                                    .onGloballyPositioned { record("portrait:" + id.name, it) }
+                                    .graphicsLayer {
+                                        transformOrigin = TransformOrigin(.5f, 1f)
+                                        translationX = if (isHurt && !reducedMotionEnabled) {
+                                            (if (id == HeroId.RHEN) -1f else 1f) * 6.dp.toPx() * enemySpringImpulse(progress())
+                                        } else 0f
+                                    }
                                     .heroPortraitDepth(targetTint, hovered, heroThreatTint, if (id == HeroId.RHEN) world.attack else world.defense)
-                                    .clip(CircleShape))
+                                    .portraitLight(
+                                        focus = if (id == (frame?.card?.heroId ?: activeHeroId))
+                                            draggedElement ?: if (id == HeroId.RHEN) world.attack else world.defense else null,
+                                        guard = hero.guard > 0,
+                                        linked = partnerArmed || event is CombatDomainEvent.BridgeTransferred,
+                                        hit = if (guardOnlyBlock) world.defense else world.attack,
+                                        resonance = { if (reducedMotionEnabled) .72f else .61f + .31f * sin(idleClock.value * 2f) },
+                                        impact = { if (!isHurt) 0f else if (reducedMotionEnabled) .64f
+                                            else (1f - (progress() - BATTLE_IMPACT) / .28f).coerceIn(0f, 1f) }
+                                    ).clip(CircleShape))
                             Column(Modifier.weight(1f)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(id.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = GameDisplayFont,
                                         maxLines = 1, modifier = Modifier.weight(1f))
                                     Text("${hero.hp}/${hero.maxHp}", color = world.text, fontSize = 10.sp, maxLines = 1)
                                 }
-                                LinearProgressIndicator(progress = { hero.hp.toFloat() / hero.maxHp }, color = world.recovery,
-                                    trackColor = world.track, modifier = Modifier.fillMaxWidth().height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    RoleIcon(CardType.GUARD, Modifier.size(11.dp), world.defense)
-                                    Text("${hero.guard}", color = world.text, fontSize = 10.sp)
-                                    if (showHands || id != activeHeroId) Text(
-                                        if (hero.ultimateState == UltimateState.READY) "· U pronto" else "· ${hero.sparks}/${rules.sparkMeterMax} U",
-                                        color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.muted, fontSize = 10.sp,
-                                        modifier = Modifier.semantics { contentDescription = ultimateStatusPt(hero, rules) })
-                                    if (id in selectableHeroIds) Text("Alvo", color = world.defense, fontSize = 9.sp)
+                                val hp by animateFloatAsState(hero.hp.toFloat() / hero.maxHp,
+                                    if (reducedMotionEnabled || !playbackMode) snap() else tween(170), label = "hero-health")
+                                val guard by animateFloatAsState(hero.guard.toFloat(),
+                                    if (reducedMotionEnabled || !playbackMode) snap() else tween(170), label = "hero-guard")
+                                LinearProgressIndicator(progress = { hp }, color = world.recovery,
+                                    trackColor = world.track, modifier = Modifier.fillMaxWidth().height(4.dp).drawWithContent {
+                                        drawContent()
+                                        val guardWidth = size.width * (guard / hero.maxHp).coerceIn(0f, 1f)
+                                        if (guardWidth > 0f) drawLine(world.defense, Offset(0f, size.height * .5f),
+                                            Offset(guardWidth, size.height * .5f), strokeWidth = size.height * .46f)
+                                    })
+                                if (victoryCelebration) {
+                                    if (hero.hp <= 0) {
+                                        Text("Caído", color = world.muted, fontSize = 10.sp)
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        RoleIcon(CardType.GUARD, Modifier.size(11.dp), world.defense)
+                                        Text("${hero.guard}", color = world.text, fontSize = 10.sp)
+                                        if (playbackMode || id != activeHeroId) Text(
+                                            if (hero.ultimateState == UltimateState.READY) "· U pronto" else "· ${hero.sparks}/${rules.sparkMeterMax} U",
+                                            color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.muted, fontSize = 10.sp,
+                                            modifier = Modifier.semantics { contentDescription = ultimateStatusPt(hero, rules) })
+                                        if (id in selectableHeroIds) Text("Alvo", color = world.defense, fontSize = 9.sp)
+                                    }
                                 }
                             }
                         }
@@ -338,86 +569,201 @@ internal fun BattlefieldStage(
                                 .testTag("special-target:${id.name}")
                                 .semantics { contentDescription = "${marker.describedAs}, ${telegraph.titlePt}" })
                         }
-                        if (showHands) BoxWithConstraints(Modifier.fillMaxWidth().height(70.dp)
-                            .handTrayDepth(world.outline, null, false)
-                            .onGloballyPositioned { record("hand:${id.name}", it) }) {
-                            val publicHand = publicPartnerHand?.takeIf { id != activeHeroId }
-                            val count = maxOf(1, publicHand?.size ?: hero.hand.size)
-                            val width = 40.dp
-                            val step = ((maxWidth - width) / maxOf(1, count - 1)).coerceIn(0.dp, 32.dp)
-                            if (publicHand != null) publicHand.forEachIndexed { i, card ->
-                                BattleCardFace(BattleCardVisual(null, card.rank, id, card.memberPhysicalIds, publicCardType = card.cardType, rules = rules),
-                                    Modifier.offset(x = step * i).width(width).height(62.dp).testTag("public-partner-back:${card.primaryPhysicalId}"),
-                                    compact = true, concealed = true)
-                            } else hero.hand.forEachIndexed { i, stack ->
-                                BattleCardFace(BattleCardVisual(stack.abilityId, stack.rank, id, stack.members.map { it.id }, rules = rules),
-                                    Modifier.offset(x = step * i).width(width).height(62.dp),
-                                    compact = true, concealed = id != activeHeroId)
-                            }
-                        }
                     }
                 }
             }
+        }
+        if (replayAnchors == null && threat != null) {
+            ArenaThreatLight(threat, reducedMotionEnabled, ambientSeconds,
+                Modifier.matchParentSize().zIndex(BattleLayer.IMPACT))
+        }
+        if (replayAnchors == null && phase2Frame != null && !reducedMotionEnabled) {
+            PhaseFlash({ battleImpactPulse(progress()) }, Modifier.matchParentSize().zIndex(BattleLayer.IMPACT))
+        }
+        if (replayAnchors == null) {
+            BattleReplayEffects(localAnchors, frame, progress, reducedMotionEnabled, hitCount, completionVictory, motionRunning)
         }
         if (telegraph != null) {
             SpecialVignette(idleClock, reducedMotionEnabled, Modifier.fillMaxSize())
             SpecialBanner(telegraph, state.turnNumber, reducedMotionEnabled, Modifier.fillMaxSize())
         }
-        if (frame != null && phase2Frame != null && !reducedMotionEnabled)
-            PhaseFlash({ battleImpactPulse(progress()) }, Modifier.fillMaxSize().zIndex(5f))
-        if (frame != null) BattleEffects(frame, progress, bounds, stageOrigin, reducedMotionEnabled, activeHeroId, hitCount)
     }
 }
 
 @Composable
-private fun EnemyBattleLabel(enemy: EnemyCombatState, label: String, compact: Boolean, turn: Int, tight: Boolean, frostTurnsLeft: Int?) {
+private fun EnemyBattleLabel(
+    enemy: EnemyCombatState,
+    label: String,
+    compact: Boolean,
+    turn: Int,
+    tight: Boolean,
+    frostTurnsLeft: Int?,
+    reducedMotion: Boolean,
+    maxVisualWidth: Dp
+) {
     val world = LocalWorldVisualTheme.current
-    Column(Modifier.fillMaxWidth().background(world.background.copy(alpha = .35f), GameShapes.Panel)
-        .padding(horizontal = 5.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = world.text, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont, fontSize = if (compact) 14.sp else 17.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (enemy.isAlive) Text("${enemy.hp}/${enemy.maxHp}", color = world.muted, fontSize = 10.sp)
+    val hudShadow = remember { Shadow(Color(0xF005070B), Offset(0f, 1.5f), 5f) }
+    val scrimModifier = Modifier.drawWithCache {
+        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+        val radius = maxOf(size.width * 0.62f, size.height * 0.95f).coerceAtLeast(1f)
+        val wash = Brush.radialGradient(
+            0f to Color(0x8807090E),
+            0.62f to Color(0x5207090E),
+            1f to Color.Transparent,
+            center = center,
+            radius = radius
+        )
+        onDrawBehind { drawRect(wash) }
+    }
+    if (!enemy.isAlive) {
+        Row(
+            Modifier.widthIn(max = maxVisualWidth).then(scrimModifier)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CombatGlyphIcon(CombatGlyph.DOWN, world.muted.copy(alpha = 0.72f), Modifier.size(10.dp))
+            Text(
+                text = "$label ·",
+                color = world.muted.copy(alpha = 0.72f),
+                fontFamily = GameDisplayFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = if (tight) 10.sp else 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = hudShadow)
+            )
+            Text(
+                text = "Vencido",
+                color = world.muted.copy(alpha = 0.68f),
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                style = LocalTextStyle.current.copy(shadow = hudShadow)
+            )
         }
-        if (!enemy.isAlive) {
-            Text("✓ Vencido", color = world.muted, fontSize = 11.sp)
-            return@Column
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().widthIn(max = maxVisualWidth).then(scrimModifier)
+            .padding(horizontal = if (tight) 1.dp else 7.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = world.text,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = GameDisplayFont,
+                fontSize = if (tight) 10.sp else if (compact) 12.5.sp else 13.5.sp,
+                lineHeight = if (tight) 12.sp else 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = hudShadow),
+                modifier = Modifier.weight(1f)
+            )
+            if (enemy.guard > 0) {
+                RoleIcon(CardType.GUARD, Modifier.size(if (tight) 9.dp else 10.dp), world.defense)
+                Text(
+                    text = "${enemy.guard}",
+                    color = world.defense,
+                    fontSize = if (tight) 8.5.sp else 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    style = LocalTextStyle.current.copy(shadow = hudShadow)
+                )
+            }
+            Text(
+                text = "${enemy.hp}/${enemy.maxHp}",
+                color = world.text.copy(alpha = 0.88f),
+                fontSize = if (tight) 8.5.sp else 10.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                style = LocalTextStyle.current.copy(shadow = hudShadow)
+            )
         }
-        LinearProgressIndicator(progress = { (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f) }, color = world.secondary,
-            trackColor = world.track, modifier = Modifier.fillMaxWidth().height(6.dp))
-        if (EnemySkinCatalogue.profileOf(enemy.kind) == EnemyKind.KAEL) Text("${if (enemy.isPhase2) "II · " else ""}⚡ ${enemy.charge}/3 Carga", color = world.secondary, fontSize = 10.sp)
-        // With three lanes the move name is dropped ("⚔ 12 em Rhen"); the full text stays in the sprite's accessibility description.
-        val intent = if (enemy.currentIntention.isCancelled) "Intenção cancelada" else formatAnimatedEnemyIntentionText(enemy)
-            .let { if (tight) it.replace("${enemy.currentIntention.titlePt}: ", "") else it }
-        Text(intent,
-            color = if (enemy.currentIntention.isSpecial) world.accent else world.text,
-            fontSize = if (tight) 10.sp else 11.sp, maxLines = 2, lineHeight = if (tight) 12.sp else 14.sp, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("enemy-intent:${enemy.instanceId}"))
+        val maxHp = enemy.maxHp.coerceAtLeast(1)
+        val hpFraction by animateFloatAsState(
+            targetValue = (enemy.hp.toFloat() / maxHp).coerceIn(0f, 1f),
+            animationSpec = if (reducedMotion) snap() else tween(180),
+            label = "enemy-hp"
+        )
+        val guardFraction = (enemy.guard.toFloat() / maxHp).coerceIn(0f, 1f)
+        val hpBarBrush = remember(world.secondary) {
+            Brush.verticalGradient(
+                listOf(
+                    lerp(world.secondary, Color(0xFFFFE5B4), 0.22f),
+                    world.secondary,
+                    lerp(world.secondary, Color.Black, 0.20f)
+                )
+            )
+        }
+        val rimColor = remember(world.outline) { world.outline.copy(alpha = 0.42f) }
+        Canvas(Modifier.fillMaxWidth().height(4.5.dp)) {
+            val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+            drawRoundRect(Color(0xD90A0D13), cornerRadius = radius)
+            if (hpFraction > 0f) {
+                drawRoundRect(
+                    brush = hpBarBrush,
+                    size = Size((size.width * hpFraction).coerceAtLeast(size.height * 0.7f), size.height),
+                    cornerRadius = radius
+                )
+            }
+            if (guardFraction > 0f) {
+                val guardWidth = (size.width * guardFraction).coerceAtLeast(size.height * 0.6f)
+                drawLine(
+                    color = world.defense,
+                    start = Offset(0f, size.height * 0.5f),
+                    end = Offset(guardWidth, size.height * 0.5f),
+                    strokeWidth = size.height * 0.42f,
+                    cap = StrokeCap.Round
+                )
+            }
+            drawRoundRect(rimColor, cornerRadius = radius, style = Stroke(0.6.dp.toPx()))
+        }
+        val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)
+        EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true)
         val plainStatuses = buildList {
             if (enemy.scorchStacks > 0) add("Brasa ${enemy.scorchStacks}")
-            if (enemy.hasShatter) add("✧ Estilhaçar")
-            if (enemy.resistanceUntilEndOfTurn >= turn) add("◇ Resistência")
+            if (enemy.hasShatter) add("Estilhaçar")
+            if (enemy.resistanceUntilEndOfTurn >= turn) add("Resistência")
         }
-        // Sentença em Contagem (0.6.0 Etapa 5): the mark that detonates at the end of the turn, last in the chip.
         val statuses = (plainStatuses + listOfNotNull(delayedMarkChipPt(enemy, tight))).joinToString(" · ")
-        // "Olhar do Inverno" (0.5.1): the lingering frost of Ilsa's Congelar, a faded snowflake in the same chip (read from the engine state).
         val frost = frostTurnsLeft?.let { if (tight) "Geada $it" else "Geada · $it" }
         val mark = delayedMarkDescriptionPt(enemy)
-        if (statuses.isNotEmpty() || frost != null) Text(buildAnnotatedString {
-            append(statuses)
-            if (frost != null) {
-                if (statuses.isNotEmpty()) append(" · ")
-                withStyle(SpanStyle(color = world.control.copy(alpha = .78f))) { append(frost) }
-            }
-        }, fontSize = 10.sp, color = world.accent, maxLines = 2,
-            // One tag per node: the frost's when it shows (its tests read it), else the mark's.
-            modifier = (if (frostTurnsLeft != null) Modifier.testTag("enemy-frost:${enemy.instanceId}")
+        if (statuses.isNotEmpty() || frost != null) Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (enemy.scorchStacks > 0) CombatGlyphIcon(CombatGlyph.EMBER, world.attack, Modifier.size(10.dp))
+            if (enemy.hasShatter || frost != null) RoleIcon(CardType.CONTROL, Modifier.size(10.dp), world.control)
+            if (mark != null) CombatGlyphIcon(CombatGlyph.HOURGLASS, world.accent, Modifier.size(10.dp))
+            Text(
+                buildAnnotatedString {
+                    append(statuses)
+                    if (frost != null) {
+                        if (statuses.isNotEmpty()) append(" · ")
+                        withStyle(SpanStyle(color = world.control.copy(alpha = .84f))) { append(frost) }
+                    }
+                },
+                fontSize = 9.5.sp,
+                lineHeight = 11.5.sp,
+                color = world.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = hudShadow),
+                // One tag per node: the frost's when it shows (its tests read it), else the mark's.
+                modifier = (if (frostTurnsLeft != null) Modifier.testTag("enemy-frost:${enemy.instanceId}")
                 else if (mark != null) Modifier.testTag("enemy-delayed-mark:${enemy.instanceId}") else Modifier)
-                .then(if (frostTurnsLeft == null && mark == null) Modifier else Modifier.semantics {
-                    contentDescription = listOfNotNull(plainStatuses.joinToString(" · "), mark, frostTurnsLeft?.let(::frostDescriptionPt))
-                        .filter { it.isNotEmpty() }.joinToString(". ")
-                }))
+                    .then(if (frostTurnsLeft == null && mark == null) Modifier else Modifier.semantics {
+                        contentDescription = listOfNotNull(plainStatuses.joinToString(" · "), mark, frostTurnsLeft?.let(::frostDescriptionPt))
+                            .filter { it.isNotEmpty() }.joinToString(". ")
+                    })
+            )
+        }
     }
 }
 
@@ -436,17 +782,28 @@ private fun AmbientParticles(style: AmbientParticleStyle, seed: Long, clock: () 
     val rearAsh = style.ashSlots * 3 / 5
     val embers = if (front) style.emberSlots - rearEmbers else rearEmbers
     val ash = if (front) style.ashSlots - rearAsh else rearAsh
-    val scale = if (front) 1.48f else .63f
-    val strength = if (front) .87f else .57f
+    val scale = if (front) 2.35f else .63f
+    val strength = if (front) .54f else .57f
     val tint = if (style == AmbientParticleStyle.GRID)
         (if (front) SolvarraVisualTheme.gold else VolteriaPalette.Cyan) else null
+    val diffuse = remember(front, style) {
+        if (front) {
+            val color = when (style) {
+                AmbientParticleStyle.DUST -> Color(0xFFC8C1B7)
+                AmbientParticleStyle.GRID -> VolteriaPalette.Cyan
+                else -> Color(0xFFFFAC63)
+            }
+            Brush.radialGradient(listOf(color.copy(alpha = .82f), color.copy(alpha = .25f),
+                Color.Transparent), Offset.Zero, 1f)
+        } else null
+    }
     Canvas(modifier.graphicsLayer()) {
         val t = clock() * if (front) 1.34f else .72f
-        val top = if (front) size.height * .25f else 0f
+        val top = if (front) size.height * .68f else 0f
         val height = size.height - top
         drawArenaParticles(ParticleKind.EMBER_RISING, seed, embers, t, sample, 0f, top, size.width, height,
-            tint = tint, particleScale = scale, opacity = strength)
+            tint = tint, particleScale = scale, opacity = strength, diffuseMote = diffuse)
         drawArenaParticles(ParticleKind.ASH_FALLING, seed xor 0x1234L, ash, t, sample, 0f, top, size.width, height,
-            tint = tint, particleScale = scale, opacity = strength)
+            tint = tint, particleScale = scale, opacity = strength, diffuseMote = diffuse)
     }
 }

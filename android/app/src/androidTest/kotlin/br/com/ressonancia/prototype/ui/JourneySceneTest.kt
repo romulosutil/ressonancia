@@ -1,6 +1,13 @@
 package br.com.ressonancia.prototype.ui
 
+import br.com.ressonancia.core.model.CardAbilityId
+import br.com.ressonancia.core.model.PostFightLoanOffer
+import br.com.ressonancia.core.content.CollectionCatalogue
+import br.com.ressonancia.core.content.RulesetCatalogue
+import br.com.ressonancia.core.content.EraCatalogue
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.toPixelMap
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -18,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -101,7 +109,6 @@ class JourneySceneTest {
         compose.onNodeWithTag("journey-map").assertIsDisplayed()
         compose.onNodeWithTag("scene-option:opt_j2_caravana").assertIsDisplayed()
         compose.onNodeWithContentDescription("Ato 1, Taverna do Elo, concluído", useUnmergedTree = true).assertExists()
-        capture("solvarra-minimapa")
         compose.onNodeWithTag("journey-map").performClick()
         compose.onNodeWithTag("journey-map-expanded").assertIsDisplayed()
         compose.onNodeWithText("1 de 5 atos concluídos").assertIsDisplayed()
@@ -109,6 +116,7 @@ class JourneySceneTest {
         capture("solvarra-mapa-expandido")
         compose.onNodeWithText("Fechar").performClick()
         compose.onNodeWithTag("journey-map-expanded").assertDoesNotExist()
+        capture("solvarra-minimapa")
     }
 
     @Test fun volteriaTraversalCanBeSkippedAndReducedMotionFinishesImmediately() {
@@ -155,15 +163,82 @@ class JourneySceneTest {
         capture("volteria-minimapa")
     }
 
-    private fun capture(name: String) {
-        if (InstrumentationRegistry.getArguments().getString("visualCapture") != "true") return
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val output = File(context.getExternalFilesDir(null), "visual-map").apply { mkdirs() }
-        compose.waitForIdle()
-        // The native dialog window can still be appearing after Compose has laid out its content.
-        Thread.sleep(350)
-        val screenshot = deviceScreenshot()
-        File(output, "$name.png").outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Thread.sleep(700)
+    @Test fun postFightLoanSwitchesTheChosenTechniqueBeforeConfirmation() {
+        val base = AdventureEngine.createNewJourney("loan", "loan-test", 42L, GameMode.SOLO_BOT,
+            definition = JourneyCatalogue.volteria)
+        val cards = CollectionCatalogue.collectibleAbilities(HeroId.RHEN)
+            .filter { RulesetCatalogue.cardDefinitionOrNull(it)?.eraId ==
+                EraCatalogue.FUTURO_VOLTERIA }.take(2)
+        assertEquals(2, cards.size)
+        val adventure = base.copy(journey = base.journey!!.copy(phase = JourneyPhase.POST_FIGHT_LOAN_PICK,
+            pendingPostFightLoans = listOf(PostFightLoanOffer(HeroId.RHEN, cards))))
+        val confirmed = mutableListOf<CardAbilityId>()
+        compose.setContent {
+            RessonanciaTheme(VolteriaVisualTheme) {
+                JourneyPostFightLoanScreen(adventure, null, { confirmed += it }, {}, reducedMotion = true)
+            }
+        }
+        compose.onNodeWithTag("post-fight-loan-prompt").assertTextContains("1 das 2", substring = true)
+        for (card in cards) compose.onNodeWithTag("post-fight-loan-card:${card.name}").performScrollTo().performClick()
+        compose.onNodeWithTag("post-fight-loan-confirm:${cards.first().name}").assertDoesNotExist()
+        assertEquals(emptyList<CardAbilityId>(), confirmed)
+        compose.onNodeWithTag("post-fight-loan-confirm:${cards.last().name}").performClick()
+        assertEquals(listOf(cards.last()), confirmed)
     }
+
+    @Test fun fogFallsOffOnTheSoftwareCanvas() {
+        val image = androidx.compose.ui.graphics.ImageBitmap(96, 96)
+        val fog = JourneyFog(31f, androidx.compose.ui.graphics.Color.Cyan)
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(Density(1f),
+            androidx.compose.ui.unit.LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(image),
+            androidx.compose.ui.geometry.Size(96f, 96f)) {
+            translate(48f, 48f) { fog.draw(this, .25f, 1f) }
+        }
+        val pixels = image.toPixelMap()
+        org.junit.Assert.assertTrue(pixels[48, 48].alpha > .2f)
+        assertEquals(0f, pixels[0, 0].alpha, 0f)
+    }
+
+    @Test fun volteriaMapListsFutureActsAtLargeFont() {
+        val adventure = AdventureEngine.createNewJourney("map", "map-test", 42L, GameMode.SOLO_BOT,
+            definition = JourneyCatalogue.volteria)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                RessonanciaTheme(VolteriaVisualTheme) { JourneyMapDialog(adventure, reducedMotion = true, onDismiss = {}) }
+            }
+        }
+        compose.onNodeWithTag("journey-map-expanded").assertIsDisplayed()
+        compose.onNodeWithText("0 de ${JourneyCatalogue.volteria.acts.size} atos concluídos").assertIsDisplayed()
+        capture("volteria-mapa-expandido")
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        captureJourneyScreen(name)
+    }
+}
+
+internal fun captureJourneyScreen(name: String) {
+    if (InstrumentationRegistry.getArguments().getString("visualCapture") != "true") return
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val output = File(context.getExternalFilesDir(null), "visual-map").apply { mkdirs() }
+    // Dialogs finish appearing on the native window clock.
+    Thread.sleep(700)
+    repeat(6) {
+        val screenshot = deviceScreenshot()
+        // A newly attached test window can still contain only its dark clear color, below the system bars.
+        val sample = screenshot.getPixel(screenshot.width / 2, screenshot.height / 2)
+        val visible = (1..7).any { x -> (1..7).any { y ->
+            screenshot.getPixel(screenshot.width * x / 8, screenshot.height * y / 8) != sample
+        } }
+        if (visible) {
+            File(output, "$name.png").outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            screenshot.recycle()
+            return
+        }
+        screenshot.recycle()
+        Thread.sleep(150)
+    }
+    error("A janela de $name ainda estava vazia na captura")
 }
