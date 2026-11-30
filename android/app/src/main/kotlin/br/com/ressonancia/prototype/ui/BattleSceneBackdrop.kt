@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
+import br.com.ressonancia.prototype.ui.diorama.DioramaStaticBackdrop
 import kotlin.math.roundToInt
 
 /** Mantém a pintura e a perspectiva do piso fixas em relação ao palco. */
@@ -28,8 +30,20 @@ internal fun BattleSceneBackdrop(
     modifier: Modifier = Modifier,
     groundFraction: Float = .79f,
     reducedMotion: Boolean = true,
+    dioramaPlan: DioramaScenePlan? = null,
     camera: () -> Offset = { Offset.Zero }
 ) {
+    if (dioramaPlan != null) {
+        DioramaStaticBackdrop(
+            plan = dioramaPlan,
+            label = label,
+            groundY = groundY,
+            modifier = modifier,
+            reducedMotion = reducedMotion,
+            camera = camera
+        )
+        return
+    }
     val backgroundColor = LocalWorldVisualTheme.current.background
     val volteria = remember(resource) { VolteriaBackdrop.ofRes(resource) }
     val ground = remember(resource) { ArenaGround.of(resource) }
@@ -39,9 +53,18 @@ internal fun BattleSceneBackdrop(
         Modifier.drawWithCache {
             val baseline = (if (groundY > 0f) groundY else size.height * .52f).coerceIn(0f, size.height)
             val depth = (if (volteria != null) 46.dp else 55.dp).toPx()
-            val imageHeight = size.width / image.width * image.height
-            val imageStart = IntOffset(0, (baseline - imageHeight * groundFraction).roundToInt())
-            val imageSize = IntSize(size.width.roundToInt(), imageHeight.roundToInt())
+            val (imageStart, imageSize) = if (volteria != null) {
+                val coverScale = maxOf(size.width / image.width, size.height / image.height)
+                val dstW = (image.width * coverScale).roundToInt()
+                val dstH = (image.height * coverScale).roundToInt()
+                val dstX = ((size.width - dstW) / 2f).roundToInt()
+                val dstY = (baseline - dstH * groundFraction).coerceIn((size.height - dstH).coerceAtMost(0f), 0f).roundToInt()
+                IntOffset(dstX, dstY) to IntSize(dstW, dstH)
+            } else {
+                val imageHeight = size.width / image.width * image.height
+                IntOffset(0, (baseline - imageHeight * groundFraction).roundToInt()) to
+                    IntSize(size.width.roundToInt(), imageHeight.roundToInt())
+            }
             val cover = Brush.verticalGradient(listOf(backgroundColor.copy(alpha = .40f), Color.Transparent),
                 startY = 0f, endY = (baseline * .58f).coerceAtLeast(1f))
             val horizon = ArenaHorizonLight(size.width, size.height, baseline, lighting)

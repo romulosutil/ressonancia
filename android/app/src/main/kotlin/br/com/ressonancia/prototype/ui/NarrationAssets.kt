@@ -91,5 +91,59 @@ internal object NarrationAssets {
             NarrationLine(1304, 4504, "No alto da serra, o Sino do Alvorecer volta a soar."),
             NarrationLine(4784, 8432, "As cinzas assentam... e o elo de vocês segue mais forte."),
         )),
+        "v_estacao" to NarrationClip("v_estacao", R.raw.narr_v_estacao, 16000, listOf(
+            NarrationLine(0, 4437, "A Fenda deixa vocês numa estação que nenhum mapa de Solvarra conhece."),
+            NarrationLine(4717, 10755, "A chuva escorre pelo neon enquanto Rhen e Ilsa escutam o mesmo anúncio calmo: hoje é o dia perfeito."),
+            NarrationLine(11035, 15664, "Drones cercam o Mercado Suspenso, e um sinal de Lasca pulsa nos trilhos."),
+        )),
+        "v_avenida" to NarrationClip("v_avenida", R.raw.narr_v_avenida, 12700, listOf(
+            NarrationLine(0, 4011, "O viaduto corta a avenida sobre o leito seco de um rio antigo."),
+            NarrationLine(4291, 7811, "Um bonde de carga trava sob um enxame de drones."),
+            NarrationLine(8091, 12400, "Por baixo dos pilares, um túnel de manutenção zumbe com fios soltos."),
+        )),
+        "v_oficina" to NarrationClip("v_oficina", R.raw.narr_v_oficina, 14400, listOf(
+            NarrationLine(0, 4928, "Sob um toldo remendado, Maia conserta drones enquanto Teo vigia a escada."),
+            NarrationLine(5208, 10093, "Ninguém nesta oficina repete o dia perfeito: aqui, a cidade ainda lembra."),
+            NarrationLine(10373, 14021, "Há tempo para um só cuidado antes da Torre de Transmissão."),
+        )),
+        "v_torre" to NarrationClip("v_torre", R.raw.narr_v_torre, 12300, listOf(
+            NarrationLine(0, 5248, "A escadaria em espiral sobe rumo às antenas que espalham o mesmo dia pela cidade."),
+            NarrationLine(5528, 8579, "Na base, o Executor Cromo guarda o elevador."),
+            NarrationLine(8859, 11931, "No alto, três anéis giram fora de sintonia."),
+        )),
+        "v_coracao" to NarrationClip("v_coracao", R.raw.narr_v_coracao, 12700, listOf(
+            NarrationLine(0, 4757, "No centro da cidade, uma Lasca gigante pulsa dentro de um anel de luz."),
+            NarrationLine(5037, 8323, "A Aurora Perpétua repete que hoje é o dia perfeito."),
+            NarrationLine(8603, 12400, "Rhen e Ilsa reconhecem o anel do Sino no coração da Rede."),
+        )),
+        "v_circuito" to NarrationClip("v_circuito", R.raw.narr_v_circuito, 14000, listOf(
+            NarrationLine(0, 5056, "No túnel sob o viaduto, Ilsa redireciona os fios e Rhen solda os contatos."),
+            NarrationLine(5336, 10819, "Mas cada solda põe em curto o fio ao lado: soldem primeiro, redirecionem depois."),
+            NarrationLine(11099, 13637, "E, entre os cabos, algo antigo reluz."),
+        )),
+        "v_antenas" to NarrationClip("v_antenas", R.raw.narr_v_antenas, 10900, listOf(
+            NarrationLine(0, 3733, "Três anéis de antena giram engrenados no topo da torre."),
+            NarrationLine(4013, 6915, "Girar um anel faz o vizinho girar ao contrário."),
+            NarrationLine(7195, 10608, "Alinhem os três sinais antes que o Executor desperte."),
+        )),
+        "v_antenas_falha" to NarrationClip("v_antenas_falha", R.raw.narr_v_antenas_falha, 5000, listOf(
+            NarrationLine(0, 2347, "As antenas chiam uma última vez..."),
+            NarrationLine(2627, 4675, "O Executor Cromo desperta."),
+        )),
+        "v_fim" to NarrationClip("v_fim", R.raw.narr_v_fim, 12300, listOf(
+            NarrationLine(0, 2987, "Os anéis da Aurora Perpétua se apagam um a um."),
+            NarrationLine(3267, 7939, "Pela primeira vez em muito tempo, Voltéria amanhece num dia diferente."),
+            NarrationLine(8219, 11952, "E o elo de vocês atravessa o tempo inteiro outra vez."),
+        )),
+        "prologo_solvarra" to NarrationClip("prologo_solvarra", R.raw.narr_prologo_solvarra, 20100, listOf(
+            NarrationLine(0, 5227, "O Sino do Alvorecer rachou no alto da serra, soltando cinzas e Ecos sobre Solvarra."),
+            NarrationLine(5507, 13400, "Rhen, ferreiro da brasa, e Ilsa, guardiã do gelo, descobrem que suas Faíscas só despertam o Supremo quando agem em sintonia."),
+            NarrationLine(13680, 19760, "Unidos pela Ponte e pelo Elo, atravessem os cinco atos e enfrentem Kael no Portão de Cinzas."),
+        )),
+        "prologo_volteria" to NarrationClip("prologo_volteria", R.raw.narr_prologo_volteria, 17800, listOf(
+            NarrationLine(0, 5504, "Uma Fenda no tempo lança Rhen e Ilsa séculos à frente, nas ruas de neon de Voltéria."),
+            NarrationLine(5784, 11565, "Aqui, a Rede apaga memórias num eterno dia perfeito, e cada turno carrega a Sobrecarga."),
+            NarrationLine(11845, 17435, "No Coração da Rede, a Aurora Perpétua guarda a Lasca que um dia foi o Sino do Alvorecer."),
+        )),
     )
 }

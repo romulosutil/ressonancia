@@ -84,8 +84,8 @@ class VisualPlanningAndNarrationTest {
     }
 
     @Test fun captionCuesAreMonotonicAndStayInsideEachPackagedClip() {
-        // 7 classic clips + 10 journey clips (0.5.0: one per act, the Provas, the blessing and the end).
-        assertEquals(17, NarrationAssets.clips.size)
+        // 7 classic clips + 10 Solvarra journey clips + 9 Voltéria clips + 2 prologues.
+        assertEquals(28, NarrationAssets.clips.size)
         NarrationAssets.clips.values.forEach { clip ->
             var previousEnd = 0
             assertTrue(clip.lines.isNotEmpty())

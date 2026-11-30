@@ -45,6 +45,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.ui.diorama.DioramaSceneComposer
+import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
 import br.com.ressonancia.prototype.ui.vfx.vfxTwoFrameFlash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,6 +73,7 @@ internal fun BattlePlaybackScreen(
     publicPartnerHand: List<PartnerCardPublicView>? = null,
     journeySceneId: String? = null,
     sharedBackdrop: Boolean = false,
+    dioramaPlanOverride: DioramaScenePlan? = null,
     playbackActive: Boolean = true,
     onBackdropCamera: ((() -> Offset) -> Unit)? = null,
     autoAdvanceNormalTurns: Boolean = true
@@ -94,7 +97,11 @@ internal fun BattlePlaybackScreen(
     var playedBeat by remember(result.resultId, index) { mutableIntStateOf(-1) }
     var windupPlayed by remember(result.resultId, index) { mutableStateOf(false) }
     val cues = remember(result.resultId, index) { frame?.let { enemyFrameCues(it) } ?: EnemyFrameCues() }
-    val cutInDuration = if (reduced) 400 else TECHNIQUE_CUT_IN_DURATION_MS.toInt()
+    val cutInDuration = when {
+        reduced -> 400
+        cutIn?.isHeroHighlight == true || cutIn?.isEnemySpecial == true -> TECHNIQUE_CUT_IN_DURATION_MS.toInt()
+        else -> TECHNIQUE_CUT_IN_COMPACT_DURATION_MS.toInt()
+    }
     val duration = ((frame?.durationMs ?: 1) * cues.slowMotion).toInt()
         .coerceAtLeast(if (cutIn != null) cutInDuration else 1)
     val bannerDuration = if (reduced) cutInDuration.toFloat() else
@@ -181,7 +188,9 @@ internal fun BattlePlaybackScreen(
         }
         if (!windupPlayed) {
             cues.windup?.let(latestSfx)
-            cutIn?.let { tacticalSfx(BattleSound(BattleSoundKind.CUT_IN, heroSignature(it.heroId), it.rank, frameIndex = index)) }
+            cutIn?.takeIf { it.isHeroHighlight || it.isEnemySpecial }?.let {
+                tacticalSfx(BattleSound(BattleSoundKind.CUT_IN, heroSignature(it.heroId), it.rank, frameIndex = index))
+            }
             windupPlayed = true
         }
         if (reduced) playThrough(0)
@@ -246,8 +255,11 @@ internal fun BattlePlaybackScreen(
             }
         }) {
             val backdropRes = world.assets.combatBackdropRes(state.enemies, journeySceneId)
+            val dioramaPlan = dioramaPlanOverride ?: remember(backdropRes, state.combatId, state.enemies) {
+                DioramaSceneComposer.planFor(backdropRes, state.enemies, state.combatId)
+            }
             if (!sharedBackdrop) BattleSceneBackdrop(backdropRes, null, groundBaseline, Modifier.fillMaxSize(),
-                world.assets.combatGroundFraction(backdropRes), reduced, backdropCamera)
+                world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan, backdropCamera)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .70f), world.background.copy(alpha = .13f), world.background.copy(alpha = .94f)))))
             PhaseWarmGrade(state.enemies.any { it.isAlive && it.isPhase2 }, Modifier.fillMaxSize(), phaseGradeTintOf(state.enemies))
             arenaThreatTint(state, world.danger)?.let { tint ->
@@ -298,6 +310,7 @@ internal fun BattlePlaybackScreen(
                             progress = progress, playbackMode = !isVictoryComplete, motionRunning = playbackActive && (isPlaying || frame == null) && !showDetails,
                             onGroundBaseline = { if (!sharedBackdrop && groundBaseline == 0f && it > 0f) groundBaseline = it },
                             ambient = world.assets.ambientParticleStyle(backdropRes), backdropRes = backdropRes,
+                            dioramaPlan = dioramaPlan,
                             slowMotion = cues.slowMotion / speedMultiplier.coerceAtLeast(1),
                             telegraphs = false, bossBarInStage = !bossInHeader, bossAttackPoses = true, hitCount = hitCount,
                             replayAnchors = replayAnchors,

@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.*
 import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.ui.diorama.DioramaMidPropsLayer
+import br.com.ressonancia.prototype.ui.diorama.DioramaNearFrameLayer
+import br.com.ressonancia.prototype.ui.diorama.DioramaSceneComposer
+import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
 import kotlin.math.*
 import kotlinx.coroutines.launch
 
@@ -99,12 +103,16 @@ internal fun BattlefieldStage(
     visualOverlay: (@Composable BoxScope.() -> Unit)? = null,
     completionVictory: Boolean? = null,
     replayAnchors: BattleOverlayAnchors? = null,
-    victoryCelebration: Boolean = false
+    victoryCelebration: Boolean = false,
+    dioramaPlan: DioramaScenePlan? = null
 ) {
     val world = LocalWorldVisualTheme.current
     val rules = RulesetCatalogue.configFor(state)
     val resource = backdropRes ?: world.assets.combatBackgroundRes(state.enemies)
-    val lighting = ArenaLighting.of(resource)
+    val activeDiorama = dioramaPlan ?: remember(resource, state.combatId, state.enemies) {
+        DioramaSceneComposer.planFor(resource, state.enemies, state.combatId)
+    }
+    val lighting = activeDiorama?.mood?.lighting ?: ArenaLighting.of(resource)
     val groundMaterial = floor ?: ArenaGround.of(resource)
     val arrivalEnabled = playEnemyArrival && !reducedMotionEnabled && frame == null
     val screenHeight = LocalConfiguration.current.screenHeightDp
@@ -150,6 +158,7 @@ internal fun BattlefieldStage(
     val telegraph = if (telegraphs) specialTelegraph(state.enemies) else null
     val threat = arenaThreatTint(state, world.danger)
     val ambientStyle = when {
+        activeDiorama != null -> activeDiorama.mood.ambientStyle
         groundMaterial == ArenaGround.GRID -> AmbientParticleStyle.GRID
         lighting == ArenaLighting.RUINS -> AmbientParticleStyle.DUST
         ambient != AmbientParticleStyle.NONE -> ambient
@@ -259,6 +268,34 @@ internal fun BattlefieldStage(
                         onDrawBehind { reaction.draw(this, contact, radius, progress()) }
                     })
                 }
+                if (!victoryCelebration && activeDiorama != null) {
+                    val rearFootY = feetFor(EnemyGroundPose(0.5f, EnemySceneTuning.rearGroundY), boss = false)
+                    val frontFootY = feetFor(EnemyGroundPose(0.5f, EnemySceneTuning.frontGroundY), boss = false)
+                    val unitHeightDp = enemyGroundSpace * EnemySceneTuning.spriteHeightFraction * 1.25f
+                    val propReflection = draggedElement?.takeIf { isValidHover } ?: floorImpact?.tint
+                    DioramaMidPropsLayer(
+                        plan = activeDiorama,
+                        artWidth = artWidth,
+                        rearFootY = rearFootY,
+                        frontFootY = frontFootY,
+                        unitHeightDp = unitHeightDp,
+                        lighting = lighting,
+                        reflection = propReflection,
+                        reducedMotion = reducedMotionEnabled,
+                        cameraStrength = cameraStrength,
+                        cameraFocus = cameraFocus,
+                        effectProgress = progress,
+                        shakeX = { if (replayAnchors != null && enemyAttack != null) 0f else shakeX.value },
+                        shakeY = { if (replayAnchors != null && enemyAttack != null) 0f else shakeY.value }
+                    )
+                    DioramaNearFrameLayer(
+                        plan = activeDiorama,
+                        reducedMotion = reducedMotionEnabled,
+                        cameraStrength = cameraStrength,
+                        cameraFocus = cameraFocus,
+                        effectProgress = progress
+                    )
+                }
                 if (!victoryCelebration) state.enemies.forEachIndexed { index, enemy ->
                     key(enemy.instanceId) {
                         val ground = enemyGroundPose(index, state.enemies.size)
@@ -341,7 +378,7 @@ internal fun BattlefieldStage(
                         EnemySceneSprite(enemy, ground, idleClock, recoil, highlightedEnemyId == enemy.instanceId,
                             isValidHover, enemy.instanceId in selectableEnemyIds, onEnemyClick?.let { { it(enemy.instanceId) } },
                             placement = placement,
-                            modifier = placement.zIndex(BattleLayer.SPRITES + (if (attacking) 1f else 0f) + ground.depth * .1f).onGloballyPositioned {
+                            modifier = placement.zIndex(BattleLayer.SPRITES + (if (attacking) .55f else 0f) + ground.depth * .25f).onGloballyPositioned {
                                 record("enemy:${enemy.instanceId}", it)
                                 reportEnemyDropBounds(enemy)
                                 if (index == 0) {

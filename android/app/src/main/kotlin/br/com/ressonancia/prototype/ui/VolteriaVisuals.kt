@@ -93,11 +93,11 @@ internal class VolteriaBackdropPainter(private val backdrop: VolteriaBackdrop) :
     override fun DrawScope.onDraw() = drawVolteriaBackdrop(backdrop, size.height * VolteriaBackdrop.HORIZON)
 }
 
-/** The painter of a backdrop resource: Voltéria's drawn in Compose ([VolteriaBackdropPainter]), any other the resource itself. */
+/** The painter of a backdrop resource: Voltéria uses its painted 2:3 arena directly, any other uses the resource itself. */
 @Composable
 internal fun backdropPainter(res: Int): Painter {
-    val volteria = VolteriaBackdrop.ofRes(res) ?: return painterResource(res)
-    return remember(volteria) { VolteriaBackdropPainter(volteria) }
+    val volteria = VolteriaBackdrop.ofRes(res)
+    return painterResource(volteria?.combatPainting ?: res)
 }
 
 private fun DrawScope.neon(color: Color, start: Offset, end: Offset, width: Float, glow: Float = .22f) {
@@ -280,9 +280,9 @@ internal class TintedPainter(private val delegate: Painter, private val filter: 
 internal object VolteriaEnemyTints {
     private val p = VolteriaPalette
     val byKind: Map<EnemyKind, EnemyTint> = mapOf(
-        EnemyKind.DRONE_VARREDURA to EnemyTint(p.Indigo, p.Cyan, glow = p.Cyan, ring = p.Cyan),
-        EnemyKind.SEGURANCA_CROMADO to EnemyTint(p.Asphalt, p.Chrome, glow = p.Cyan, ring = p.Cyan),
-        EnemyKind.EXECUTOR_CROMO to EnemyTint(p.Indigo, p.Chrome, glow = p.Magenta, ring = p.Magenta),
-        EnemyKind.AURORA_PERPETUA to EnemyTint(p.Indigo, lerp(p.Magenta, p.Chrome, .35f), glow = p.Cyan, ring = p.Magenta)
+        EnemyKind.DRONE_VARREDURA to EnemyTint(Color(0xFF1E2946), Color(0xFF9DF6FF), glow = p.Cyan, ring = p.Cyan),
+        EnemyKind.SEGURANCA_CROMADO to EnemyTint(Color(0xFF232C3D), Color(0xFFE3EEF8), glow = p.Cyan, ring = p.Cyan),
+        EnemyKind.EXECUTOR_CROMO to EnemyTint(Color(0xFF261E42), Color(0xFFF2E6FA), glow = p.Magenta, ring = p.Magenta),
+        EnemyKind.AURORA_PERPETUA to EnemyTint(Color(0xFF28193E), Color(0xFFFFB8E6), glow = p.Cyan, ring = p.Magenta)
     )
 }

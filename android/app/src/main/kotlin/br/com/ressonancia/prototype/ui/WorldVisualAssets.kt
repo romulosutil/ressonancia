@@ -130,9 +130,14 @@ object SolvarraVisualAssets : WorldVisualAssets {
         "portao_de_cinzas" -> R.drawable.bg_kael_arena_v2
         else -> homeBackgroundRes
     }
-    override fun combatGroundFraction(backgroundRes: Int): Float = when (backgroundRes) {
-        R.drawable.bg_ato2_estrada_brasas, R.drawable.bg_ato3_acampamento, R.drawable.bg_ato4_ruinas_sentinela -> .60f
-        R.drawable.bg_kael_arena_v2, R.drawable.bg_vila_combat, R.drawable.bg_rastros_combat -> .68f
+    override fun combatGroundFraction(backgroundRes: Int): Float = when {
+        VolteriaBackdrop.ofRes(backgroundRes) != null -> .62f
+        backgroundRes == R.drawable.bg_ato2_estrada_brasas ||
+            backgroundRes == R.drawable.bg_ato3_acampamento ||
+            backgroundRes == R.drawable.bg_ato4_ruinas_sentinela -> .60f
+        backgroundRes == R.drawable.bg_kael_arena_v2 ||
+            backgroundRes == R.drawable.bg_vila_combat ||
+            backgroundRes == R.drawable.bg_rastros_combat -> .68f
         else -> .79f
     }
     override fun journeyCombatBackgroundRes(sceneId: String): Int? = actArtBackgroundRes(sceneId)

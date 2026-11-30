@@ -51,11 +51,8 @@ internal class ArenaFloorSketch(height: Float, footY: Float, ground: ArenaGround
         1f to dark.copy(alpha = .63f),
         startY = horizon, endY = height
     )
-    private val reflection = if (grid) VolteriaFloorLight() else null
-
     fun draw(scope: DrawScope, width: Float) = with(scope) {
         drawRect(contrast, Offset(0f, horizon), Size(width, floorHeight))
-        reflection?.draw(this, width, horizon, floorHeight)
     }
 }
 

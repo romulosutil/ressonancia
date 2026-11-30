@@ -53,6 +53,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
+import br.com.ressonancia.prototype.ui.diorama.DioramaSceneComposer
+import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
@@ -92,13 +94,16 @@ fun CombatScreen(
     val scene = pendingPlayback?.presentationStartState ?: combat
     val backdropRes = world.assets.combatBackdropRes(scene.enemies, journeySceneId)
     val backdropLabel = world.assets.combatScenarioLabel(scene.enemies, journeySceneId)
+    val dioramaPlan = remember(backdropRes, combat.combatId, scene.enemies) {
+        DioramaSceneComposer.planFor(backdropRes, scene.enemies, combat.combatId)
+    }
     val display = LocalConfiguration.current
     val backdropCamera = remember(pendingPlayback?.resultId) { mutableStateOf<() -> Offset>({ Offset.Zero }) }
     var groundBaseline by remember(combat.combatId, display.screenWidthDp, display.screenHeightDp, display.fontScale) { mutableFloatStateOf(0f) }
 
     Box(Modifier.fillMaxSize().background(world.background)) {
         BattleSceneBackdrop(backdropRes, backdropLabel, groundBaseline, Modifier.fillMaxSize(),
-            world.assets.combatGroundFraction(backdropRes), reduced) { backdropCamera.value() }
+            world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan) { backdropCamera.value() }
         AnimatedContent(
             targetState = pendingPlayback?.resultId,
             transitionSpec = { gameSceneTransition(reduced, 200, if (targetState == null) -1 else 1, animateSize = false) },
@@ -127,12 +132,13 @@ fun CombatScreen(
                         publicPartnerHand = remote?.playbackPartnerHand,
                         journeySceneId = journeySceneId,
                         sharedBackdrop = true,
+                        dioramaPlanOverride = dioramaPlan,
                         onBackdropCamera = { backdropCamera.value = it },
                         playbackActive = isInteractive
                     )
                 } else {
                     CombatPlanningScreen(visibleState, viewModel, onPlaySoundCue, remote, onEnemyEntranceShown,
-                        reduced, isInteractive) { if (isInteractive && groundBaseline == 0f && it > 0f) groundBaseline = it }
+                        reduced, isInteractive, dioramaPlan) { if (isInteractive && groundBaseline == 0f && it > 0f) groundBaseline = it }
                 }
             }
         }
@@ -148,6 +154,7 @@ private fun CombatPlanningScreen(
     onEnemyEntranceShown: (String) -> Unit,
     reduced: Boolean,
     sceneActive: Boolean,
+    dioramaPlan: DioramaScenePlan?,
     onGroundBaseline: (Float) -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
@@ -533,7 +540,7 @@ private fun CombatPlanningScreen(
                     motionRunning = arenaMotionRunning,
                     onGroundBaseline = onGroundBaseline,
                     ambient = world.assets.ambientParticleStyle(backgroundRes),
-                    backdropRes = backgroundRes, draggedElement = draggedElement, partnerArmed = partnerArmed,
+                    backdropRes = backgroundRes, dioramaPlan = dioramaPlan, draggedElement = draggedElement, partnerArmed = partnerArmed,
                     playEnemyArrival = newEncounter && boss == null,
                     onEnemyBounds = { id, bounds -> targetBounds["enemy:$id"] = bounds },
                     highlightedEnemyId = (hoveredDrop as? CombatDropDestination.Enemy)?.instanceId,
@@ -647,11 +654,10 @@ private fun CombatPlanningScreen(
                         Box(Modifier.weight(1f)) {
                             if (tip != null && targetSlot == null) {
                                 FirstMatchTipPrompt(tip, viewModel::acknowledgeFirstMatchTip, viewModel::dismissFirstMatchTips)
-                            } else if (!activeHero.isFallen && (remote?.canEdit ?: true)) {
+                            } else if (targetSlot != null && !activeHero.isFallen && (remote?.canEdit ?: true)) {
                                 Text(when (val slot = targetSlot) {
                                     -1 -> "Mover grátis · escolha uma carta"
-                                    null -> if (currentPlan.normalizedPaidActions().all { it.verb != ActionVerb.PASS }) "Plano pronto" else "Toque uma carta"
-                                    else -> "Ação ${slot + 1} · escolha uma carta"
+                                    else -> "Ação ${(slot ?: 0) + 1} · escolha uma carta"
                                 }, color = world.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }

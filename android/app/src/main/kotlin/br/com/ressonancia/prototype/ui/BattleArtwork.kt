@@ -75,6 +75,9 @@ internal fun prepareBattleArtwork(
             add(assets.primaryButtonRes)
             add(assets.slatePanelRes)
             add(VolteriaBackdrop.ofRes(background)?.combatPainting ?: background)
+            if (br.com.ressonancia.prototype.ui.diorama.DioramaRuinsCatalogue.isRuinsBackdrop(background)) {
+                addAll(br.com.ressonancia.prototype.ui.diorama.DioramaRuinsCatalogue.drawableResSet)
+            }
             for (hero in HeroId.entries) add(assets.heroPortraitRes(hero))
             addAll(br.com.ressonancia.prototype.ui.vfx.VFX_SPRITE_DRAWABLE_RES)
             addAll(br.com.ressonancia.prototype.ui.vfx.ROLE_ICON_PAINTED_RES)

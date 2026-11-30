@@ -1,15 +1,14 @@
 # Links de teste — Ressonância (`br.com.ressonancia.game`)
 
-Arquivo local, sem senhas. Atualizado em `26/11/2026` após o envio do build 52.
+Arquivo local, sem senhas. Atualizado em `30/11/2026` após a publicação interna do build 67.
 
 ## Teste interno (ativo)
 
-- **Versão:** `50 (0.7.0-beta.2)`, publicada em `26/11/2026 01:04` (horário da Console), status **"Disponível para testadores internos"**, já instalada e verificada via Play Store no Galaxy S25 Ultra (`SM-S938B`).
+- **Versão ativa em 30/11:** `67 (0.7.0-beta.19)`, com status **Disponível para testadores internos**. A Play Store atualizou o Galaxy S25 Ultra de 52 para 67, e o release passou pelo teste de combate e retomada. [Versão no Console](https://play.google.com/console/u/0/developers/6759171071905571011/app/4972098522465445094/tracks/4701719484739638521/releases/3/details) · [Evidências do teste](../evidencias-0.7.0/beta19-play-console.md)
 - **Testadores:** lista de e-mails **"Autor"** (1 conta: a do autor). A lista "Teste fechado MVP" **não** foi marcada.
 - **Link de participação (web e Android):** https://play.google.com/apps/internaltest/4701719484739638521
   - Abra o link no navegador ou no Android **logado na conta do autor**, toque em "Aceitar convite" e depois em "Baixar no Google Play".
   - A Console mostra um único link ("Participar na Web"); no Android, o mesmo link abre a página de aceite e leva à Play Store.
-- **Nome temporário até a conclusão da primeira revisão:** `br.com.ressonancia.game (unreviewed)`.
 - **Página da loja depois do aceite:** https://play.google.com/store/apps/details?id=br.com.ressonancia.game
 
 ## Teste fechado — Alpha (ativo para a lista Autor)

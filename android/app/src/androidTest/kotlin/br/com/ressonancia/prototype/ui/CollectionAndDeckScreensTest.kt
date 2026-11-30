@@ -169,7 +169,7 @@ class CollectionAndDeckScreensTest {
         compose.setContent { DeckHost(HeroId.entries) }
         captureJourneyScreen("deck")
         assertNeedsNoScroll("deck-scroll")
-        for (tag in listOf("deck-tab:RHEN", "deck-tab:ILSA", "deck-bridge", "deck-synergy-panel", "deck-confirm", "deck-card:IMPACTO_ALVORECER"))
+        for (tag in listOf("deck-tab:RHEN", "deck-tab:ILSA", "deck-bridge", "deck-synergy-toggle", "deck-confirm", "deck-card:IMPACTO_ALVORECER"))
             compose.onNodeWithTag(tag).assertIsDisplayed()
         compose.onNodeWithTag("deck-confirm").assertIsEnabled().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("deck-card:IMPACTO_ALVORECER").assertHeightIsAtLeast(48.dp)
@@ -199,6 +199,8 @@ class CollectionAndDeckScreensTest {
 
     @Test fun synergyPanelUpdatesWhenTheDeckChanges() {
         compose.setContent { DeckHost(HeroId.entries) }
+        compose.onNodeWithTag("deck-synergy-panel").assertDoesNotExist()
+        compose.onNodeWithTag("deck-synergy-toggle").performClick()
         compose.onNodeWithTag("deck-synergy-panel").assertIsDisplayed()
         val linked = compose.onNodeWithTag("deck-card:IMPACTO_ALVORECER").fetchSemanticsNode()
         assertTrue(linked.config[SemanticsProperties.ContentDescription].any { it.contains("em sinergia com Ilsa") })

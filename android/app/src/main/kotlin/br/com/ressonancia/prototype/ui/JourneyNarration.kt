@@ -3,7 +3,9 @@ package br.com.ressonancia.prototype.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,11 +35,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.ressonancia.core.adventure.JourneyDirector
+import br.com.ressonancia.core.content.EraCatalogue
 import br.com.ressonancia.core.model.AdventureState
 import br.com.ressonancia.core.model.JourneyPhase
 import br.com.ressonancia.core.model.PuzzleKind
@@ -58,35 +62,41 @@ internal data class NarrationHooks(
     val onToggle: (Boolean) -> Unit = {}
 )
 
-/** Act scene id of the journey (JourneyAct.sceneId) -> its narration clip (provas-e-bencaos-0.5 section 4). */
+/** Act scene id of the journey (JourneyAct.sceneId) -> its narration clip (Presente and Voltéria). */
 internal fun journeySceneClipId(sceneId: String): String? = when (sceneId) {
     "taverna_do_elo" -> "j_taverna"
     "estrada_das_brasas" -> "j_estrada"
     "acampamento" -> "j_acampamento"
     "ruinas_da_sentinela" -> "j_ruinas"
     "portao_de_cinzas" -> "j_portao"
+    "volteria_estacao" -> "v_estacao"
+    "volteria_avenida_neon" -> "v_avenida"
+    "volteria_oficina_maia" -> "v_oficina"
+    "volteria_torre_transmissao" -> "v_torre"
+    "volteria_coracao_rede" -> "v_coracao"
     else -> null
 }
 
 /**
- * The clip a journey step speaks: the act scene, the Prova intro (the seals' failure line once the turns ran out), the blessing pick
- * and the end. Loan, merchant, deck and fight have no voice. B4.10: the recorded voice is the Presente's; an act of another era
- * (Voltéria) has no clip, so its scene, its Provas (the Circuito and the Antenas, not the swamp and the seals) and its end show only the
- * caption, with no voice button. The blessing pick speaks of no place and keeps its clip.
+ * The clip a journey step speaks: the act scene, the Prova intro (or failure line once the turns ran out), the blessing pick
+ * and the end, across both Presente (Solvarra) and Futuro (Voltéria).
  */
 internal fun journeyNarrationClipId(adventure: AdventureState): String? {
     val journey = adventure.journey ?: return null
-    val presente = adventure.journeyEraId()?.let { it == br.com.ressonancia.core.content.EraCatalogue.PRESENTE } ?: true
-    if (!presente && journey.phase != JourneyPhase.PERK_PICK) return null
+    val presente = (adventure.journeyEraId() ?: EraCatalogue.PRESENTE) == EraCatalogue.PRESENTE
     return when (journey.phase) {
         JourneyPhase.SCENE -> journeySceneClipId(JourneyDirector.currentAct(adventure).sceneId)
         JourneyPhase.PUZZLE -> when (journey.puzzle?.kind) {
-            PuzzleKind.PANTANO -> "j_pantano"
-            PuzzleKind.SELOS -> if (JourneyDirector.currentPuzzle(adventure, withHint = false)?.mustGiveUp == true) "j_selos_falha" else "j_selos"
+            PuzzleKind.PANTANO -> if (presente) "j_pantano" else "v_circuito"
+            PuzzleKind.SELOS -> if (JourneyDirector.currentPuzzle(adventure, withHint = false)?.mustGiveUp == true) {
+                if (presente) "j_selos_falha" else "v_antenas_falha"
+            } else {
+                if (presente) "j_selos" else "v_antenas"
+            }
             null -> null
         }
         JourneyPhase.PERK_PICK -> "j_bencao"
-        JourneyPhase.FINISHED -> "j_fim"
+        JourneyPhase.FINISHED -> if (presente) "j_fim" else "v_fim"
         JourneyPhase.LOAN_PICK, JourneyPhase.POST_FIGHT_LOAN_PICK, JourneyPhase.MERCHANT, JourneyPhase.DECK, JourneyPhase.COMBAT -> null
     }
 }
@@ -158,27 +168,104 @@ internal fun rememberNarrationPlayhead(
  * classic scenes. Speaks [clipId] when the screen opens and stops when it leaves. Without a clip, only [captionOnlyPt] (if any).
  */
 @Composable
+internal fun JourneyNarratorCard(
+    narrator: JourneyNarrator,
+    modifier: Modifier = Modifier,
+    captionColor: androidx.compose.ui.graphics.Color = LocalWorldVisualTheme.current.text,
+    maxCaptionLines: Int = 3
+) {
+    val world = LocalWorldVisualTheme.current
+    GameSurface(
+        color = world.background.copy(alpha = .86f),
+        shape = GameShapes.Panel,
+        border = BorderStroke(1.dp, world.accent.copy(alpha = .55f)),
+        contentPadding = 8.dp,
+        modifier = modifier.fillMaxWidth().testTag("journey-narrator")
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "NARRADOR",
+                color = world.accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            JourneyNarratorCaption(
+                narrator = narrator,
+                modifier = Modifier.fillMaxWidth(),
+                color = captionColor,
+                maxLines = maxCaptionLines,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+        }
+    }
+}
+
+@Composable
 internal fun JourneyNarratorBar(
     sceneKey: String,
     clipId: String?,
     hooks: NarrationHooks,
     modifier: Modifier = Modifier,
     captionColor: androidx.compose.ui.graphics.Color = LocalWorldVisualTheme.current.text,
-    maxCaptionLines: Int = 2,
-    /** B4.10: the caption shown alone (no voice, no play button or "Voz") when the step has no clip; null shows nothing then. */
+    maxCaptionLines: Int = 3,
+    /** Fallback caption when a step has no voice clip; null shows nothing then. */
     captionOnlyPt: String? = null
 ) {
+    val world = LocalWorldVisualTheme.current
     val narrator = rememberJourneyNarrator(sceneKey, clipId, hooks)
     if (narrator == null) {
-        if (captionOnlyPt != null) Text("“$captionOnlyPt”", color = captionColor, fontSize = 13.sp, lineHeight = 17.sp, fontStyle = FontStyle.Italic,
-            maxLines = maxCaptionLines + 2, overflow = TextOverflow.Ellipsis,
-            modifier = modifier.fillMaxWidth().testTag("narrator-caption-only"))
+        if (captionOnlyPt != null) {
+            GameSurface(
+                color = world.background.copy(alpha = .86f),
+                shape = GameShapes.Panel,
+                border = BorderStroke(1.dp, world.accent.copy(alpha = .45f)),
+                contentPadding = 8.dp,
+                modifier = modifier.fillMaxWidth()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("NARRADOR", color = world.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(
+                        "“$captionOnlyPt”",
+                        color = captionColor,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontStyle = FontStyle.Italic,
+                        maxLines = maxCaptionLines + 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().testTag("narrator-caption-only")
+                    )
+                }
+            }
+        }
         return
     }
-    Row(modifier.fillMaxWidth().testTag("journey-narrator"), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        JourneyNarratorCaption(narrator, Modifier.weight(1f).heightIn(min = 34.dp).padding(end = 2.dp), captionColor, maxCaptionLines)
-        JourneyNarratorControls(narrator)
+    GameSurface(
+        color = world.background.copy(alpha = .86f),
+        shape = GameShapes.Panel,
+        border = BorderStroke(1.dp, world.accent.copy(alpha = .55f)),
+        contentPadding = 8.dp,
+        modifier = modifier.fillMaxWidth().testTag("journey-narrator")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("NARRADOR", color = world.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                JourneyNarratorCaption(
+                    narrator = narrator,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
+                    color = captionColor,
+                    maxLines = maxCaptionLines,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            }
+            JourneyNarratorControls(narrator, compactVoice = true)
+        }
     }
 }
 

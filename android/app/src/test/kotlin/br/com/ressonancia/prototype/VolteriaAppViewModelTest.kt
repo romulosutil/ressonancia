@@ -499,7 +499,7 @@ class VolteriaAppViewModelTest {
             snapshot.cells.flatMap { c -> SwampPower.entries.map { swampCellDescriptionPt(c, it, snapshot.terms) } }
         for (t in texts) for (w in swampWords) assertFalse("\"$w\" em: $t", t.lowercase().contains(w))
         assertTrue(swampStatusPt(snapshot), swampStatusPt(snapshot).contains("Entrada"))
-        assertNull("a Prova de Voltéria não tem voz", journeyNarrationClipId(circuit))
+        assertEquals("v_circuito", journeyNarrationClipId(circuit))
 
         val antennas = atPuzzle(3, "opt_v4_antenas")
         val rings = JourneyDirector.currentPuzzle(antennas, HeroId.RHEN, withHint = true)!!
@@ -509,22 +509,22 @@ class VolteriaAppViewModelTest {
         assertTrue(sentence, sentence.contains("anel"))
         assertEquals("sinal no topo", sealPositionPt(0, rings.terms.sealPt))
         assertEquals("selo no topo", sealPositionPt(0))
-        assertNull(journeyNarrationClipId(antennas))
+        assertEquals("v_antenas", journeyNarrationClipId(antennas))
     }
 
-    @Test fun volteriaActsWithoutAClipShowOnlyTheCaptionAndThePresenteKeepsItsVoice() {
+    @Test fun volteriaActsUseTheirOwnVoiceClipsJustLikePresente() {
         val volteria = AdventureEngine.createNewJourney("adv_voz", "s", 1L, GameMode.SOLO_BOT, HeroId.RHEN, JourneyCatalogue.volteria,
             RulesetCatalogue.localJourneyRuleset, provasEnabled = true)
-        assertNull(journeyNarrationClipId(volteria))
+        assertEquals("v_estacao", journeyNarrationClipId(volteria))
         val presente = AdventureEngine.createNewJourney("adv_voz_p", "s", 1L, GameMode.SOLO_BOT, HeroId.RHEN, JourneyCatalogue.world1,
             RulesetCatalogue.localJourneyRuleset, provasEnabled = true)
         assertEquals("j_taverna", journeyNarrationClipId(presente))
-        // O fim de Voltéria não fala "Kael caiu".
+        // O fim de Voltéria tem seu próprio clipe e não fala "Kael caiu".
         val last = advance(JourneyCatalogue.volteria, volteriaRoute) { it.journey!!.actIndex == 4 && it.journey!!.phase == JourneyPhase.COMBAT }
         val end = JourneyDirector.confirmVictory(last.copy(activeCombat = last.activeCombat!!.copy(phase = CombatPhase.VICTORY)), "fx_fim",
             RulesetCatalogue.configFor(last))
         assertEquals(JourneyPhase.FINISHED, end.journey!!.phase)
-        assertNull(journeyNarrationClipId(end))
+        assertEquals("v_fim", journeyNarrationClipId(end))
     }
 
     @Test fun theEndListsTheProvasOfVolteriaInTheirOwnWords() {

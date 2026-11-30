@@ -28,9 +28,7 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.CardActionEvaluation
-import br.com.ressonancia.core.rules.CardPlayTargets
 import br.com.ressonancia.core.rules.GameEngine
-import br.com.ressonancia.core.rules.PlayTargetKind
 
 /** Summary only. New plays always come from a card and a legal target. */
 @Composable
@@ -102,17 +100,36 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
     }
 }
 
+internal fun quickCardEffectSummaryPt(stack: HandStack, rules: RulesetConfig, options: CardActionEvaluation): String {
+    val rankSpec = RulesetCatalogue.cardDefinition(stack.abilityId, rules).spec(options.rank)
+    val firstEnemy = options.enemyTargetPreviews.firstOrNull()
+    val hit = firstEnemy?.predictedReceivedDamage
+    if (hit != null && hit > 0 && rankSpec.baseDamage > 0) {
+        val extras = buildList {
+            val sync = firstEnemy.syncDamage
+            if (sync != null && sync > hit) add("+$sync c/ sinc.")
+            if (firstEnemy.removesGuardBeforeHit) add("quebra Guarda")
+            val tag = conciseDamageMechanicTagPt(stack.abilityId, options.rank, rules)
+            if (tag != null && !firstEnemy.removesGuardBeforeHit) add(tag)
+            else if (tag != null) {
+                val stripped = tag.replace("quebra Guarda, ", "").replace("quebra Guarda", "").trim()
+                if (stripped.isNotEmpty()) add(stripped)
+            }
+        }
+        val base = "$hit de dano"
+        return if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
+    }
+    return options.playConsequencePt.ifBlank { rankSpec.effectTextPt }.trim().trimEnd('.')
+}
+
 @Composable
 internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options: CardActionEvaluation, onDetails: () -> Unit, onCancel: () -> Unit,
     onMove: (() -> Unit)? = null, placementActive: Boolean = false, placementCost: String? = null,
     pendingPaidSlot: Int? = null, onMoveBounds: (Rect) -> Unit = {}, contextualTip: (@Composable () -> Unit)? = null) {
     val theme = LocalWorldVisualTheme.current
     val roleColor = theme.role(stack.cardType)
-    val targetPrompt = when (CardPlayTargets.kindOf(stack.abilityId, options.rank, rules)) {
-        PlayTargetKind.CHOSEN_ENEMY, PlayTargetKind.ALL_ENEMIES -> "Escolha o inimigo"
-        PlayTargetKind.CHOSEN_HERO -> "Escolha um herói"
-        PlayTargetKind.PARTNER, PlayTargetKind.PROMOTION -> "Toque na dupla"
-        PlayTargetKind.SELF -> "Toque no seu herói"
+    val effectSummary = remember(stack.abilityId, options.rank, options.playConsequencePt, options.enemyTargetPreviews, rules) {
+        quickCardEffectSummaryPt(stack, rules, options)
     }
     GameSurface(color = theme.surface, shape = GameShapes.Panel,
         border = BorderStroke(1.dp, roleColor.copy(alpha = .6f)),
@@ -122,17 +139,21 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RoleIcon(stack.cardType, Modifier.size(20.dp), roleColor)
                 Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                    Text(options.cardNamePt, fontSize = 13.sp, color = theme.text,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(options.cardNamePt, fontSize = 13.sp, color = theme.text,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        Text(options.rank.displayName, fontSize = 10.sp, color = rankMetal(options.rank),
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                     Text(when {
                         stack.inTransit -> "Em trânsito neste turno"
                         placementActive -> "Encaixe · ${placementCost ?: "grátis"}"
-                        options.canSendBridge && options.canPlay -> "Inimigo ou dupla"
-                        options.canSendBridge -> "Toque na dupla"
+                        !options.canPlay && options.canSendBridge -> "Toque na dupla · $effectSummary"
                         !options.canPlay -> options.playInvalidReasonPt ?: "Veja em Ler"
-                        pendingPaidSlot != null -> "Ação ${pendingPaidSlot + 1} · $targetPrompt"
-                        else -> targetPrompt
-                    }, fontSize = 11.sp, lineHeight = 13.sp, color = theme.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        pendingPaidSlot != null -> "Ação ${pendingPaidSlot + 1} · $effectSummary"
+                        else -> effectSummary
+                    }, fontSize = 11.sp, lineHeight = 13.sp, color = theme.text.copy(alpha = .9f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (pendingPaidSlot != null) Modifier.testTag("pending-action-target:$pendingPaidSlot") else Modifier)
                 }
                 contextualTip?.invoke()

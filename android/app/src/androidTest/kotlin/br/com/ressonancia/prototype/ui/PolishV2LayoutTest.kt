@@ -169,7 +169,8 @@ class PolishV2LayoutTest {
                 HeroId.RHEN to listOf(CardAbilityId.IMPACTO_ALVORECER, CardAbilityId.POSTURA_LEAO, CardAbilityId.INVESTIDA_RUBRA),
                 HeroId.ILSA to CollectionCatalogue.ownedAbilities(HeroId.ILSA).take(3)),
             onConfirm = { _, _ -> }, title = "Ato 1 · Matilha na vila", confirmLabel = "Confirmar decks e lutar") } }
-        // 0.5.x deck redesign: the synergy panel sits outside the card grid, always on screen above the confirm button.
+        // Fase 2 checklist: synergy starts collapsed behind a toggle button, and expands cleanly above confirm.
+        compose.onNodeWithTag("deck-synergy-toggle").assertIsDisplayed().performClick()
         val panel = compose.onNodeWithTag("deck-synergy-panel").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val density = compose.density.density
         assertTrue("Panel capped at 320dp but is ${panel.height / density}dp", panel.height <= 320.dp.value * density + 1f)

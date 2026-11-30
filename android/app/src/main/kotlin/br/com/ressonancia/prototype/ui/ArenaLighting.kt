@@ -29,6 +29,8 @@ internal enum class ArenaLighting(val tint: Color, val sourceX: Float) {
     ROAD(Color(0xFFFFC077), .24f),
     CINDERS(Color(0xFFFFAC68), .24f),
     RUINS(Color(0xFFACCBDB), .31f),
+    RUINS_EMBER(Color(0xFFE6B89C), .28f),
+    RUINS_ECLIPSE(Color(0xFF8EBCE0), .68f),
     ARCANE(VolteriaPalette.Cyan, .73f);
 
     val castDirection get() = if (sourceX < .5f) 1f else -1f

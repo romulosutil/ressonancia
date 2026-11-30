@@ -31,7 +31,9 @@ data class AppPreferencesSnapshot(
     /** "Conjunto 5.0-J.4 (padrão do Teste Fechado #1)" para NOVAS jornadas locais (só arquivo de preferências). */
     val j4TechniquesEnabled: Boolean = true,
     /** Interruptor do debug para o modo aberto das jornadas. As cartas e Pontes emprestadas ficam em memória. */
-    val j4UnlockAllTechniquesForTest: Boolean = true
+    val j4UnlockAllTechniquesForTest: Boolean = true,
+    val seenSolvarraPrologue: Boolean = false,
+    val seenVolteriaPrologue: Boolean = false
 )
 
 @Serializable

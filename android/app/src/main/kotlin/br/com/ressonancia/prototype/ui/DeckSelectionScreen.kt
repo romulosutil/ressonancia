@@ -126,6 +126,7 @@ fun DeckSelectionScreen(
     val selection = remember(encoded) { decodeSelection(encoded) }
     var tabName by rememberSaveable { mutableStateOf(heroes.first().name) }
     var hint by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSynergies by rememberSaveable { mutableStateOf(false) }
     val activeHero = heroes.firstOrNull { it.name == tabName } ?: heroes.first()
     val partner = if (activeHero == HeroId.RHEN) HeroId.ILSA else HeroId.RHEN
     val chosenOf: (HeroId) -> List<CardAbilityId> = { hero ->
@@ -227,7 +228,18 @@ fun DeckSelectionScreen(
                 }
             }
 
-            SynergyPanel(groups, activeHero, partner, synergyRows, Modifier.padding(top = 6.dp))
+            if (showSynergies) {
+                SynergyPanel(groups, activeHero, partner, synergyRows, onCollapse = { showSynergies = false }, Modifier.padding(top = 6.dp))
+            } else {
+                val toggleLabel = if (groups.isEmpty()) "Sinergias (0) ▾" else "Sinergias (${groups.size}) · com ${partner.displayName} ▾"
+                GameOutlinedButton(
+                    onClick = { showSynergies = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 44.dp).testTag("deck-synergy-toggle")
+                ) {
+                    Text(toggleLabel, color = world.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
             // Reserved line: the note appearing (2 of 3) must not resize the cards under the finger.
             Box(Modifier.fillMaxWidth().heightIn(min = 18.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).padding(top = 2.dp),
@@ -526,7 +538,7 @@ private fun cuesFor(pair: SynergyPair): List<SynergyCue> {
 }
 
 @Composable
-private fun SynergyPanel(groups: List<DeckSynergyGroup>, active: HeroId, partner: HeroId, collapsedRows: Int, modifier: Modifier = Modifier) {
+private fun SynergyPanel(groups: List<DeckSynergyGroup>, active: HeroId, partner: HeroId, collapsedRows: Int, onCollapse: () -> Unit, modifier: Modifier = Modifier) {
     val world = LocalWorldVisualTheme.current
     val shape = GameShapes.Panel
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -544,6 +556,9 @@ private fun SynergyPanel(groups: List<DeckSynergyGroup>, active: HeroId, partner
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.heightIn(min = 30.dp).clickable(role = Role.Button) { showAll = !showAll }
                     .padding(horizontal = 6.dp, vertical = 6.dp).testTag("deck-synergy-more"))
+            Text("Fechar ▴", color = world.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.heightIn(min = 30.dp).clickable(role = Role.Button) { onCollapse() }
+                    .padding(horizontal = 6.dp, vertical = 6.dp).testTag("deck-synergy-toggle"))
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).semantics { liveRegion = LiveRegionMode.Polite }) {
             if (groups.isEmpty()) Text(

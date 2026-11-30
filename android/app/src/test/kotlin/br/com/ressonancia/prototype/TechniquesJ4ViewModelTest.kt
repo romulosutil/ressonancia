@@ -412,7 +412,7 @@ class TechniquesJ4ViewModelTest {
         assertEquals(1, buffCues.size)
         assertEquals("Despertar Rubro", buffCues.single().namePt)
 
-        // Carta base do J.4 e técnica de Voltéria não recebem cut-in.
+        // Cartas base do J.4, técnicas de Voltéria e cartas do J.2 também recebem banner de poder (com explicação em 1 linha).
         val baseAndVolteria = testCombat(
             rulesetVersion = "5.0-J.4",
             rhenHand = listOf(stack(HeroId.RHEN, CardAbilityId.GOLPE_DE_FORJA, CardRank.BRONZE)),
@@ -433,9 +433,11 @@ class TechniquesJ4ViewModelTest {
                 "cutin_none_base_volteria"
             )
         )
-        assertTrue(techniqueCutInsByFrame(CombatPresentation.frames(nonPackRes)).isEmpty())
+        val baseAndVolteriaCues = techniqueCutInsByFrame(CombatPresentation.frames(nonPackRes)).values.toList()
+        assertEquals(2, baseAndVolteriaCues.size)
+        assertTrue(baseAndVolteriaCues.all { !it.summaryPt.isNullOrBlank() && !it.isHeroHighlight })
 
-        // J.2 tem `techniqueCutIn = false`.
+        // J.2 (Voltéria/legado) também exibe banner de poder nas jogadas confirmadas.
         val j2Combat = testCombat(
             rulesetVersion = "5.0-J.2",
             rhenHand = listOf(HandStack(CardAbilityId.IMPACTO_ALVORECER, CardType.ATTACK, CardRank.BRONZE,
@@ -450,10 +452,13 @@ class TechniquesJ4ViewModelTest {
                     PlannedAction.pass(), PlannedAction.pass()
                 ), isConfirmed = true),
                 HeroTurnPlan(HeroId.ILSA, isConfirmed = true),
-                "cutin_none_j2"
+                "cutin_j2"
             )
         )
-        assertTrue(techniqueCutInsByFrame(CombatPresentation.frames(j2Res)).isEmpty())
+        val j2Cues = techniqueCutInsByFrame(CombatPresentation.frames(j2Res)).values.toList()
+        assertEquals(1, j2Cues.size)
+        assertEquals("Impacto do Alvorecer", j2Cues.single().namePt)
+        assertFalse(j2Cues.single().summaryPt.isNullOrBlank())
     }
 
     @Test

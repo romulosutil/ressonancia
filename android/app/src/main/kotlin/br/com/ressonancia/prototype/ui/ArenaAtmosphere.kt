@@ -139,7 +139,7 @@ internal fun HorizonAtmosphere(lighting: ArenaLighting, image: ImageBitmap?,
         val bloom = Brush.radialGradient(listOf(color.copy(alpha = .26f),
             color.copy(alpha = .10f), Color.Transparent), Offset.Zero, 1f)
         val arcane = lighting == ArenaLighting.ARCANE
-        val cool = lighting == ArenaLighting.RUINS
+        val cool = lighting == ArenaLighting.RUINS || lighting == ArenaLighting.RUINS_ECLIPSE || lighting == ArenaLighting.RUINS_EMBER
         val mist = if (arcane) Brush.radialGradient(listOf(VolteriaPalette.Magenta.copy(alpha = .30f),
             Color.Transparent), Offset.Zero, 1f) else bloom
         val imageScale = if (image != null) size.width / image.width else 0f

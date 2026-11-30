@@ -33,6 +33,9 @@ Cada herói brilha mais quando apoia o parceiro. Carregue o medidor de Elo para 
 • Jornada com escolhas e consequências
 Avance por cinco atos em Solvarra, enfrente encontros crescentes até o confronto contra Kael, tome decisões narrativas registradas na Crônica e personalize os baralhos com técnicas alternativas desbloqueadas jogando — sem anúncios e sem compras com dinheiro real.
 
+• Voltéria, o futuro de Solvarra
+Depois de concluir Solvarra, abra uma segunda jornada de cinco atos em Voltéria. Reencontre consequências das escolhas registradas na Crônica e experimente outras técnicas nos combates dessa era.
+
 • Feito para jogar offline
 Todo o progresso, coleção, baralhos e preferências ficam salvos localmente no seu aparelho. Em caso de sugestão ou bug durante o Teste Fechado, você pode exportar um relatório técnico de feedback diretamente pela tela Mais.
 ```
@@ -80,6 +83,10 @@ As técnicas de Rhen e Ilsa têm novas faixas ilustradas e impactos próprios. V
 ```
 
 ---
+
+### Notas da versão — `0.7.0-beta.19` (`versionCode 67`)
+
+As rodadas avançam automaticamente ao fim da reprodução. A fusão manual foi corrigida e Bronze, Prata e Ouro ficaram mais fáceis de distinguir. O combate ganhou animações, impactos e cenários pintados. Em Solvarra e Voltéria, cartas e Pontes ficam disponíveis por empréstimo durante o teste. Conclua Solvarra para abrir Voltéria, que ganhou trilha original.
 
 ## 2. Gráficos da loja (já prontos nesta pasta)
 
@@ -132,14 +139,16 @@ As técnicas de Rhen e Ilsa têm novas faixas ilustradas e impactos próprios. V
 - **Desofuscação R8:** `mapping-50.txt` / `mapping-51.txt` (embutidos automaticamente nos respectivos `.aab` com ReTrace confirmado).
 - A chave permanente em `C:\Users\sutil\OneDrive\Documentos\Ressonancia-Play-Keys\ressonancia-upload.jks` (`CN=Ressonancia Studio`) atua como chave de assinatura/upload local para o Play App Signing.
 
-### Configurações da loja *(conferidas na D2 em 25/11/2026, sem mudanças)*
+### Configurações da loja — 30/11/2026
 - App ou jogo: **Jogo**; categoria: **RPG**.
+- Tags aplicadas: **Batalha de cartas**, **RPG por turnos** e **RPG tático**.
 - E-mail de contato público: `sutil.romulo@gmail.com`. Telefone e site: vazios.
+- Descrição pt-BR com Voltéria em análise no Google. Ícone, gráfico e sete capturas com rótulos de IA conferidos no Console.
 
-### Teste interno *(atualizado na D5b em `26/11/2026`)*
+### Teste interno — 30/11/2026
+- Versão **`67 (0.7.0-beta.19)`** publicada em **30/11/2026** e confirmada no S25 Ultra pelo instalador `com.android.vending`. [Relatório do build 67](../evidencias-0.7.0/beta19-play-console.md)
 - Versão **`50 (0.7.0-beta.2)`** publicada em **`26/11/2026 01:04`** (horário da Console) com as notas `pt-BR` desta ficha. Status: **"Disponível para testadores internos"** (instalada e validada via Play Store no Galaxy S25 Ultra `SM-S938B` em [`../evidencias-0.7.0/etapa-d5-relatorio.md`](../evidencias-0.7.0/etapa-d5-relatorio.md)).
 - Testadores: lista **"Autor"**. Link de participação em [`LINKS-TESTE.md`](LINKS-TESTE.md).
-- Até a primeira revisão concluir, a loja mostra o nome temporário `br.com.ressonancia.game (unreviewed)`.
 - Aviso não bloqueante: o bundle tem código nativo sem símbolos de depuração enviados.
 
 ### Estado do painel e faixa Alpha *(26/11/2026, após D5b)*

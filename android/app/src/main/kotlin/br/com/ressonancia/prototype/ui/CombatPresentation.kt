@@ -51,7 +51,7 @@ internal data class BattleFrame(
     // Bookkeeping stays in the saved event log; the arena plays only meaningful beats.
     private val isPlayTechniqueBuff: Boolean get() {
         val ab = card?.abilityId ?: return false
-        return rules.techniqueCutIn && RulesetCatalogue.cardDefinition(ab, rules).cardType in setOf(CardType.POSTURE, CardType.INSPIRATION)
+        return RulesetCatalogue.cardDefinition(ab, rules).cardType in setOf(CardType.POSTURE, CardType.INSPIRATION)
     }
     val isFeatured: Boolean get() = when (val ev = event) {
         is CombatDomainEvent.ActionExecuted -> ev.verb == ActionVerb.FREE_MOVE || ev.verb == ActionVerb.PAID_MOVE ||
@@ -157,7 +157,32 @@ internal data class BattleFrame(
                 "Fortalece o parceiro."
             ev.abilityId == CardAbilityId.POSTURA_LEAO -> "Provoca e protege."
             ev.abilityId == CardAbilityId.MURALHA_RUBRA -> "Provoca + Guarda."
+            ev.verb == ActionVerb.PLAY -> card?.abilityId?.let { conciseEffectHintPt(it, card.rank, rules) }
+            ev.verb == ActionVerb.ULTIMATE -> RulesetCatalogue.ultimateDefinition(ev.heroId, rules).effectTextPt.trimEnd('.')
             else -> null
+        }
+        is CombatDomainEvent.DamageDealtToEnemy -> {
+            val hitBreakdown = when {
+                ev.hpLost > 0 && ev.absorbedByGuard > 0 -> "${ev.hpLost} na Vida · ${ev.absorbedByGuard} na Guarda"
+                ev.hpLost > 0 -> "${ev.hpLost} na Vida"
+                ev.absorbedByGuard > 0 -> "Absorvido pela Guarda (${ev.absorbedByGuard})"
+                else -> "${ev.receivedDamage} de dano"
+            }
+            val effectTag = if (!ev.isResonance && !ev.isReaction) {
+                card?.abilityId?.let { conciseDamageMechanicTagPt(it, card.rank, rules) }
+            } else null
+            if (ev.isResonance) "Ressonância Dupla · $hitBreakdown"
+            else listOfNotNull(hitBreakdown, effectTag).joinToString(" · ")
+        }
+        is CombatDomainEvent.DamageDealtToHero -> {
+            val attacker = before.enemies.firstOrNull { it.instanceId == ev.sourceEnemyId }
+            val special = attacker?.currentIntention?.isSpecial == true
+            val impact = when {
+                ev.hpLost == 0 && ev.absorbedByGuard > 0 -> "Bloqueado pela Guarda (${ev.absorbedByGuard})"
+                ev.absorbedByGuard > 0 -> "${ev.hpLost} na Vida · ${ev.absorbedByGuard} na Guarda em ${ev.targetHeroId.displayName}"
+                else -> "${ev.hpLost} na Vida em ${ev.targetHeroId.displayName}"
+            }
+            if (special) "Especial · $impact" else impact
         }
         is CombatDomainEvent.BridgeTransferred -> if (ev.mergedWithReceiverBridge)
             "Ponte fundida! Em trânsito."
@@ -175,6 +200,23 @@ internal data class BattleFrame(
         is CombatDomainEvent.MultiHitOverflow -> "${ev.remainingHits} golpes seguem."
         else -> null
     }
+}
+
+internal fun conciseEffectHintPt(abilityId: CardAbilityId, rank: CardRank, rules: RulesetConfig): String =
+    RulesetCatalogue.cardDefinition(abilityId, rules).spec(rank).effectTextPt.trim().trimEnd('.')
+
+internal fun conciseDamageMechanicTagPt(abilityId: CardAbilityId, rank: CardRank, rules: RulesetConfig): String? {
+    val spec = RulesetCatalogue.cardDefinition(abilityId, rules).spec(rank)
+    val tags = buildList {
+        if (spec.removesGuardBeforeHit) add("quebra Guarda")
+        if (spec.appliesStun) add("Atordoa")
+        if (spec.appliesFreeze) add("Congela")
+        if (spec.appliesShatter) add("Estilhaça")
+        if (spec.scorchStacksToApply > 0) add("Chamusca")
+        if (spec.bossChargeReduction > 0) add("-${spec.bossChargeReduction} Carga")
+        if (spec.hitsAllEnemies) add("todos inimigos")
+    }
+    return tags.take(2).joinToString(", ").ifEmpty { null }
 }
 
 internal object CombatPresentation {

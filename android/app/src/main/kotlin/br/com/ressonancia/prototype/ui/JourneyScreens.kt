@@ -233,7 +233,7 @@ internal fun optionConsequencePt(adventure: AdventureState, option: SceneOptionP
 }
 
 /** The title screen's button of Voltéria (B4.2), for a profile that has it. */
-internal const val VOLTERIA_PILOT_LABEL_PT = "Voltéria (piloto)"
+internal const val VOLTERIA_PILOT_LABEL_PT = "Voltéria"
 
 /** The line under it: what Voltéria is, with no promise. */
 internal const val VOLTERIA_PILOT_TAGLINE_PT = "Um futuro de Solvarra"
@@ -431,7 +431,6 @@ internal fun JourneySceneScreen(
     val act = JourneyDirector.currentAct(adventure)
     val sceneKey = "${adventure.adventureId}:${journey.actIndex}:${journey.phase}:${adventure.duoVoteState.currentVoter}:${adventure.committedChoices.size}"
     var selectedId by remember(sceneKey) { mutableStateOf<String?>(null) }
-    var showStory by rememberSaveable(sceneKey) { mutableStateOf(false) }
     val duo = adventure.mode == GameMode.LOCAL_DUO
     val confirmLabel = if (duo) "Confirmar voto de ${adventure.duoVoteState.currentVoter.displayName}" else "Confirmar escolha"
     val isActScene = journey.phase == JourneyPhase.SCENE
@@ -477,40 +476,22 @@ internal fun JourneySceneScreen(
             }
             val rhenLife = "Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp}"
             val ilsaLife = "Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}"
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(rhenLife, fontSize = 12.sp, color = world.text, maxLines = 1)
+                Text(ilsaLife, fontSize = 12.sp, color = world.text, maxLines = 1)
+            }
             if (narrator != null) {
-                Row(Modifier.fillMaxWidth().testTag("journey-narrator"), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column {
-                        Text(rhenLife, fontSize = 12.sp, lineHeight = 15.sp, color = world.text, maxLines = 1)
-                        Text(ilsaLife, fontSize = 12.sp, lineHeight = 15.sp, color = world.text, maxLines = 1)
-                    }
-                    JourneyNarratorCaption(narrator, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 15.sp)
-                }
-            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(rhenLife, fontSize = 12.sp, color = world.text)
-                Text(ilsaLife, fontSize = 12.sp, color = world.text)
+                JourneyNarratorCard(narrator, Modifier.fillMaxWidth())
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (journey.phase == JourneyPhase.PERK_PICK && journey.lastLevelUp != null) LevelUpBanner(journey.lastLevelUp!!)
                 if (notice != null) NoticeBanner(notice)
                 if (status != null) NoticeBanner(status, "journey-remote-status")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, color = world.accent, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
-                        modifier = Modifier.weight(1f).semantics { heading() }.testTag("journey-scene-title"))
-                    if (isActScene) TextButton(
-                        onClick = { showStory = !showStory },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("journey-story-toggle")
-                    ) { Text(if (showStory) "Ocultar cena" else "Ler cena") }
-                }
-                if (!isActScene || showStory) {
-                    GameSurface(color = world.background.copy(alpha = .78f), border = BorderStroke(1.dp, world.outline), modifier = Modifier.fillMaxWidth()) {
-                        Text(narrativeText, color = world.text, fontSize = 14.sp, lineHeight = 20.sp,
-                            modifier = Modifier.padding(8.dp).testTag("journey-narration"))
-                    }
-                } else if (narrator == null) {
-                    val firstSentenceEnd = narrativeText.indexOf(". ")
-                    val introduction = if (firstSentenceEnd < 0) narrativeText else narrativeText.take(firstSentenceEnd + 1)
-                    Text(introduction, color = world.text, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(title, color = world.accent, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() }.testTag("journey-scene-title"))
+                GameSurface(color = world.background.copy(alpha = .78f), border = BorderStroke(1.dp, world.outline), modifier = Modifier.fillMaxWidth()) {
+                    Text(narrativeText, color = world.text, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.padding(8.dp).testTag("journey-narration"))
                 }
                 if (openingCharge.isNotEmpty()) {
                     Text(openingCharge, color = world.accent, fontSize = 13.sp, lineHeight = 17.sp,

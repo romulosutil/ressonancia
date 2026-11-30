@@ -347,7 +347,11 @@ fun RessonanciaAppRoot(
                 journey = uiState.setupJourney,
                 notice = uiState.setupNoticePt,
                 j4TechniquesEnabled = uiState.j4TechniquesEnabled,
-                showDebugTools = uiState.debugToolsEnabled
+                showDebugTools = uiState.debugToolsEnabled,
+                onReplayPrologue = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.openPrologue(uiState.setupJourney.eraId)
+                }
             )
         }
 
@@ -467,6 +471,25 @@ fun RessonanciaAppRoot(
     }
     }
     }
+    }
+    liveUiState.activePrologueEraId?.let { prologueEra ->
+        RessonanciaTheme(worldThemeForEra(prologueEra)) {
+            PrologueScreen(
+                eraId = prologueEra,
+                narration = NarrationHooks(
+                    state = narrationPlayback,
+                    enabled = liveUiState.narrationEnabled,
+                    reducedMotion = liveUiState.reducedMotionEnabled,
+                    onNarrate = soundManager::playNarration,
+                    onStop = soundManager::stopNarration,
+                    onToggle = viewModel::setNarrationEnabled
+                ),
+                onFinish = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.dismissPrologue()
+                }
+            )
+        }
     }
     }
     }

@@ -113,7 +113,10 @@ data class RessonanciaUiState(
      */
     val setupNoticePt: String? = null,
     /** Consumed by the first planning screen of a newly committed local fight. */
-    val pendingEnemyEntranceAttemptId: String? = null
+    val pendingEnemyEntranceAttemptId: String? = null,
+    val seenSolvarraPrologue: Boolean = false,
+    val seenVolteriaPrologue: Boolean = false,
+    val activePrologueEraId: String? = null
 ) {
     val diamonds: Int get() = collection.diamonds
 
@@ -394,7 +397,9 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress
+                    victoryProgress = progress,
+                    seenSolvarraPrologue = prefs.seenSolvarraPrologue,
+                    seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
             }
 
@@ -525,7 +530,9 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    statusToastMessage = reloadToast
+                    statusToastMessage = reloadToast,
+                    seenSolvarraPrologue = prefs.seenSolvarraPrologue,
+                    seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
             }
 
@@ -546,7 +553,9 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress
+                    victoryProgress = progress,
+                    seenSolvarraPrologue = prefs.seenSolvarraPrologue,
+                    seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
             }
 
@@ -565,7 +574,9 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress
+                    victoryProgress = progress,
+                    seenSolvarraPrologue = prefs.seenSolvarraPrologue,
+                    seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
             }
         }
@@ -938,6 +949,22 @@ class RessonanciaViewModel(
      * switch only shows its button) and needs the access: without it (the switch was turned off on the way) the screen switches to the
      * Presente's setup with [VOLTERIA_LOCKED_SETUP_NOTICE_PT] and starts nothing. The screen already asked before replacing a saved adventure.
      */
+    fun openPrologue(eraId: String) {
+        _uiState.value = _uiState.value.copy(activePrologueEraId = eraId)
+    }
+
+    fun dismissPrologue() {
+        val current = _uiState.value
+        val era = current.activePrologueEraId ?: return
+        val next = current.copy(
+            activePrologueEraId = null,
+            seenSolvarraPrologue = current.seenSolvarraPrologue || era == EraCatalogue.PRESENTE,
+            seenVolteriaPrologue = current.seenVolteriaPrologue || era == EraCatalogue.FUTURO_VOLTERIA
+        )
+        _uiState.value = next
+        saveRepository.savePreferencesAtomic(preferencesSnapshotOf(next))
+    }
+
     fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null) {
         val current = _uiState.value
         val definition = current.setupJourney
@@ -952,6 +979,22 @@ class RessonanciaViewModel(
             !debugToolsEnabled || current.j4TechniquesEnabled ->
                 startNewJourney(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset)
             else -> startNewJourney(mode, humanHero, effectiveSeed, definition)
+        }
+        val after = _uiState.value
+        val launchedEra = after.adventure?.takeIf { it.journey != null }?.journeyEraId() ?: return
+        val showPrologue = when (launchedEra) {
+            EraCatalogue.PRESENTE -> !after.seenSolvarraPrologue
+            EraCatalogue.FUTURO_VOLTERIA -> !after.seenVolteriaPrologue
+            else -> false
+        }
+        if (showPrologue) {
+            val withPrologue = after.copy(
+                activePrologueEraId = launchedEra,
+                seenSolvarraPrologue = after.seenSolvarraPrologue || launchedEra == EraCatalogue.PRESENTE,
+                seenVolteriaPrologue = after.seenVolteriaPrologue || launchedEra == EraCatalogue.FUTURO_VOLTERIA
+            )
+            _uiState.value = withPrologue
+            saveRepository.savePreferencesAtomic(preferencesSnapshotOf(withPrologue))
         }
     }
 
@@ -1967,7 +2010,9 @@ class RessonanciaViewModel(
         firstMatchTips = state.firstMatchTips,
         playtestRulesEnabled = state.playtestRulesEnabled,
         j4TechniquesEnabled = state.j4TechniquesEnabled,
-        j4UnlockAllTechniquesForTest = state.j4UnlockAllTechniquesForTest
+        j4UnlockAllTechniquesForTest = state.j4UnlockAllTechniquesForTest,
+        seenSolvarraPrologue = state.seenSolvarraPrologue,
+        seenVolteriaPrologue = state.seenVolteriaPrologue
     )
 
     private fun persistAndCommitUiState(

@@ -267,7 +267,8 @@ fun ModeAndHeroSetupScreen(
     /** One sentence above the choices ([RessonanciaUiState.setupNoticePt]), e.g. why the Presente opened in place of Voltéria. */
     notice: String? = null,
     j4TechniquesEnabled: Boolean = false,
-    showDebugTools: Boolean = false
+    showDebugTools: Boolean = false,
+    onReplayPrologue: (() -> Unit)? = null
 ) {
     val world = LocalWorldVisualTheme.current
     val volteria = journey.eraId == br.com.ressonancia.core.content.EraCatalogue.FUTURO_VOLTERIA
@@ -334,8 +335,6 @@ fun ModeAndHeroSetupScreen(
                 modifier = Modifier.testTag("setup-playtest-note"))
             if (showDebugTools && j4Rules) Text("Conjunto 5.0-J.4 ativo (Mais › Para sessões de teste)", color = world.muted, fontSize = 11.sp,
                 modifier = Modifier.testTag("setup-j4-note"))
-            if (volteria) Text(VOLTERIA_PILOT_NO_DIAMONDS_PT, color = world.muted, fontSize = 12.sp,
-                modifier = Modifier.testTag("setup-volteria-pilot"))
             if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -396,6 +395,19 @@ fun ModeAndHeroSetupScreen(
                                 color = world.text, fontSize = 13.sp)
                         }
                         HelpIconButton("Como funciona a dupla local", "setup-help-duo-button") { help = "duo" }
+                    }
+                }
+            }
+            if (onReplayPrologue != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onReplayPrologue()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("setup-replay-prologue")
+                    ) {
+                        Text("Rever prólogo", fontSize = 13.sp, color = world.accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
