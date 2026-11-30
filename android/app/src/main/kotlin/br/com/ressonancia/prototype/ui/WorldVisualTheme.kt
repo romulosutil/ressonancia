@@ -49,7 +49,7 @@ val SolvarraVisualTheme = WorldVisualTheme("Solvarra",
     Color(0xFF101A24), Color(0xF0192835), Color(0xFFF4EDDC), Color(0xFFABBBC7),
     Color(0xFFF2D18B), Color(0xFFE37C6B), Color(0xFF83C5E9), Color(0xFFB6A4F2),
     Color(0xFFF0CE78), Color(0xFF9AD9CB),
-    Color(0xFFD28C61), Color(0xFFC6DFED), Color(0xFFF3CF56),
+    Color(0xFFA85B38), Color(0xFFC8E2F4), Color(0xFFFFD94A),
     secondary = Color(0xFFF2A561), recovery = Color(0xFF8ED5B0))
 
 val LocalWorldVisualTheme = staticCompositionLocalOf { SolvarraVisualTheme }

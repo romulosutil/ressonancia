@@ -467,7 +467,13 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
             val preview = GameEngine.preview(it, plan)
             val cards = (it.hero(hero).hand + preview.simulatedHandAfterPlan).distinctBy { stack -> stack.primaryPhysicalId }
             val evaluations = cards.map { stack ->
-                val evaluation = PlanAssistanceRules.evaluateCardOptions(it, hero, plan, stack)
+                val evaluation = PlanAssistanceRules.evaluateCardOptions(
+                    it,
+                    hero,
+                    plan,
+                    stack,
+                    replacePaidMoveSlot = false
+                )
                 evaluation.copy(promotionTargetPreviews = evaluation.promotionTargetPreviews.mapIndexed { index, target ->
                     target.copy(cardNamePt = "Carta de Rhen · posição ${index + 1}")
                 })

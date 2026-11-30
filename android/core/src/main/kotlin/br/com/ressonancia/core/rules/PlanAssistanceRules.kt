@@ -141,7 +141,8 @@ object PlanAssistanceRules {
         heroId: HeroId,
         plan: HeroTurnPlan,
         stack: HandStack,
-        config: RulesetConfig = RulesetCatalogue.configFor(state)
+        config: RulesetConfig = RulesetCatalogue.configFor(state),
+        replacePaidMoveSlot: Boolean = true
     ): CardActionEvaluation {
         val hero = state.hero(heroId)
         val preview = GameEngine.preview(state, plan, config)
@@ -151,9 +152,13 @@ object PlanAssistanceRules {
 
         val paid = plan.normalizedPaidActions()
         val nextOpenSlot = paid.indexOfFirst { it.verb == ActionVerb.PASS }.takeIf { it != -1 }
-        // Same slot the plan setters use: this card's own slot is replaced, otherwise the first free one.
-        val replacedSlot = paid.indexOfFirst { it.verb != ActionVerb.PASS && it.originPhysicalCardId == originId }
-            .takeIf { it != -1 }
+        // Same slot the plan setters use: default keeps legacy parity (replaces any non-PASS slot for this originId);
+        // UI/server pass replacePaidMoveSlot = false so an earlier PAID_MOVE keeps its slot and the merged stack plays in the next slot.
+        val replacedSlot = paid.indexOfFirst {
+            it.originPhysicalCardId == originId &&
+                if (replacePaidMoveSlot) it.verb != ActionVerb.PASS
+                else (it.verb == ActionVerb.PLAY || it.verb == ActionVerb.BRIDGE)
+        }.takeIf { it != -1 }
         val actionSlot = replacedSlot ?: nextOpenSlot
         // Numbers come from the own plan simulated right before that slot (same path as the plan preview).
         val stateAtSlot = GameEngine.stateBeforePaidSlot(state, plan, actionSlot ?: paid.size, config)

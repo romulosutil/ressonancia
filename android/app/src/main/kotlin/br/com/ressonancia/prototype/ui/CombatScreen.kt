@@ -182,8 +182,13 @@ private fun CombatPlanningScreen(
     }
     fun cardOptions(stack: HandStack): CardActionEvaluation = remote?.data?.cardEvaluations?.firstOrNull {
         stack.containsPhysicalId(it.physicalCardId)
-    } ?: if (remote == null) PlanAssistanceRules.evaluateCardOptions(combat, activeHeroId, currentPlan, stack)
-        else error("Servidor não enviou as opções desta carta.")
+    } ?: if (remote == null) PlanAssistanceRules.evaluateCardOptions(
+        combat,
+        activeHeroId,
+        currentPlan,
+        stack,
+        replacePaidMoveSlot = false
+    ) else error("Servidor não enviou as opções desta carta.")
 
     // The engine's own-plan projection gives immediate hand movement/fusion feedback.
     // Enemy HP and the committed state stay unchanged until Lutar.
@@ -221,6 +226,12 @@ private fun CombatPlanningScreen(
     var helpOnOverload by remember { mutableStateOf(false) }
     var showLastTurnHistoryModal by remember { mutableStateOf(false) }
     var cardDrag by remember(combat.turnNumber, activeHeroId) { mutableStateOf<CombatCardDrag?>(null) }
+    LaunchedEffect(planningHand) {
+        val activeDrag = cardDrag
+        if (activeDrag != null && planningHand.none { it.containsPhysicalId(activeDrag.physicalId) }) {
+            cardDrag = null
+        }
+    }
     var movePlacement by remember(combat.turnNumber, activeHeroId) { mutableStateOf<CombatMovePlacement?>(null) }
     var targetSlot by remember(combat.turnNumber, activeHeroId) { mutableStateOf<Int?>(null) }
     var dragGeometry by remember { mutableStateOf<Map<String, Rect>>(emptyMap()) }
@@ -384,7 +395,7 @@ private fun CombatPlanningScreen(
         }
         val stack = planningStack(id) ?: return
         val options = cardOptions(stack)
-        val choices = directCombatDragChoices(legalCombatDragChoices(stack, options, destination, currentPlan, activeHeroId, rules), destination)
+        val choices = directCombatDragChoices(legalCombatDragChoices(stack, options, destination, currentPlan, activeHeroId, rules), destination, options)
         when (choices.size) {
             1 -> {
                 executeDragChoice(choices.first().command, id)
@@ -729,7 +740,7 @@ private fun CombatPlanningScreen(
                                         cardOptions(it)
                                     }
                                     if (stack != null && options != null) {
-                                        val choices = directCombatDragChoices(legalCombatDragChoices(stack, options, target, currentPlan, activeHeroId, rules), target)
+                                        val choices = directCombatDragChoices(legalCombatDragChoices(stack, options, target, currentPlan, activeHeroId, rules), target, options)
                                         when (choices.size) {
                                             1 -> {
                                                 val command = choices.first().command
@@ -881,7 +892,14 @@ private fun CombatPlanningScreen(
             }
             val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
             val hoverText = if (hoverValid) when (val destination = hoveredDrop) {
-                is CombatDropDestination.Hand -> "Mover"
+                is CombatDropDestination.Hand -> {
+                    val mergeOpt = draggedOptions?.let { opts ->
+                        (opts.moveDestinations + paidDestinations(opts)).firstOrNull {
+                            it.moveTarget == destination.target && it.triggersMerge
+                        }
+                    }
+                    mergeOpt?.resultingMergeRank?.let { "Fusão · ${it.displayName}" } ?: "Mover"
+                }
                 is CombatDropDestination.Slot -> if (destination.index == -1) "Mover grátis" else "Ação ${destination.index + 1}"
                 is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}"
                 CombatDropDestination.Self -> "Proteger · ${activeHeroId.displayName}"

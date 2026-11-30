@@ -106,7 +106,10 @@ class RemoteRoomInteractionTest {
             compose.onNodeWithText("Pular animação").performClick()
         }
         settled(vm) { (vm.state.value.session?.playbackStepIndex ?: 0) >= result.steps.size }
-        compose.onNode(hasText("Próximo turno") or hasText("Vitória · Continuar") or hasText("Escolher descarte")).performClick()
+        val manualBtn = hasText("Próximo turno") or hasText("Vitória · Continuar") or hasText("Escolher descarte")
+        if (compose.onAllNodes(manualBtn).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(manualBtn).performClick()
+        }
         settled(vm) { vm.state.value.room?.ownResultAck == true }
         issue(other, code, RemoteCommandKind.ACK_RESULT)
         main { vm.reconnect() }

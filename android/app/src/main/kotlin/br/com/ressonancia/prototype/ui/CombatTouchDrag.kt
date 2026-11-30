@@ -377,8 +377,12 @@ internal fun handArrangementForInsertion(hand: List<HandStack>, physicalId: Stri
     }
 }
 
-/** Prefer the free move for a direct hand gesture. Paid moves remain explicit in Options. */
-internal fun directCombatDragChoices(choices: List<CombatDragChoice>, destination: CombatDropDestination): List<CombatDragChoice> {
+/** Prefer the free move for a direct hand gesture unless it breaks an already-planned action that paid move preserves. */
+internal fun directCombatDragChoices(
+    choices: List<CombatDragChoice>,
+    destination: CombatDropDestination,
+    options: CardActionEvaluation? = null
+): List<CombatDragChoice> {
     if (destination is CombatDropDestination.Slot && destination.index == -1) {
         return if (choices.isEmpty()) emptyList() else listOf(
             CombatDragChoice("Encaixe na mão", CombatDragCommand.PlaceMove(ActionVerb.FREE_MOVE))
@@ -397,6 +401,12 @@ internal fun directCombatDragChoices(choices: List<CombatDragChoice>, destinatio
             CombatDragCommand.PlaceMove(ActionVerb.PAID_MOVE, destination.index))) else choices
     }
     if (destination !is CombatDropDestination.Hand) return choices
+    val freeOpt = options?.moveDestinations?.firstOrNull { it.moveTarget == destination.target }
+    val paidOpt = options?.let(::paidDestinations)?.firstOrNull { it.moveTarget == destination.target }
+    if (freeOpt != null && freeOpt.breaksOwnActionPt != null && paidOpt != null && paidOpt.breaksOwnActionPt == null) {
+        val paid = choices.filter { (it.command as? CombatDragCommand.Plan)?.action?.verb == ActionVerb.PAID_MOVE }
+        if (paid.isNotEmpty()) return paid
+    }
     val free = choices.filter { (it.command as? CombatDragCommand.Plan)?.action?.verb == ActionVerb.FREE_MOVE }
     return free.ifEmpty { choices }
 }

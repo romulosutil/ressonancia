@@ -1374,9 +1374,14 @@ class RessonanciaViewModel(
         val plan = combat.planFor(heroId)
         val paid = plan.normalizedPaidActions().toMutableList()
 
-        // Check if this card is already planned in a paid slot; if so, replace that slot, otherwise pick first PASS slot
-        val existingIdx = if (action.originPhysicalCardId != null) {
-            paid.indexOfFirst { it.originPhysicalCardId == action.originPhysicalCardId && it.verb != ActionVerb.PASS }
+        // Check if this card is already planned to leave hand in a paid slot; if so, replace that slot.
+        // Never overwrite an earlier PAID_MOVE on the same card/stack (e.g. a manual merge before playing it).
+        val leavesHand = action.verb == ActionVerb.PLAY || action.verb == ActionVerb.BRIDGE
+        val existingIdx = if (action.originPhysicalCardId != null && leavesHand) {
+            paid.indexOfFirst {
+                it.originPhysicalCardId == action.originPhysicalCardId &&
+                    (it.verb == ActionVerb.PLAY || it.verb == ActionVerb.BRIDGE)
+            }
         } else if (action.verb == ActionVerb.ULTIMATE) {
             paid.indexOfFirst { it.verb == ActionVerb.ULTIMATE }
         } else {
@@ -1419,11 +1424,23 @@ class RessonanciaViewModel(
         if (occupied.verb != ActionVerb.PASS && !sameOrigin && !sameUltimate) {
             return ValidationResult(false, null, "Já há uma carta aqui. Toque nela para desfazer e escolher outra.")
         }
-        if (paid.withIndex().any { (index, planned) ->
-                index != slotIndex && planned.verb != ActionVerb.PASS &&
-                    ((action.originPhysicalCardId != null && planned.originPhysicalCardId == action.originPhysicalCardId) ||
-                        (action.verb == ActionVerb.ULTIMATE && planned.verb == ActionVerb.ULTIMATE))
-            }) {
+        val simHeroAtSlot = GameEngine.stateBeforePaidSlot(combat, plan, slotIndex).hero(heroId)
+        val stackAtSlot = action.originPhysicalCardId?.let { id ->
+            simHeroAtSlot.findStackByPhysicalId(id) ?: combat.hero(heroId).findStackByPhysicalId(id)
+        }
+        val conflict = paid.withIndex().any { (index, planned) ->
+            if (index == slotIndex || planned.verb == ActionVerb.PASS) return@any false
+            if (action.verb == ActionVerb.ULTIMATE && planned.verb == ActionVerb.ULTIMATE) return@any true
+            val plannedOrigin = planned.originPhysicalCardId ?: return@any false
+            val sameCardOrStack = plannedOrigin == action.originPhysicalCardId ||
+                (stackAtSlot != null && stackAtSlot.containsPhysicalId(plannedOrigin))
+            if (!sameCardOrStack) return@any false
+            when {
+                planned.verb == ActionVerb.PAID_MOVE && index < slotIndex -> false
+                else -> true
+            }
+        }
+        if (conflict) {
             return ValidationResult(false, null, "Você já escolheu esta carta ou Supremo para outra ação.")
         }
 
@@ -1528,16 +1545,47 @@ class RessonanciaViewModel(
     }
 
     fun removeCardFromPlan(physicalCardId: String) {
-        updateActiveHeroPlan { plan ->
-            val nextFree = if (plan.freeMove?.originPhysicalCardId == physicalCardId) null else plan.freeMove
-            val nextPaid = plan.normalizedPaidActions().map { act ->
-                if (act.originPhysicalCardId == physicalCardId) PlannedAction.pass() else act
+        val current = _uiState.value
+        val combat = current.adventure?.activeCombat
+        val heroId = current.activeHumanPlannerHero()
+        val stackMemberIds = if (combat != null) {
+            val plan = combat.planFor(heroId)
+            val hands = buildList {
+                add(combat.hero(heroId).hand)
+                for (slot in 0..2) {
+                    add(GameEngine.stateBeforePaidSlot(combat, plan, slot).hero(heroId).hand)
+                }
+                add(GameEngine.preview(combat, plan).simulatedHandAfterPlan)
             }
-            val nextDiscard = if (plan.freeDiscardPhysicalCardId == physicalCardId) null else plan.freeDiscardPhysicalCardId
+            val ids = linkedSetOf(physicalCardId)
+            hands.forEach { hand ->
+                hand.firstOrNull { it.containsPhysicalId(physicalCardId) }
+                    ?.members
+                    ?.forEach { ids.add(it.id) }
+            }
+            ids
+        } else {
+            setOf(physicalCardId)
+        }
+        updateActiveHeroPlan { plan ->
+            val nextFree = if (plan.freeMove?.originPhysicalCardId in stackMemberIds) null else plan.freeMove
+            var nextPromo = plan.promotionRequest
+            val nextPaid = plan.normalizedPaidActions().mapIndexed { idx, act ->
+                if (act.originPhysicalCardId in stackMemberIds) {
+                    if (act.target is ActionTarget.PromotionTargets && nextPromo?.actionSlotNumber == idx + 1) {
+                        nextPromo = null
+                    }
+                    PlannedAction.pass()
+                } else {
+                    act
+                }
+            }
+            val nextDiscard = if (plan.freeDiscardPhysicalCardId in stackMemberIds) null else plan.freeDiscardPhysicalCardId
             plan.copy(
                 freeMove = nextFree,
                 paidActions = nextPaid,
-                freeDiscardPhysicalCardId = nextDiscard
+                freeDiscardPhysicalCardId = nextDiscard,
+                promotionRequest = nextPromo
             )
         }
     }

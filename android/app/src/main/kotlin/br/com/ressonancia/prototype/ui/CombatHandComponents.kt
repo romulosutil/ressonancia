@@ -186,6 +186,18 @@ internal fun OverlappingSixCardFanHand(
                         if (isSelected) 0f else rotationDeg, Float.VectorConverter,
                         spring(.85f, 500f), motionRunning, reducedMotionEnabled
                     )
+                    val stackSignature = stack.rank.stars * 10 + stack.members.size
+                    var lastSignature by remember { mutableIntStateOf(stackSignature) }
+                    val mergePulse = remember { Animatable(1f) }
+                    LaunchedEffect(stackSignature, motionRunning, reducedMotionEnabled) {
+                        if (stackSignature > lastSignature && !reducedMotionEnabled && motionRunning) {
+                            mergePulse.snapTo(1.16f)
+                            mergePulse.animateTo(1f, spring(dampingRatio = .52f, stiffness = 420f))
+                        } else if (reducedMotionEnabled) {
+                            mergePulse.snapTo(1f)
+                        }
+                        lastSignature = stackSignature
+                    }
                     val lift = remember(animatedLift) { { (-animatedLift.value.value / 18f).coerceIn(0f, 1f) } }
                     val slope = if (relativeToCenter > 0f) 1f else -1f
                     // Input coordinates belong to an untransformed wrapper. Rotating only the
@@ -206,8 +218,8 @@ internal fun OverlappingSixCardFanHand(
                             rotationX = 7f * angle
                             rotationY = 9f * angle * slope
                             cameraDistance = (size.height * 5f).coerceAtLeast(1f)
-                            scaleX = pressScale.value
-                            scaleY = pressScale.value
+                            scaleX = pressScale.value * mergePulse.value
+                            scaleY = pressScale.value * mergePulse.value
                             alpha = if (draggedPhysicalId == stack.primaryPhysicalId) .12f else 1f
                             shadowElevation = (3.dp + 12.dp * angle).toPx()
                             cardLiftShadow()

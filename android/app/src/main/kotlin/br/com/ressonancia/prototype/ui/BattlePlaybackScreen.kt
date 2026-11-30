@@ -52,6 +52,9 @@ import kotlinx.coroutines.withContext
 /** How long a blessing badge floats over the arena (halved at 2x). */
 internal const val PERK_BADGE_MS = 1200
 
+internal fun shouldAutoAdvancePlayback(phase: CombatPhase, autoAdvanceNormalTurns: Boolean): Boolean =
+    autoAdvanceNormalTurns && phase == CombatPhase.PLANNING
+
 @Composable
 internal fun BattlePlaybackScreen(
     result: TurnResolutionResult,
@@ -69,7 +72,8 @@ internal fun BattlePlaybackScreen(
     journeySceneId: String? = null,
     sharedBackdrop: Boolean = false,
     playbackActive: Boolean = true,
-    onBackdropCamera: ((() -> Offset) -> Unit)? = null
+    onBackdropCamera: ((() -> Offset) -> Unit)? = null,
+    autoAdvanceNormalTurns: Boolean = true
 ) {
     val reduced = battleMotionReduced(reducedMotionEnabled, systemAnimationsOff())
     val world = LocalWorldVisualTheme.current
@@ -77,8 +81,11 @@ internal fun BattlePlaybackScreen(
     val enemyDamage = remember(result.resultId) { result.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>() }
     val index = CombatPresentation.nextFeaturedIndex(frames, activeStepIndex.coerceIn(0, frames.size))
     val frame = frames.getOrNull(index)
+    val autoAdvance = shouldAutoAdvancePlayback(result.nextState.phase, autoAdvanceNormalTurns)
     var isPlaying by remember(result.resultId) { mutableStateOf(true) }
     var showDetails by remember(result.resultId) { mutableStateOf(false) }
+    var autoContinued by remember(result.resultId) { mutableStateOf(false) }
+    val latestContinue by rememberUpdatedState(onContinue)
     val hitCounts = remember(frames) { battleHitCounts(frames) }
     val hitCount = hitCounts.getOrElse(index) { 1 }
     val cutIns = remember(frames) { techniqueCutInsByFrame(frames) }
@@ -149,6 +156,13 @@ internal fun BattlePlaybackScreen(
         }
     }
     BackHandler(enabled = playbackActive) { isPlaying = false }
+    LaunchedEffect(result.resultId, frame == null, autoAdvance, playbackActive, showDetails, reduced) {
+        if (frame == null && autoAdvance && playbackActive && !showDetails && !autoContinued) {
+            kotlinx.coroutines.delay(if (reduced) 120L else 380L)
+            autoContinued = true
+            latestContinue()
+        }
+    }
     LaunchedEffect(result.resultId, index, isPlaying, speedMultiplier, reduced, showDetails, playbackActive) {
         if (!playbackActive || !isPlaying || showDetails || frame == null) return@LaunchedEffect
         val count = if (reduced) 1 else hitCount
@@ -258,8 +272,13 @@ internal fun BattlePlaybackScreen(
                     Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD).background(world.background.copy(alpha = .55f), GameShapes.Panel), verticalAlignment = Alignment.CenterVertically) {
                         if (boss != null && bossInHeader) BossBarSlot(boss, state.turnNumber, null, Modifier.weight(1f), compact = true,
                             frostTurnsLeft = enemyFrostTurnsLeft(state, boss))
-                        else Text("Turno ${result.turnNumber} · ${if (frame == null) "Concluído" else "Em combate"}", fontSize = 15.sp,
-                            color = world.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        else Text(
+                            if (frame == null && !autoAdvance) "Turno ${result.turnNumber} · Concluído"
+                            else if (frame == null) "Turno ${result.turnNumber}"
+                            else "Turno ${result.turnNumber} · Em combate",
+                            fontSize = 15.sp,
+                            color = world.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        )
                         // Narrower buttons next to the boss bar (still 48 dp tall).
                         val buttonPadding = if (bossInHeader) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding
                         TextButton(onClick = { onToggleSpeedMultiplier(if (speedMultiplier == 1) 2 else 1) }, contentPadding = buttonPadding,
@@ -313,14 +332,16 @@ internal fun BattlePlaybackScreen(
                 if (!isVictoryComplete) {
                     GameSurface(color = world.surface, shape = GameShapes.Panel,
                         modifier = Modifier.fillMaxWidth().then(
-                            if (frame == null) Modifier.heightIn(min = captionHeight) else Modifier.height(captionHeight)
+                            if (frame == null && !autoAdvance) Modifier.heightIn(min = captionHeight) else Modifier.height(captionHeight)
                         )) {
                         AnimatedContent(frame, transitionSpec = { gameSceneTransition(reduced, 145, animateSize = false) }, label = "battle-caption") { visibleFrame ->
                             Column(Modifier.departingScene(visibleFrame == frame).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(visibleFrame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 15.sp, color = world.accent,
-                                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                if (visibleFrame != null || !autoAdvance) {
+                                    Text(visibleFrame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 15.sp, color = world.accent,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                }
                                 val failure = visibleFrame?.event as? CombatDomainEvent.ActionFailed
                                 if (failure != null) {
                                     Text(failure.reason.explanationPt + if (failure.costSpent) " · Ação consumida" else "",
@@ -329,7 +350,7 @@ internal fun BattlePlaybackScreen(
                                     Text(visibleFrame.summaryPt!!, color = world.muted, fontSize = 11.sp, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis)
                                 }
-                                if (visibleFrame == null) {
+                                if (visibleFrame == null && !autoAdvance) {
                                     Text("${enemyDamage.sumOf { it.hpLost }} em Vida · ${enemyDamage.sumOf { it.absorbedByGuard }} na Guarda · ${enemyDamage.sumOf { it.overkillDamage }} excesso",
                                         color = world.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     confirmedClimaxSummaryPt(result)?.let { outcome ->
@@ -341,9 +362,10 @@ internal fun BattlePlaybackScreen(
                         }
                     }
                 }
-                AnimatedContent(frame == null, transitionSpec = { gameSceneTransition(reduced, 150, animateSize = false) }, label = "battle-controls") { completed ->
-                    Box(Modifier.fillMaxWidth().departingScene(completed == (frame == null))) {
-                        if (!completed) {
+                val showManualFinishControls = frame == null && !autoAdvance
+                AnimatedContent(showManualFinishControls, transitionSpec = { gameSceneTransition(reduced, 150, animateSize = false) }, label = "battle-controls") { completed ->
+                    Box(Modifier.fillMaxWidth().departingScene(completed == showManualFinishControls)) {
+                        if (!completed && frame != null) {
                             // A linha deixa espaço para a carta central e mantém os quatro alvos com 48 dp de altura.
                             val controlPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -359,19 +381,28 @@ internal fun BattlePlaybackScreen(
                                     WordSafeText("Avançar", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
                                 }
                                 GameOutlinedButton(
-                                    onClick = { isPlaying = false; onSkipToEnd() },
+                                    onClick = {
+                                        isPlaying = false
+                                        onSkipToEnd()
+                                        if (autoAdvance && !autoContinued) {
+                                            autoContinued = true
+                                            latestContinue()
+                                        }
+                                    },
                                     modifier = Modifier.weight(1.18f).fillMaxHeight(), contentPadding = controlPadding
                                 ) {
                                     WordSafeText("Pular animação", fontSize = 12.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2)
                                 }
                             }
-                        } else GameButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        } else if (completed) GameButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             Text(when (result.nextState.phase) {
                                 CombatPhase.VICTORY -> "Vitória · Continuar"
                                 CombatPhase.DEFEAT -> "Ver resultado"
                                 CombatPhase.AWAITING_EXCESS_DISCARD -> "Escolher descarte"
                                 else -> "Próximo turno"
                             }, fontWeight = FontWeight.Bold, fontSize = if (isVictoryComplete) 16.sp else 14.sp)
+                        } else {
+                            Spacer(Modifier.fillMaxWidth().height(52.dp))
                         }
                     }
                 }

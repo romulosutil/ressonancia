@@ -26,7 +26,7 @@ class DamageAccountingPresentationTest {
             PlannedAction(ActionVerb.PLAY, state.rhen.hand.first().primaryPhysicalId,
                 ActionTarget.EnemyTarget(first.instanceId)))), HeroTurnPlan(HeroId.ILSA))
         compose.setContent { RessonanciaTheme {
-            BattlePlaybackScreen(result, HeroId.RHEN, CombatPresentation.frames(result).size, 1, true, {}, {}, {}, {}, {})
+            BattlePlaybackScreen(result, HeroId.RHEN, CombatPresentation.frames(result).size, 1, true, {}, {}, {}, {}, {}, autoAdvanceNormalTurns = false)
         } }
         // The screen shows the engine's own accounting. The old literal "5 excesso" was a 10-damage attack (Corte Solar): since 5.0-T.1 the visual
         // scenario's Rhen attack is Impacto do Alvorecer (Bronze, 12 base damage), so 12 - 2 Guarda - 3 Vida = 7 excesso is the right number.

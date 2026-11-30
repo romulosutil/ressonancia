@@ -202,15 +202,35 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .24f,
                 alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
         }
+        if (card.rank == CardRank.GOLD) {
+            Canvas(Modifier.fillMaxSize()) {
+                val strokeW = (size.width * 0.036f).coerceAtLeast(1.5.dp.toPx())
+                val inset = strokeW * 0.55f
+                val corner = (size.width * 0.06f).coerceAtLeast(3.dp.toPx())
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color(0x66FFF0A8),
+                            Color(0x38FFD84D),
+                            Color(0x55FFB938)
+                        )
+                    ),
+                    topLeft = Offset(inset, inset),
+                    size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                    style = Stroke(width = strokeW)
+                )
+            }
+        }
         Image(battleBitmapPainter(theme.assets.cardFrameRes),
             if (card.ultimate) "Supremo" else "Rank ${card.rank.displayName}",
             contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
             colorFilter = paintedRankFilter(card.rank),
             modifier = Modifier.fillMaxSize().testTag("card-rank:${card.physicalIds.firstOrNull() ?: card.name}"))
-        // Outer rim: the painted near-black outline of the frame, recoloured with the CardRim token (mask: scripts/art/make_card_rim_mask.py).
+        // Outer rim: distinct metal colour per rank so Bronze, Silver and Gold read immediately.
         theme.assets.cardFrameRimRes?.let { rim ->
             Image(battleBitmapPainter(rim), null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                colorFilter = ColorFilter.tint(GameColorTokens.CardRim), modifier = Modifier.fillMaxSize().testTag("card-rim"))
+                colorFilter = ColorFilter.tint(rankRimColor(card.rank)), modifier = Modifier.fillMaxSize().testTag("card-rim"))
         }
         if (selected) Box(Modifier.fillMaxSize().padding(2.dp).border(2.dp, theme.text, GameShapes.Card)
             .semantics { contentDescription = "Carta selecionada" })
@@ -218,6 +238,16 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
             if (type != null) RoleIcon(type, Modifier.offset(x = cardWidth * .066f, y = cardHeight * .067f)
                 .size(cardWidth * .138f, cardHeight * .092f)
                 .testTag("card-role:${card.physicalIds.firstOrNull() ?: card.name}"), theme.text)
+            if (!card.ultimate) {
+                CardRankGems(
+                    rank = card.rank,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = -cardWidth * .068f, y = cardHeight * .067f)
+                        .size(width = cardWidth * .36f, height = cardHeight * .085f)
+                        .testTag("card-rank-gems:${card.physicalIds.firstOrNull() ?: card.name}")
+                )
+            }
             if (!small && showTitle) Box(Modifier.offset(x = cardWidth * .12f, y = cardHeight * .801f)
                 .size(cardWidth * .76f, cardHeight * .12f).clipToBounds(), contentAlignment = Alignment.Center) {
                 FittedCardTitle(if (concealed) type?.let(::roleLabel) ?: visibleName else visibleName, large)
@@ -230,19 +260,76 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
     }
 }
 
-/** Match the approved preview's metal treatments, filtering only the frame, never the art. */
-internal fun paintedRankFilter(rank: CardRank): ColorFilter? = when (rank) {
-    CardRank.GOLD -> null
+/** Outer rim tint per rank so Bronze, Silver and Gold are immediately distinguishable on the fan. */
+internal fun rankRimColor(rank: CardRank): Color = when (rank) {
+    CardRank.BRONZE -> Color(0xFF6E3B22)
+    CardRank.SILVER -> Color(0xFFD2E4F2)
+    CardRank.GOLD -> Color(0xFFFFD84D)
+}
+
+@Composable
+private fun CardRankGems(rank: CardRank, modifier: Modifier = Modifier) {
+    val fill = when (rank) {
+        CardRank.BRONZE -> Color(0xFFC87444)
+        CardRank.SILVER -> Color(0xFFEAF4FC)
+        CardRank.GOLD -> Color(0xFFFFE97D)
+    }
+    val edge = when (rank) {
+        CardRank.BRONZE -> Color(0xFF421E0E)
+        CardRank.SILVER -> Color(0xFF4D667B)
+        CardRank.GOLD -> Color(0xFF8A5800)
+    }
+    Canvas(modifier) {
+        val count = rank.stars
+        val r = (size.height * 0.44f).coerceAtMost(size.width / 7f).coerceAtLeast(1.5f)
+        val step = r * 2.15f
+        val startX = size.width - r
+        val cy = size.height * 0.5f
+        for (i in 0 until count) {
+            val cx = startX - i * step
+            if (rank == CardRank.GOLD) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0x99FFF5B8), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = r * 1.9f
+                    ),
+                    radius = r * 1.9f,
+                    center = Offset(cx, cy)
+                )
+            }
+            val diamond = Path().apply {
+                moveTo(cx, cy - r)
+                lineTo(cx + r * 0.85f, cy)
+                lineTo(cx, cy + r)
+                lineTo(cx - r * 0.85f, cy)
+                close()
+            }
+            drawPath(diamond, Color(0xCC0D0E14), style = Stroke(width = (r * 0.45f).coerceAtLeast(1f)))
+            drawPath(diamond, fill)
+            drawPath(diamond, edge, style = Stroke(width = (r * 0.22f).coerceAtLeast(0.75f)))
+        }
+    }
+}
+
+/** Match distinct metal treatments per rank, filtering only the frame, never the art. */
+internal fun paintedRankFilter(rank: CardRank): ColorFilter = when (rank) {
+    CardRank.GOLD -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        1.14f, .08f, .00f, 0f, 10f,
+        .04f, 1.04f, .00f, 0f, 6f,
+        .00f, .00f, .78f, 0f, -12f,
+        0f, 0f, 0f, 1f, 0f
+    )))
     CardRank.SILVER -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-        .257f, .865f, .087f, 0f, -10.2f,
-        .257f, .865f, .087f, 0f, -10.2f,
-        .257f, .865f, .087f, 0f, -10.2f,
+        .24f, .78f, .08f, 0f, -6f,
+        .25f, .82f, .10f, 0f, -6f,
+        .28f, .84f, .16f, 0f, -6f,
         0f, 0f, 0f, 1f, 0f
     )))
     CardRank.BRONZE -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-        .70f, .23f, .06f, 0f, 0f,
-        .16f, .61f, .07f, 0f, 0f,
-        .09f, .22f, .39f, 0f, 0f,
+        .56f, .16f, .04f, 0f, 0f,
+        .12f, .34f, .05f, 0f, -8f,
+        .05f, .10f, .20f, 0f, -8f,
         0f, 0f, 0f, 1f, 0f
     )))
 }

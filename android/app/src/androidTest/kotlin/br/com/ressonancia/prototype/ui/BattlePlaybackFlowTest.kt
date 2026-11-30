@@ -152,7 +152,6 @@ class BattlePlaybackFlowTest {
         snapshot("paused-coop")
         compose.onNodeWithText("Pular animação").performClick()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText("Próximo turno").performClick()
         assertTrue(continued)
         assertEquals(result.nextState, CombatPresentation.stateAt(result, frames, index, true))
     }

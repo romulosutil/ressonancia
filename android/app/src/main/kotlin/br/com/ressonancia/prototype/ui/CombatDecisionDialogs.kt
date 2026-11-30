@@ -87,7 +87,13 @@ internal fun ExpandedCardDetailModal(
     val livingEnemies = remember(combat.enemies) { combat.enemies.filter { it.isAlive } }
     val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
     val cardOptions = remember(combat, activeHero.heroId, currentPlan, stack) {
-        evaluationOverride ?: PlanAssistanceRules.evaluateCardOptions(combat, activeHero.heroId, currentPlan, stack)
+        evaluationOverride ?: PlanAssistanceRules.evaluateCardOptions(
+            combat,
+            activeHero.heroId,
+            currentPlan,
+            stack,
+            replacePaidMoveSlot = false
+        )
     }
     // Elo choices follow the rank the card will have at its action slot (own earlier fusions included).
     val actionRankSpec = cardDef.spec(cardOptions.rank)
