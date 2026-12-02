@@ -77,4 +77,18 @@ class DioramaSceneComposerTest {
         assertNull(DioramaSceneComposer.planFor(R.drawable.bg_vila_combat, ruinsState.enemies, ruinsState.combatId))
         assertNull(DioramaSceneComposer.planFor(R.drawable.bg_kael_arena_v2, ruinsState.enemies, ruinsState.combatId))
     }
+
+    @Test
+    fun altarSanctumPlacesColdBraziersSymmetricallyInRuins() {
+        val poses = listOf(enemyGroundPose(0, 1))
+        val altarPlans = (1L..40L).mapNotNull { i ->
+            DioramaSceneComposer.compose(DioramaBiomeId.RUINS, EnemyRole.ELITE, poses, seed = i * 7919L)
+                .takeIf { it.template == DioramaTemplate.ALTAR_SANCTUM }
+        }
+        assertTrue("Expected ALTAR_SANCTUM plans", altarPlans.isNotEmpty())
+        assertTrue(
+            "Expected braziers placed in ALTAR_SANCTUM",
+            altarPlans.all { plan -> plan.midProps.count { it.partId == DioramaRuinsCatalogue.propBrazierCold.id } == 2 }
+        )
+    }
 }

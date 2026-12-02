@@ -272,14 +272,27 @@ private fun bakeStaticBackdropBitmap(
         val left = w * prop.x - targetWidth / 2f
         val top = (footY - targetHeight * prop.anchorFootY).coerceAtLeast(h * 0.07f)
 
-        // Subtle contact shadow at landmark base
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.Black.copy(alpha = 0.28f).toArgb()
-        }
-        canvas.drawOval(
-            RectF(left + targetWidth * 0.15f, footY - 4f, left + targetWidth * 0.85f, footY + 6f),
-            shadowPaint
+        // Soft 3:1 radial contact shadow at landmark base (no hard flat oval edge)
+        val shadowRx = targetWidth * 0.38f
+        val shadowRy = shadowRx * 0.33f
+        val shadowCx = left + targetWidth * 0.5f
+        val shadowCy = footY
+        val shadowShader = android.graphics.RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(
+                Color.Black.copy(alpha = 0.34f).toArgb(),
+                Color.Black.copy(alpha = 0.14f).toArgb(),
+                Color.Transparent.toArgb()
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
         )
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = shadowShader }
+        canvas.save()
+        canvas.translate(shadowCx, shadowCy)
+        canvas.scale(shadowRx, shadowRy)
+        canvas.drawCircle(0f, 0f, 1f, shadowPaint)
+        canvas.restore()
 
         val matrix = Matrix()
         val sx = targetWidth / bmp.width.coerceAtLeast(1)
@@ -435,7 +448,7 @@ internal fun BoxScope.DioramaNearFrameLayer(
                     scaleX = 1f + 0.11f * push
                     scaleY = scaleX
                     translationX = (28f * (cameraFocus - 0.5f) * push).dp.toPx()
-                    alpha = frame.alpha
+                    alpha = frame.alpha * 0.88f
                 }
         ) {
             Image(

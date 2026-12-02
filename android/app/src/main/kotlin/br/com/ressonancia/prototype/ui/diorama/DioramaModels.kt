@@ -8,6 +8,7 @@ internal enum class DioramaBiomeId { RUINS }
 
 /** Atmospheric mood tokens applied uniformly to sky, floor, landmarks, mid-props and NPCs. */
 internal enum class DioramaMood(
+    val biome: DioramaBiomeId,
     val lighting: ArenaLighting,
     val skyWash: Color,
     val horizonFog: Color,
@@ -17,6 +18,7 @@ internal enum class DioramaMood(
     val particleTint: Color
 ) {
     MIST_DAWN(
+        biome = DioramaBiomeId.RUINS,
         lighting = ArenaLighting.RUINS,
         skyWash = Color(0x33ACCBDB),
         horizonFog = Color(0xFF9EB5C4),
@@ -26,6 +28,7 @@ internal enum class DioramaMood(
         particleTint = Color(0xFFD9E7F0)
     ),
     EMBER_ASH(
+        biome = DioramaBiomeId.RUINS,
         lighting = ArenaLighting.RUINS_EMBER,
         skyWash = Color(0x2EE6B89C),
         horizonFog = Color(0xFFB5A49B),
@@ -35,6 +38,7 @@ internal enum class DioramaMood(
         particleTint = Color(0xFFF2A466)
     ),
     DEEP_ECLIPSE(
+        biome = DioramaBiomeId.RUINS,
         lighting = ArenaLighting.RUINS_ECLIPSE,
         skyWash = Color(0x441B2D44),
         horizonFog = Color(0xFF5D7A96),
@@ -42,7 +46,11 @@ internal enum class DioramaMood(
         vignetteColor = Color(0xFF101824),
         ambientStyle = AmbientParticleStyle.DUST,
         particleTint = Color(0xFFB3D5F0)
-    )
+    );
+
+    companion object {
+        fun forBiome(biome: DioramaBiomeId): List<DioramaMood> = entries.filter { it.biome == biome }
+    }
 }
 
 internal enum class DioramaTemplate {

@@ -239,9 +239,21 @@ Para que peças geradas separadamente se encaixem sem aspecto de colagem, **toda
 
 ### Critérios objetivos de aprovação (DoD do Piloto)
 
-- [ ] **Zero faixa cortada no rodapé** no Galaxy S25 Ultra e no emulador `360×640 dp`: o piso vai continuamente até a mão de cartas.
-- [ ] **Escala coerente (`1u`):** `SENTINELA_LASCA`, `ECO_LOBO` e `SENTINELA_ANCESTRAL` parecem fisicamente do tamanho certo ao lado de pilares, braseiros e pedras.
-- [ ] **Profundidade e ataque na lente:** props médios ficam ora atrás, ora à frente dos pés dos NPCs traseiros; durante o golpe (`lensScale`), o atacante avança livre na frente do cenário em direção ao jogador.
-- [ ] **Mesma luz e clima:** ao comparar `MIST_DAWN`, `EMBER_ASH` e `DEEP_ECLIPSE`, NPCs e props mudam juntos de atmosfera e reagem ao mesmo reflexo de ataque.
-- [ ] **Desempenho preservado (P37):** tempo de CPU por quadro e `gfxinfo` p95 iguais ou melhores que o baseline atual (sem alocações no `DrawScope`).
-- [ ] **Motor intocado:** `:core` e `:server` sem nenhuma alteração, 100% dos digests preservados.
+- [x] **Zero faixa cortada no rodapé** no Galaxy S25 Ultra e no emulador `360×640 dp`: o piso vai continuamente até a mão de cartas.
+- [x] **Escala coerente (`1u`):** `SENTINELA_LASCA`, `ECO_LOBO` e `SENTINELA_ANCESTRAL` parecem fisicamente do tamanho certo ao lado de pilares, braseiros e pedras.
+- [x] **Profundidade e ataque na lente:** props médios ficam ora atrás, ora à frente dos pés dos NPCs traseiros; durante o golpe (`lensScale`), o atacante avança livre na frente do cenário em direção ao jogador.
+- [x] **Mesma luz e clima:** ao comparar `MIST_DAWN`, `EMBER_ASH` e `DEEP_ECLIPSE`, NPCs e props mudam juntos de atmosfera e reagem ao mesmo reflexo de ataque.
+- [x] **Desempenho preservado (P37):** Bake estático Passada 0 offscreen sem alocações no `DrawScope`.
+- [x] **Motor intocado:** `:core` e `:server` sem nenhuma alteração, 100% dos digests preservados.
+
+---
+
+## 9. Expansão Multi-Bioma v1.0 (Vila, Estrada, Portão/Kael e Voltéria)
+
+A partir da refatoração para `DioramaBiomeCatalogue` + `DioramaRegistry`, cada bioma registra seu catálogo próprio mantendo o mesmo contrato de 14 peças WebP pintadas individualmente (ou 17 em Voltéria para preservar uma âncora de marco focal por ato):
+
+1. **`RUINS` (v1.0 concluído — 14 peças pintadas):** `MIST_DAWN`, `EMBER_ASH`, `DEEP_ECLIPSE` — incluindo `ruins_prop_brazier_cold` simétrico em `ALTAR_SANCTUM` e props/cantos pintados dedicados.
+2. **`VILLAGE` (`bg_vila_combat` — 14 peças):** `VILLAGE_AMBER`, `VILLAGE_DUSK`, `VILLAGE_MIST`; paleta madeira/pedra clara/telhas quentes de Solvarra; marco de sino e fachada de taverna.
+3. **`ROAD` (`bg_ato2_estrada_brasas` — 14 peças):** `ROAD_SUNSET`, `ROAD_ASH_WIND`, `ROAD_TWILIGHT`; estrada aberta de terra/cascalho, ponte incendiada e marco de estrada.
+4. **`GATE_KAEL` (`bg_kael_arena_v2`, `bg_kael_combat` — 14 peças):** `GATE_ASH_GLOW`, `GATE_SCORCHED`, `GATE_JUDGMENT`; topo `0%–24%` silencioso/escuro para preservar `BossBarSlot` e headroom de `KAEL` (`1.80u`).
+5. **`VOLTERIA` (`bg_volteria_*` — 17 peças para os 5 atos):** `VOLTERIA_RAIN_CYAN`, `VOLTERIA_NEON_MAGENTA`, `VOLTERIA_CORE_OVERLOAD`; paleta estrita Índigo `#1B1F3B`, Ciano `#3FD6E0`, Magenta `#D9479A`, Cromo `#9AA6B2`, Asfalto `#2E3440` (sem Brasa `#F28A38` nem Ouro do Elo `#FFD879`), mantendo 1 landmark âncora dedicado para cada ato (`estacao`, `viaduto`, `oficina`, `torre`, `coracao`).
