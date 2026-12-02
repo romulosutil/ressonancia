@@ -119,7 +119,7 @@ internal object DioramaRuinsCatalogue {
         resId = R.drawable.ruins_prop_rubble_cluster,
         role = DioramaRole.MID_PROP,
         heightInUnits = 0.35f,
-        anchorFootY = 0.9417f,
+        anchorFootY = 0.9200f,
         footprintRadiusX = 0.09f,
         footprintDepthY = 0.09f,
         allowFlipX = true

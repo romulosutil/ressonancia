@@ -271,7 +271,8 @@ internal fun BattlefieldStage(
                 if (!victoryCelebration && activeDiorama != null) {
                     val rearFootY = feetFor(EnemyGroundPose(0.5f, EnemySceneTuning.rearGroundY), boss = false)
                     val frontFootY = feetFor(EnemyGroundPose(0.5f, EnemySceneTuning.frontGroundY), boss = false)
-                    val unitHeightDp = enemyGroundSpace * EnemySceneTuning.spriteHeightFraction * 1.25f
+                    val maxUnit = (enemyGroundSpace * 0.62f).coerceAtLeast(36.dp)
+                    val unitHeightDp = (artWidth / 2.4f * 0.82f).coerceIn(minOf(36.dp, maxUnit), maxUnit)
                     val propReflection = draggedElement?.takeIf { isValidHover } ?: floorImpact?.tint
                     DioramaMidPropsLayer(
                         plan = activeDiorama,

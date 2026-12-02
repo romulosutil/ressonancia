@@ -328,22 +328,27 @@ internal object DioramaSceneComposer {
         return true
     }
 
+    private fun enemyVisualX(enemy: EnemyGroundPose): Float =
+        0.5f + (enemy.x - 0.5f) * (0.76f + 0.24f * enemy.depth)
+
     private fun passesNpcExclusionAndAttackCorridor(
         prop: PlacedDioramaLayer,
         spec: DioramaPartSpec,
         enemyPoses: List<EnemyGroundPose>
     ): Boolean {
         for (enemy in enemyPoses) {
-            val dx = abs(prop.x - enemy.x)
+            val dx = abs(prop.x - enemyVisualX(enemy))
             val dd = abs(prop.depth - enemy.depth)
             // Guardrail 1: NPC footprint exclusion
             val minClearX = 0.14f + spec.footprintRadiusX
             val minClearDepth = 0.34f + spec.footprintDepthY
             if (dx < minClearX && dd < minClearDepth) return false
+            // Never place any prop in front of a rear enemy inside its visual lane (keeps 100% visibility)
+            if (prop.depth > enemy.depth + 0.08f && dx < 0.22f) return false
             // Guardrail 2b: keep silhouette column behind enemy head clear for tall props
-            if (prop.heightInUnits > 0.70f && dx < 0.15f && prop.depth <= enemy.depth) return false
+            if (prop.heightInUnits > 0.70f && dx < 0.17f && prop.depth <= enemy.depth) return false
             // Guardrail 3: forward attack cone to the phone owner stays clear of anything > 0.40u
-            if (prop.heightInUnits > 0.40f && prop.depth >= enemy.depth - 0.10f && dx < 0.21f) return false
+            if (prop.heightInUnits > 0.40f && prop.depth >= enemy.depth - 0.10f && dx < 0.22f) return false
         }
         return true
     }
@@ -363,15 +368,18 @@ internal object DioramaSceneComposer {
             }
             // Guardrail 1 & 2b & 3
             for (enemy in enemyPoses) {
-                val dx = abs(prop.x - enemy.x)
+                val dx = abs(prop.x - enemyVisualX(enemy))
                 val dd = abs(prop.depth - enemy.depth)
                 if (dx < 0.14f + spec.footprintRadiusX && dd < 0.34f + spec.footprintDepthY) {
                     violations += "Guardrail 1 (NPC exclusion): ${prop.partId} overlaps enemy at x=${enemy.x}"
                 }
-                if (prop.heightInUnits > 0.70f && dx < 0.15f && prop.depth <= enemy.depth) {
+                if (prop.depth > enemy.depth + 0.08f && dx < 0.22f) {
+                    violations += "Guardrail 1b (visibility): ${prop.partId} stands in front of rear enemy at x=${enemy.x}"
+                }
+                if (prop.heightInUnits > 0.70f && dx < 0.17f && prop.depth <= enemy.depth) {
                     violations += "Guardrail 2 (silhouette clarity): ${prop.partId} behind enemy at x=${enemy.x}"
                 }
-                if (prop.heightInUnits > 0.40f && prop.depth >= enemy.depth - 0.10f && dx < 0.21f) {
+                if (prop.heightInUnits > 0.40f && prop.depth >= enemy.depth - 0.10f && dx < 0.22f) {
                     violations += "Guardrail 3 (attack corridor): ${prop.partId} blocks attack cone of enemy at x=${enemy.x}"
                 }
             }

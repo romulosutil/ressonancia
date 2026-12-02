@@ -226,23 +226,20 @@ def build_kitbashed_pillars_and_rubble(
     short_comp.alpha_composite(cap_short, (int(lw * 0.22), int(lh * 0.02)))
     pillar_short = trim_and_fit(short_comp, 320, 440, pad=10)
 
-    # --- 3) ruins_prop_rubble_cluster: apenas peças com borda externa natural (zero recorte interno reto) ---
+    # --- 3) ruins_prop_rubble_cluster: apenas blocos de pedra fria quebrada (sem disco de musgo embaixo) ---
     moss_crop = moss_rgba.crop(moss_rgba.getbbox())
-    mw, mh = moss_crop.size
     crack_crop = crack_rgba.crop(crack_rgba.getbbox())
-    cw, ch = crack_crop.size
 
-    # Recorta apenas um bloco inteiro da parte de trás do arco e o bloco da coroa, sem nenhuma aresta reta
-    block_top = stone_chunk_raw.rotate(-42, expand=True).resize((185, 130), Image.Resampling.LANCZOS)
-    block_side = stone_chunk_raw.transpose(Image.Transpose.FLIP_LEFT_RIGHT).rotate(55, expand=True).resize((155, 110), Image.Resampling.LANCZOS)
-    # Base natural completa de moss_slabs achatada em escombro largo
-    moss_base = moss_crop.resize((360, 128), Image.Resampling.LANCZOS)
+    # Extrair blocos de pedra do topo e da base da estátua/arco (mesma paleta cinza-ardósia das ruínas)
+    block_a = stone_chunk_raw.rotate(-68, expand=True).resize((210, 125), Image.Resampling.LANCZOS)
+    block_b = stone_chunk_raw.transpose(Image.Transpose.FLIP_LEFT_RIGHT).rotate(54, expand=True).resize((180, 110), Image.Resampling.LANCZOS)
+    block_c = stone_chunk_raw.rotate(-12, expand=True).resize((145, 115), Image.Resampling.LANCZOS)
 
-    rubble_canvas = Image.new("RGBA", (440, 260), (0, 0, 0, 0))
-    rubble_canvas.alpha_composite(moss_base, (40, 120))
-    rubble_canvas.alpha_composite(block_top, (95, 58))
-    rubble_canvas.alpha_composite(block_side, (210, 82))
-    rubble = trim_and_fit(rubble_canvas, 380, 240, pad=10)
+    rubble_canvas = Image.new("RGBA", (420, 240), (0, 0, 0, 0))
+    rubble_canvas.alpha_composite(block_a, (30, 92))
+    rubble_canvas.alpha_composite(block_b, (185, 102))
+    rubble_canvas.alpha_composite(block_c, (125, 42))
+    rubble = trim_and_fit(rubble_canvas, 320, 200, pad=10)
 
     # --- 4) & 5) ruins_fg_left_slab & ruins_fg_right_stones: contorno externo natural (sem corte reto!) ---
     def make_near_corner(source: Image.Image, target_w: int, target_h: int, align_left: bool) -> Image.Image:

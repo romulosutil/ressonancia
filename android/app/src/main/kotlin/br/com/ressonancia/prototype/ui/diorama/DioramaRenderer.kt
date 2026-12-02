@@ -170,8 +170,9 @@ private fun bakeStaticBackdropBitmap(
     val scaleFactor = min(1f, 1080f / targetW.toFloat())
     val w = (targetW * scaleFactor).roundToInt().coerceAtLeast(64)
     val h = (targetH * scaleFactor).roundToInt().coerceAtLeast(64)
-    val floorFrontY = (groundYPx * scaleFactor).coerceIn(h * 0.34f, h * 0.72f)
-    val horizonY = (floorFrontY - 125f * density * scaleFactor).coerceIn(h * 0.16f, floorFrontY * 0.78f)
+    val floorFrontY = (groundYPx * scaleFactor).coerceIn(h * 0.46f, h * 0.72f)
+    // Keep the horizon anchored cleanly in the 24%..36% DS band so 3-enemy scenes never squeeze into the bottom third
+    val horizonY = (floorFrontY - 170f * density * scaleFactor).coerceIn(h * 0.24f, h * 0.36f)
 
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
