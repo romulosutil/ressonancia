@@ -24,3 +24,13 @@ Reporte com precisão o que foi compilado, instalado e jogado. Não chame verifi
 2. O mapa Floorplan em `android/floorplan/`: `.\scripts\floorplan.ps1 refresh`, depois `describe` para os arquivos novos ou marcados (descrições em português, para leitor não técnico), `android/floorplan/recent-work.json` com o que mudou e por quê, e `build`. Use sempre o script, nunca os scripts do plugin direto: fora do git o plugin não enxerga o código do app.
 
 O prompt de cada etapa nova em `docs/prompts-0.6.0/` (e seguintes) termina com esses dois passos. No Claude Code, o hook `scripts/hooks/check-roadmap.ps1` lembra disso ao fim do turno. Numa etapa longa, com trabalhadores ainda editando o código, crie `.claude/roadmap-hold` com o motivo: por até 12 h o hook só avisa, sem bloquear. Apague o arquivo ao fechar a etapa, depois de atualizar roadmap e mapa.
+
+## Higiene da pasta
+
+Não deixe arquivos acumularem. Backups, builds, caches, APKs temporários, pastas de teste e evidências em `.tooling/`, `.work-backups/`, `scratch/`, `android/**/build` e `entregas/` são descartáveis depois que a etapa fecha. Ao fim de cada etapa ou entrega:
+
+1. Rode `.\scripts\higienizar.ps1` (simulação) e depois `.\scripts\higienizar.ps1 -Aplicar`.
+2. Backups `pre-*` ficam só em `.work-backups/` e são apagados ao fechar a etapa; o git já guarda o histórico.
+3. Em `entregas/`, mantenha binários e imagens de evidência só das 2 versões mais recentes. Os `.md` e `.sha256` ficam no git.
+4. Nunca apague ferramentas (SDK, JDK, Gradle, emulador, `tts-libs`, `floorplan-skill`), código, docs nem as entregas da versão vigente.
+5. Mencione a limpeza na linha "Última atualização" do roadmap quando for relevante.
