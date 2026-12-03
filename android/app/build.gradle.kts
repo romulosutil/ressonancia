@@ -41,8 +41,8 @@ android {
         applicationId = "br.com.ressonancia.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 67
-        versionName = "0.7.0-beta.19"
+        versionCode = 69
+        versionName = "0.7.0-beta.21"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

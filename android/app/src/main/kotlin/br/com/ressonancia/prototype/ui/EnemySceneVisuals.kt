@@ -155,8 +155,13 @@ internal fun EnemySceneSprite(
         else -> EnemyPose.ESPERA
     })
     val bitmap = battleBitmapResource(art.spriteRes)
-    val painter = remember(bitmap, lighting, ground.depth, mirror, reflection) {
-        LitEnemyPainter(bitmap, lighting, ground.depth, mirror, reflection)
+    val artwork = LocalBattleArtwork.current
+    val lightShaderHolder = remember(enemy.instanceId) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { br.com.ressonancia.prototype.ui.vfx.SpriteLightShaderHolder() }.getOrNull() else null
+    }
+    val bitmapShader = remember(artwork, bitmap) { artwork?.bitmapShader(bitmap.asAndroidBitmap()) }
+    val painter = remember(bitmap, lighting, ground.depth, mirror, reflection, lightShaderHolder, bitmapShader) {
+        LitEnemyPainter(bitmap, lighting, ground.depth, mirror, reflection, lightShaderHolder, bitmapShader)
     }
     val aspect = painter.intrinsicSize.let { if (it.isSpecified && it.height > 0f) it.width / it.height else .75f }
     val charge = cargaToShow(enemy, spec)
@@ -168,7 +173,7 @@ internal fun EnemySceneSprite(
         Brush.radialGradient(listOf(rimColor.copy(alpha = .63f), rimColor.copy(alpha = .22f), Color.Transparent),
             center = Offset.Zero, radius = 1f)
     }
-    val coreGlow = personality.carga?.core
+    val coreGlow = art.coreOverride ?: personality.carga?.core
     val coreBrush = remember(coreGlow) {
         coreGlow?.let { Brush.radialGradient(listOf(it.color, it.color.copy(alpha = .35f), Color.Transparent), Offset.Zero, 1f) }
     }
@@ -206,8 +211,10 @@ internal fun EnemySceneSprite(
     Box(placement.zIndex(BattleLayer.GROUND).then(camera)) {
         val contactFraction = (art.contactX - .5f) * mirror * .45f
         Box(poseBox.testTag("enemy-shadow:${enemy.instanceId}").drawWithCache {
-            val paintedWidth = min(size.width, size.height * aspect) * ground.scale
-            val paintedHeight = paintedWidth / aspect
+            val poseWidth = min(size.width, size.height * aspect) * ground.scale
+            val poseHeight = poseWidth / aspect
+            val paintedWidth = poseWidth / (1f + 2f * art.extraSide).coerceAtLeast(1f)
+            val paintedHeight = poseHeight / (1f + art.extraTop).coerceAtLeast(1f)
             val shadow = Brush.radialGradient(
                 0f to Color.Black.copy(alpha = .65f),
                 .48f to Color.Black.copy(alpha = .36f),
@@ -264,8 +271,10 @@ internal fun EnemySceneSprite(
     // A poeira fica no piso durante o salto e cobre apenas a base da pintura em repouso.
     if (enemy.isAlive) Box(placement.zIndex(BattleLayer.SPRITES + .2f).then(camera)) {
         Box(poseBox.drawWithCache {
-            val width = min(size.width, size.height * aspect) * ground.scale
-            val height = width / aspect
+            val poseW = min(size.width, size.height * aspect) * ground.scale
+            val poseH = poseW / aspect
+            val width = poseW / (1f + 2f * art.extraSide).coerceAtLeast(1f)
+            val height = poseH / (1f + art.extraTop).coerceAtLeast(1f)
             val mist = Brush.radialGradient(listOf(lighting.tint.copy(alpha = .20f),
                 floor.debris.copy(alpha = .085f), Color.Transparent), Offset.Zero, 1f)
             onDrawBehind {
@@ -332,8 +341,13 @@ internal fun EnemySceneSprite(
                 if (glowSpec != null) {
                     drawEnemyGlow(glowBitmap!!, glowSpec, glowTint)
                     if (coreGlow != null && coreBrush != null) {
-                        drawCoreGlow(coreGlow, coreBrush, glowBitmap.width.toFloat() / glowBitmap.height, idleClock.value, phase, charge, reducedMotion,
-                            if (enemy.isAlive) 1f else 0f)
+                        drawCoreGlow(
+                            coreGlow, coreBrush, glowBitmap.width.toFloat() / glowBitmap.height,
+                            idleClock.value, phase, charge, reducedMotion,
+                            if (enemy.isAlive) 1f else 0f,
+                            extraTop = art.extraTop, extraSide = art.extraSide,
+                            usePoseCanvas = art.coreOverride != null
+                        )
                     }
                 }
                 val flash = if (hurt && !reducedMotion) contactFlash() else 0f
@@ -352,8 +366,9 @@ internal fun EnemySceneSprite(
                             dstSize = androidx.compose.ui.unit.IntSize(w, h), alpha = strength * .91f,
                             colorFilter = rimFilter, blendMode = BlendMode.Plus)
                     }
-                    val focus = Offset(size.width * (if (ground.x < .5f) .66f else .34f), size.height * .60f)
-                    drawArenaLightEllipse(rimBrush, focus, size.width * .19f, size.height * .34f, strength * .43f, BlendMode.Screen)
+                    val rest = restCanvasRect(size.width, size.height, aspect, art.extraTop, art.extraSide)
+                    val focus = Offset(rest.left + rest.width * (if (ground.x < .5f) .66f else .34f), rest.top + rest.height * .60f)
+                    drawArenaLightEllipse(rimBrush, focus, rest.width * .19f, rest.height * .34f, strength * .43f, BlendMode.Screen)
                 }
                 val crack = cracks()
                 if (crack > 0f) crackInk?.draw(this, aspect, crack)
@@ -406,10 +421,11 @@ internal fun EnemySceneSprite(
         if (enemy.isAlive && (frost || enemy.scorchStacks > 0)) {
             val elemental = remember { ElementalInk() }
             Canvas(poseBox.testTag("elemental-status:${enemy.instanceId}")) {
-                val extent = min(size.width * .17f, 25.dp.toPx()).coerceAtLeast(1f)
+                val rest = restCanvasRect(size.width, size.height, aspect, art.extraTop, art.extraSide)
+                val extent = min(rest.width * .17f, 25.dp.toPx()).coerceAtLeast(1f)
                 val entry = if (arrivalActive) arrival() else settledEnemyArrival
                 val travel = impactPose().offset + staging().groundOffset + entry.groundOffset
-                val foot = Offset(size.width * .5f + travel.x.dp.toPx(), size.height + travel.y.dp.toPx() - extent * .12f)
+                val foot = Offset(rest.center.x + travel.x.dp.toPx(), rest.bottom + travel.y.dp.toPx() - extent * .12f)
                 val t = if (reducedMotion) 0f else clockSeconds(idleClock.value)
                 if (enemy.scorchStacks > 0) {
                     drawFlameImpact(foot, extent * .83f, mirror, .70f, reducedMotion, elemental, t)

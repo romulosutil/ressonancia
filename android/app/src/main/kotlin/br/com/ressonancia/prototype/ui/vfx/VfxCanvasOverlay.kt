@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -50,9 +51,10 @@ internal fun VfxCanvasOverlay(
     flash: () -> Float,
     modifier: Modifier = Modifier
 ) {
+    val sharedKit = LocalVfxRenderKit.current
     val density = LocalDensity.current.density
-    val sprites = rememberVfxSprites()
-    val kit = remember(density, sprites) { VfxRenderKit(density, sprites) }
+    val sprites = if (sharedKit != null) null else rememberVfxSprites()
+    val kit = sharedKit ?: remember(density, sprites) { VfxRenderKit(density, sprites) }
     Canvas(modifier = modifier) {
         drawVfxCue(cue.copy(progress = progress(), flashStrength = flash()), kit)
     }
@@ -196,12 +198,14 @@ internal fun VfxCompletionOverlay(
     modifier: Modifier = Modifier,
     floorYFraction: Float = 0.86f
 ) {
-    var clock by remember(victory) { mutableFloatStateOf(if (reducedMotion || !motionRunning) 0.35f else 0f) }
+    val clockState = remember(victory) { mutableFloatStateOf(if (reducedMotion || !motionRunning) 0.35f else 0f) }
+    var finished by remember(victory) { mutableStateOf(false) }
     LaunchedEffect(victory, reducedMotion, motionRunning) {
         if (reducedMotion || !motionRunning) {
-            if (victory) clock = 0.35f
+            if (victory) clockState.floatValue = 0.35f
             return@LaunchedEffect
         }
+        if (finished) return@LaunchedEffect
         val cycleMs = if (victory) 2800f else 900f
         var previous = withFrameNanos { it }
         while (true) {
@@ -209,17 +213,22 @@ internal fun VfxCompletionOverlay(
             val dt = (now - previous) / 1_000_000f
             previous = now
             if (victory) {
-                clock = (clock + dt / cycleMs) % 1f
+                clockState.floatValue = (clockState.floatValue + dt / cycleMs) % 1f
             } else {
-                clock = (clock + dt / cycleMs).coerceAtMost(1f)
-                if (clock >= 1f) break
+                val next = (clockState.floatValue + dt / cycleMs).coerceAtMost(1f)
+                clockState.floatValue = next
+                if (next >= 1f) {
+                    finished = true
+                    break
+                }
             }
         }
     }
-    if (!victory && !reducedMotion && clock >= 1f) return
+    if (!victory && !reducedMotion && finished) return
+    val sharedKit = LocalVfxRenderKit.current
     val density = LocalDensity.current.density
-    val sprites = rememberVfxSprites()
-    val kit = remember(density, sprites) { VfxRenderKit(density, sprites) }
+    val sprites = if (sharedKit != null) null else rememberVfxSprites()
+    val kit = sharedKit ?: remember(density, sprites) { VfxRenderKit(density, sprites) }
     Canvas(modifier = modifier) {
         val groundY = size.height * floorYFraction
         val center = Offset(size.width * 0.5f, groundY * .57f)
@@ -229,7 +238,7 @@ internal fun VfxCompletionOverlay(
             target = center,
             groundOriginY = groundY,
             groundTargetY = groundY,
-            progress = clock,
+            progress = clockState.floatValue,
             reducedMotion = reducedMotion,
             seed = if (victory) 777 else 333
         )

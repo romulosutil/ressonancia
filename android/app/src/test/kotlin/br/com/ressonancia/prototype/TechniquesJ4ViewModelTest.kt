@@ -479,29 +479,25 @@ class TechniquesJ4ViewModelTest {
         val allCards = (rhenPacks + ilsaPacks).flatMap { it.abilities }
         assertEquals(18, allCards.distinct().size)
         val apt = (CollectionCatalogue.shopTechniqueAbilities(HeroId.RHEN) + CollectionCatalogue.shopTechniqueAbilities(HeroId.ILSA)).toSet()
-        assertEquals(7, apt.size)
+        assertEquals(18, apt.size)
         val failing = allCards.toSet() - apt
-        assertEquals(11, failing.size)
+        assertTrue(failing.isEmpty())
 
         val fresh = PlayerCollection(diamonds = 100)
         for (card in apt) {
             assertEquals("${card.code} 1ª compra", CollectionCatalogue.FIRST_PURCHASE_PRICE, ShopPricing.priceOf(fresh, card))
             assertTrue("${card.code} deveria estar à venda", ShopCatalogue.byId(SkuId(ShopCatalogue.CARD_PREFIX + card.code))!!.onSale)
         }
-        for (card in failing) {
-            assertNull("${card.code} reprovada não pode ter preço", ShopPricing.priceOf(fresh, card))
-            assertFalse("${card.code} reprovada não pode estar onSale", ShopCatalogue.byId(SkuId(ShopCatalogue.CARD_PREFIX + card.code))!!.onSale)
-        }
 
-        // Compra de uma técnica aprovada com Diamantes vira DIAMONDS (e prevalece sobre TEST_LOAN em jornada); reprovada é recusada.
+        // Compra de uma técnica aprovada com Diamantes vira DIAMONDS (e prevalece sobre TEST_LOAN em jornada); carta fora da loja é recusada.
         val dir = folders.newFolder("j4_buy_apt")
         assertTrue(CollectionRepository(dir).saveAtomic(br.com.ressonancia.prototype.persistence.CollectionProfile(collection = fresh)).isSuccess)
         val buyVm = vm(dir)
         buyVm.openJourneySetup()
         buyVm.startSetupJourney(GameMode.SOLO_BOT, HeroId.RHEN, 310L)
         val aptCard = apt.first()
-        val failCard = failing.first()
-        assertEquals(ShopStatus.NOT_FOR_SALE, buyVm.purchaseCard(failCard, "buy_fail").status)
+        val otherAptCard = apt.drop(1).first()
+        assertEquals(ShopStatus.NOT_FOR_SALE, buyVm.purchaseCard(CardAbilityId.CANHAO_DE_FORJA, "buy_fail").status)
         val bought = buyVm.purchaseCard(aptCard, "buy_apt")
         assertEquals(ShopStatus.PURCHASED, bought.status)
         assertEquals(CollectionCatalogue.FIRST_PURCHASE_PRICE, bought.charged)
@@ -513,7 +509,7 @@ class TechniquesJ4ViewModelTest {
             config = RulesetCatalogue.configFor(adv)
         )
         assertEquals(EntitlementSource.DIAMONDS, store.sourceOf(CardGrant(aptCard)))
-        assertEquals(EntitlementSource.TEST_LOAN, store.sourceOf(CardGrant(failCard)))
+        assertEquals(EntitlementSource.TEST_LOAN, store.sourceOf(CardGrant(otherAptCard)))
 
         // 0.7.0 D3: as 18 técnicas de Rhen e Ilsa têm arte final própria (8 da Etapa 1 + 10 da D3).
         assertEquals(18, allCards.toSet().size)
@@ -528,8 +524,8 @@ class TechniquesJ4ViewModelTest {
         val j2 = br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
         val empty = br.com.ressonancia.core.collection.PlayerCollection()
 
-        assertEquals(3 to 11, heroCollectionCount(br.com.ressonancia.core.model.HeroId.RHEN, empty, rules = j4, merchant = false))
-        assertEquals(3 to 9, heroCollectionCount(br.com.ressonancia.core.model.HeroId.ILSA, empty, rules = j4, merchant = false))
+        assertEquals(3 to 16, heroCollectionCount(br.com.ressonancia.core.model.HeroId.RHEN, empty, rules = j4, merchant = false))
+        assertEquals(3 to 15, heroCollectionCount(br.com.ressonancia.core.model.HeroId.ILSA, empty, rules = j4, merchant = false))
 
         val rhenBought = empty.copy(
             unlocked = empty.unlocked + (br.com.ressonancia.core.model.HeroId.RHEN to setOf(br.com.ressonancia.core.model.CardAbilityId.DESPERTAR_RUBRO))
@@ -537,8 +533,8 @@ class TechniquesJ4ViewModelTest {
         val ilsaBought = empty.copy(
             unlocked = empty.unlocked + (br.com.ressonancia.core.model.HeroId.ILSA to setOf(br.com.ressonancia.core.model.CardAbilityId.SENTENCA_DA_AURORA))
         )
-        assertEquals(4 to 11, heroCollectionCount(br.com.ressonancia.core.model.HeroId.RHEN, rhenBought, rules = j4, merchant = false))
-        assertEquals(4 to 9, heroCollectionCount(br.com.ressonancia.core.model.HeroId.ILSA, ilsaBought, rules = j4, merchant = false))
+        assertEquals(4 to 16, heroCollectionCount(br.com.ressonancia.core.model.HeroId.RHEN, rhenBought, rules = j4, merchant = false))
+        assertEquals(4 to 15, heroCollectionCount(br.com.ressonancia.core.model.HeroId.ILSA, ilsaBought, rules = j4, merchant = false))
 
         assertEquals(3 to 7, heroCollectionCount(br.com.ressonancia.core.model.HeroId.RHEN, empty, rules = j2, merchant = true))
         assertEquals(3 to 6, heroCollectionCount(br.com.ressonancia.core.model.HeroId.ILSA, empty, rules = j2, merchant = true))

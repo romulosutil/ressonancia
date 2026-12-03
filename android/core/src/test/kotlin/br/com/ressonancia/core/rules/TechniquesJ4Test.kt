@@ -87,13 +87,13 @@ class TechniquesJ4Test {
 
         // Rhen — Fúria de Ki
         spec(CardAbilityId.ONDA_DO_SOL_NASCENTE, CardRank.BRONZE).also {
-            assertEquals(13, it.delayedDamage); assertFalse(it.delayedAppliesShatter); assertEquals(0, it.baseDamage)
+            assertEquals(16, it.delayedDamage); assertEquals(1, it.selfGuardGain); assertFalse(it.delayedAppliesShatter); assertEquals(0, it.baseDamage)
         }
         spec(CardAbilityId.ONDA_DO_SOL_NASCENTE, CardRank.SILVER).also {
-            assertEquals(18, it.delayedDamage); assertFalse(it.delayedAppliesShatter)
+            assertEquals(22, it.delayedDamage); assertEquals(1, it.selfGuardGain); assertFalse(it.delayedAppliesShatter)
         }
         spec(CardAbilityId.ONDA_DO_SOL_NASCENTE, CardRank.GOLD).also {
-            assertEquals(26, it.delayedDamage); assertTrue(it.delayedAppliesShatter)
+            assertEquals(31, it.delayedDamage); assertEquals(1, it.selfGuardGain); assertTrue(it.delayedAppliesShatter)
         }
 
         spec(CardAbilityId.DESPERTAR_RUBRO, CardRank.BRONZE).also {
@@ -140,30 +140,30 @@ class TechniquesJ4Test {
         }
 
         spec(CardAbilityId.GUARDA_LARGA, CardRank.BRONZE).also {
-            assertTrue(it.appliesProvoke); assertEquals(8, it.postureCounterAttack); assertEquals(0, it.postureDamageReductionPct)
+            assertTrue(it.appliesProvoke); assertEquals(1, it.selfGuardGain); assertEquals(8, it.postureCounterAttack); assertEquals(20, it.postureDamageReductionPct)
         }
         spec(CardAbilityId.GUARDA_LARGA, CardRank.SILVER).also {
-            assertTrue(it.appliesProvoke); assertEquals(15 to 12, it.postureDamageReductionPct to it.postureCounterAttack)
+            assertTrue(it.appliesProvoke); assertEquals(2, it.selfGuardGain); assertEquals(30 to 12, it.postureDamageReductionPct to it.postureCounterAttack)
         }
         spec(CardAbilityId.GUARDA_LARGA, CardRank.GOLD).also {
-            assertTrue(it.appliesProvoke); assertEquals(25 to 18, it.postureDamageReductionPct to it.postureCounterAttack)
+            assertTrue(it.appliesProvoke); assertEquals(3, it.selfGuardGain); assertEquals(40 to 18, it.postureDamageReductionPct to it.postureCounterAttack)
             assertTrue(it.appliesPostureDebuffImmunity)
         }
 
         // Rhen — Grande Rota
-        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.BRONZE).also { assertTrue(it.removesGuardBeforeHit); assertEquals(7, it.baseDamage) }
-        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.SILVER).also { assertTrue(it.removesGuardBeforeHit); assertEquals(13, it.baseDamage) }
-        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.GOLD).also { assertTrue(it.removesGuardBeforeHit); assertEquals(27, it.baseDamage) }
+        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.BRONZE).also { assertTrue(it.removesGuardBeforeHit); assertEquals(11, it.baseDamage) }
+        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.SILVER).also { assertTrue(it.removesGuardBeforeHit); assertEquals(16, it.baseDamage) }
+        spec(CardAbilityId.CORTE_DO_OGRO, CardRank.GOLD).also { assertTrue(it.removesGuardBeforeHit); assertEquals(30, it.baseDamage) }
 
         spec(CardAbilityId.LAMINA_DE_FERRO_NEGRO, CardRank.BRONZE).also {
-            assertTrue(it.appliesProvoke); assertEquals(4 to 3, it.selfGuardGain to it.veilReflectionAmount)
+            assertTrue(it.appliesProvoke); assertEquals(4 to 5, it.selfGuardGain to it.veilReflectionAmount)
         }
         spec(CardAbilityId.LAMINA_DE_FERRO_NEGRO, CardRank.SILVER).also {
-            assertTrue(it.appliesProvoke); assertEquals(9 to 5, it.selfGuardGain to it.veilReflectionAmount)
+            assertTrue(it.appliesProvoke); assertEquals(10, it.postureDamageReductionPct); assertEquals(10 to 5, it.selfGuardGain to it.veilReflectionAmount)
         }
         spec(CardAbilityId.LAMINA_DE_FERRO_NEGRO, CardRank.GOLD).also {
             assertTrue(it.appliesProvoke); assertEquals(20, it.postureDamageReductionPct)
-            assertEquals(12 to 9, it.selfGuardGain to it.veilReflectionAmount); assertTrue(it.appliesPostureDebuffImmunity)
+            assertEquals(13 to 9, it.selfGuardGain to it.veilReflectionAmount); assertTrue(it.appliesPostureDebuffImmunity)
         }
 
         spec(CardAbilityId.VONTADE_DO_REI, CardRank.BRONZE).also {
@@ -178,13 +178,13 @@ class TechniquesJ4Test {
 
         // Ilsa — Gelo Sagrado
         spec(CardAbilityId.NEVASCA_DE_DIAMANTES, CardRank.BRONZE).also {
-            assertEquals(5 to 4, it.baseDamage to it.secondaryEnemyDamage); assertFalse(it.appliesFreeze)
+            assertEquals(7 to 3, it.baseDamage to it.secondaryEnemyDamage); assertEquals(0, it.selfGuardGain); assertFalse(it.appliesFreeze)
         }
         spec(CardAbilityId.NEVASCA_DE_DIAMANTES, CardRank.SILVER).also {
-            assertEquals(7 to 6, it.baseDamage to it.secondaryEnemyDamage); assertTrue(it.appliesFreeze); assertFalse(it.appliesShatter)
+            assertEquals(10 to 5, it.baseDamage to it.secondaryEnemyDamage); assertEquals(1, it.selfGuardGain); assertFalse(it.appliesFreeze); assertFalse(it.appliesShatter)
         }
         spec(CardAbilityId.NEVASCA_DE_DIAMANTES, CardRank.GOLD).also {
-            assertEquals(9 to 8, it.baseDamage to it.secondaryEnemyDamage); assertTrue(it.appliesFreeze); assertTrue(it.appliesShatter)
+            assertEquals(13 to 7, it.baseDamage to it.secondaryEnemyDamage); assertEquals(1, it.selfGuardGain); assertTrue(it.appliesFreeze); assertTrue(it.appliesShatter)
         }
 
         spec(CardAbilityId.SENTENCA_DA_AURORA, CardRank.BRONZE).also {
@@ -197,18 +197,24 @@ class TechniquesJ4Test {
             assertEquals(15, it.delayedDamage); assertTrue(it.delayedAppliesShatter)
         }
 
-        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.BRONZE).also { assertEquals(10 to 0, it.allyGuardGain to it.veilReflectionAmount) }
-        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.SILVER).also { assertEquals(14 to 0, it.allyGuardGain to it.veilReflectionAmount) }
-        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.GOLD).also { assertEquals(18 to 4, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.BRONZE).also { assertEquals(5 to 0, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.SILVER).also { assertEquals(8 to 0, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.RELICARIO_DE_CRISTAL, CardRank.GOLD).also { assertEquals(13 to 2, it.allyGuardGain to it.veilReflectionAmount) }
 
         // Ilsa — Invocações
-        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.BRONZE).also { assertEquals(10, it.delayedDamage); assertFalse(it.delayedAppliesShatter) }
-        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.SILVER).also { assertEquals(14, it.delayedDamage); assertTrue(it.delayedAppliesShatter) }
-        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.GOLD).also { assertEquals(20, it.delayedDamage); assertTrue(it.delayedAppliesShatter) }
+        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.BRONZE).also {
+            assertEquals(13, it.delayedDamage); assertEquals(2, it.selfGuardGain); assertFalse(it.delayedAppliesShatter)
+        }
+        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.SILVER).also {
+            assertEquals(18, it.delayedDamage); assertEquals(2, it.selfGuardGain); assertTrue(it.delayedAppliesShatter)
+        }
+        spec(CardAbilityId.DRAGAO_DO_CREPUSCULO, CardRank.GOLD).also {
+            assertEquals(25, it.delayedDamage); assertEquals(3, it.selfGuardGain); assertTrue(it.delayedAppliesShatter)
+        }
 
-        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.BRONZE).also { assertEquals(6 to 3, it.allyGuardGain to it.veilReflectionAmount) }
-        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.SILVER).also { assertEquals(9 to 5, it.allyGuardGain to it.veilReflectionAmount) }
-        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.GOLD).also { assertEquals(12 to 7, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.BRONZE).also { assertEquals(5 to 3, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.SILVER).also { assertEquals(8 to 5, it.allyGuardGain to it.veilReflectionAmount) }
+        spec(CardAbilityId.GUARDIAO_RUBI, CardRank.GOLD).also { assertEquals(11 to 7, it.allyGuardGain to it.veilReflectionAmount) }
 
         spec(CardAbilityId.PACTO_ANTIGO, CardRank.BRONZE).also { assertEquals(5 to 3, it.rhenNextAttackBonusFixed to it.allyGuardGain) }
         spec(CardAbilityId.PACTO_ANTIGO, CardRank.SILVER).also { assertEquals(8 to 4, it.rhenNextAttackBonusFixed to it.allyGuardGain) }
@@ -216,20 +222,20 @@ class TechniquesJ4Test {
 
         // Ilsa — Alquimia
         spec(CardAbilityId.TRANSMUTACAO_DE_BATALHA, CardRank.BRONZE).also {
-            assertEquals(4, it.baseDamage); assertTrue(it.hitsAllEnemies); assertFalse(it.removesGuardBeforeHit)
+            assertEquals(6, it.baseDamage); assertEquals(0, it.syncBonusFixed); assertEquals(3, it.selfGuardGain); assertTrue(it.hitsAllEnemies); assertFalse(it.removesGuardBeforeHit)
         }
         spec(CardAbilityId.TRANSMUTACAO_DE_BATALHA, CardRank.SILVER).also {
-            assertEquals(6, it.baseDamage); assertTrue(it.hitsAllEnemies); assertTrue(it.removesGuardBeforeHit)
+            assertEquals(10, it.baseDamage); assertEquals(2, it.syncBonusFixed); assertEquals(5, it.selfGuardGain); assertTrue(it.hitsAllEnemies); assertTrue(it.removesGuardBeforeHit)
         }
         spec(CardAbilityId.TRANSMUTACAO_DE_BATALHA, CardRank.GOLD).also {
-            assertEquals(9, it.baseDamage); assertTrue(it.hitsAllEnemies); assertTrue(it.removesGuardBeforeHit)
+            assertEquals(14, it.baseDamage); assertEquals(4, it.syncBonusFixed); assertEquals(7, it.selfGuardGain); assertTrue(it.hitsAllEnemies); assertTrue(it.removesGuardBeforeHit)
         }
 
         spec(CardAbilityId.MURALHA_ALQUIMICA, CardRank.BRONZE).also {
-            assertEquals(5, it.allHeroesGuardGain); assertFalse(it.appliesVeilDebuffProtection)
+            assertEquals(3, it.allHeroesGuardGain); assertFalse(it.appliesVeilDebuffProtection)
         }
         spec(CardAbilityId.MURALHA_ALQUIMICA, CardRank.SILVER).also {
-            assertEquals(7, it.allHeroesGuardGain); assertTrue(it.appliesVeilDebuffProtection)
+            assertEquals(4, it.allHeroesGuardGain); assertTrue(it.appliesVeilDebuffProtection)
         }
         spec(CardAbilityId.MURALHA_ALQUIMICA, CardRank.GOLD).also {
             assertEquals(12, it.allHeroesGuardGain); assertTrue(it.appliesVeilDebuffProtection)
@@ -305,7 +311,7 @@ class TechniquesJ4Test {
 
         // Com Ilsa Caída, Rhen ainda resolve o bônus próprio no mesmo turno e consome a Inspiração dele neste turno:
         val despSilver = stack(HeroId.RHEN, CardAbilityId.DESPERTAR_RUBRO, CardRank.SILVER) // +5 parceiro, +4 próprio
-        val corteBronze = stack(HeroId.RHEN, CardAbilityId.CORTE_DO_OGRO, CardRank.BRONZE) // 7
+        val corteBronze = stack(HeroId.RHEN, CardAbilityId.CORTE_DO_OGRO, CardRank.BRONZE) // 11
         val despExtra = stack(HeroId.RHEN, CardAbilityId.DESPERTAR_RUBRO, CardRank.BRONZE) // 2ª Inspiração do mesmo herói falha
         val baseFallen = fight(rhenHand = listOf(despSilver, corteBronze, despExtra)).let {
             it.copy(ilsa = it.ilsa.copy(hp = 0))
@@ -325,7 +331,7 @@ class TechniquesJ4Test {
             config = j4
         )
         val rhenHit = resFallen.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>().single { it.sourceHeroId == HeroId.RHEN }
-        assertEquals(7 + 4, rhenHit.receivedDamage)
+        assertEquals(11 + 4, rhenHit.receivedDamage)
         assertTrue(resFallen.events.any { it is CombatDomainEvent.ActionFailed && it.heroId == HeroId.RHEN && it.slotLabel == "3" })
         assertFalse(GameEngine.inspirationSpentBy(resFallen.nextState, HeroId.RHEN, j4))
     }
@@ -419,7 +425,7 @@ class TechniquesJ4Test {
         val overload = OverloadRule(id = "ov_j4", threshold = 3, attackBonusPct = 50, guardLossDivisor = 3, risePerTurn = 1)
         val ovConfig = j4.copy(overload = overload)
 
-        // A) ONDA_DO_SOL_NASCENTE Ouro (ATTACK, delayed 26, delayedAppliesShatter=true):
+        // A) ONDA_DO_SOL_NASCENTE Ouro (ATTACK, delayed 31, selfGuard 1, delayedAppliesShatter=true):
         // Com +11 de Clamor + 50% Sobrecarga, congela e consome bônus + Sobrecarga ao jogar,
         // não consome Estilhaçar já presente no alvo, Guarda inimiga reduz o impacto na detonação, e Estilhaçar do Ouro fica p/ próximo turno.
         val ondaGold = stack(HeroId.RHEN, CardAbilityId.ONDA_DO_SOL_NASCENTE, CardRank.GOLD, config = ovConfig)
@@ -446,14 +452,14 @@ class TechniquesJ4Test {
         val previewOnda = GameEngine.previewDelayedStrikeAgainstEnemy(baseAttack, HeroId.RHEN, ondaGold, baseAttack.enemies[0], ovConfig)!!
         val resOnda = GameEngine.resolveTurn(baseAttack, planOnda, HeroTurnPlan(HeroId.ILSA), "onda_gold", config = ovConfig)
 
-        // Na detonação: ((26 + 11) * 150) / 100 = 55; Guarda 10 absorve -> 45 de Vida perdida; Estilhaçar original não foi consumido nem usado
+        // Na detonação: ((31 + 11) * 150) / 100 = 63; Guarda 10 absorve -> 53 de Vida perdida; Estilhaçar original não foi consumido nem usado
         val delayedHit = resOnda.events.withIndex()
             .first { it.value is CombatDomainEvent.DelayedStrikeDetonated }
             .let { (idx, _) -> resOnda.events.drop(idx + 1).filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>().first() }
         assertEquals(previewOnda.receivedDamage, delayedHit.receivedDamage)
-        assertEquals(55, delayedHit.receivedDamage)
+        assertEquals(63, delayedHit.receivedDamage)
         assertEquals(10, delayedHit.absorbedByGuard)
-        assertEquals(45, delayedHit.hpLost)
+        assertEquals(53, delayedHit.hpLost)
         assertTrue(resOnda.nextState.enemies[0].hasShatter)
         assertEquals(0, resOnda.nextState.rhen.nextAttackBonusFixed)
         // O Golpe de Forja seguinte no mesmo turno já não recebe Clamor (+11) nem Sobrecarga (+50%), pois Onda os consumiu ao jogar:
@@ -510,7 +516,7 @@ class TechniquesJ4Test {
                 )
             }
             val expectedBase = RulesetCatalogue.cardDefinition(abilityId, j4).spec(CardRank.BRONZE).baseDamage
-            val expectedOther = if (abilityId == CardAbilityId.NEVASCA_DE_DIAMANTES) 4 else expectedBase
+            val expectedOther = if (abilityId == CardAbilityId.NEVASCA_DE_DIAMANTES) 3 else expectedBase
             val res = GameEngine.resolveTurn(
                 base,
                 HeroTurnPlan(HeroId.RHEN),
@@ -683,6 +689,7 @@ class TechniquesJ4Test {
             )
         }
         val dominated = mutableSetOf<Pair<CardAbilityId, CardRank>>()
+        val dominatesBase = mutableSetOf<Pair<CardAbilityId, CardRank>>()
         for (id in RulesetCatalogue.j4TechniqueAbilities) for (rank in CardRank.entries) {
             val def = RulesetCatalogue.cardDefinition(id, j4)
             val a = components(def, rank)
@@ -690,8 +697,12 @@ class TechniquesJ4Test {
             if (a.keys.all { b.getValue(it) >= a.getValue(it) } && a.keys.any { b.getValue(it) > a.getValue(it) }) {
                 dominated += id to rank
             }
+            if (a.keys.all { a.getValue(it) >= b.getValue(it) } && a.keys.any { a.getValue(it) > b.getValue(it) }) {
+                dominatesBase += id to rank
+            }
         }
         assertEquals("Nenhum rank das 18 técnicas pode ser dominado pelo substituto base no J.4", emptySet<Pair<CardAbilityId, CardRank>>(), dominated)
+        assertEquals("P23: nenhum rank das 18 técnicas pode dominar o substituto base no J.4", emptySet<Pair<CardAbilityId, CardRank>>(), dominatesBase)
     }
 
     @Test

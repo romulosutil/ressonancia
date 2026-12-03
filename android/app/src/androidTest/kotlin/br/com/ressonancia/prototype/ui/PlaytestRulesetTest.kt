@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,6 +46,15 @@ class PlaytestRulesetTest {
         vm.setSoundEffectsEnabled(false)
         val dir = storage()
         compose.setContent { RessonanciaTheme { RessonanciaAppRoot(vm, dir) } }
+        compose.waitForIdle()
+    }
+
+    private fun dismissPrologueIfShown() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag("prologue-skip").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("prologue-skip").performClick()
+            compose.waitForIdle()
+        }
     }
 
     private fun vm(seedGenerator: () -> Long = ::defaultRandomSeed) =
@@ -80,6 +90,7 @@ class PlaytestRulesetTest {
         setContent(vm())
         compose.onNodeWithTag("home-new-journey").performClick()
         compose.onNodeWithText("Entrar na Taverna do Elo").performClick()
+        dismissPrologueIfShown()
         compose.onNodeWithTag("narrated-scene").assertIsDisplayed()
         compose.onNodeWithTag(PlaytestRules.BADGE_TAG).assertDoesNotExist()
     }
@@ -129,12 +140,14 @@ class PlaytestRulesetTest {
 
         compose.onNodeWithTag("home-new-journey").performClick()
         compose.onNodeWithText("Entrar na Taverna do Elo").performClick()
+        dismissPrologueIfShown()
         assertEquals(111111L, vm.uiState.value.adventure!!.seed)
 
         compose.onNodeWithText("Início").performClick()
         compose.onNodeWithTag("home-new-journey").performClick()
         compose.onNodeWithText("Entrar na Taverna do Elo").performClick()
         compose.onNodeWithTag("replace-save-confirm").performClick()
+        dismissPrologueIfShown()
         assertEquals(222222L, vm.uiState.value.adventure!!.seed)
     }
 }

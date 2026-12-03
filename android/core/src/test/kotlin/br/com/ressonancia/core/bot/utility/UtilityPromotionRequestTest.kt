@@ -74,4 +74,54 @@ class UtilityPromotionRequestTest {
         assertTrue("a Ponte citada não sai até a ação 2 (Iniciativa do Rhen)", send == -1 || send + 1 > 2)
         assertTrue("nem é jogada antes", plan.paidActions.take(2).none { it.originPhysicalCardId == ponte.primaryPhysicalId })
     }
+
+    @Test
+    fun freeMoveDoesNotMergeACitedCardEvenByMovingAnotherStackOrBridgeToEdge() {
+        // Caso 1: duas cópias de Corte Solar separadas por Postura; Rhen poderia fundir com FREE_MOVE, mas Corte Solar A está no pedido da Ilsa.
+        val corteA = s.stack(HeroId.RHEN, CORTE_SOLAR, CardRank.BRONZE)
+        val postura = s.stack(HeroId.RHEN, POSTURA_LEAO, CardRank.BRONZE)
+        val corteB = s.stack(HeroId.RHEN, CORTE_SOLAR, CardRank.BRONZE)
+        val baseMerge = s.state(
+            rhenHand = listOf(corteA, postura, corteB),
+            ilsaHand = listOf(s.stack(HeroId.ILSA, ELO_INSPIRACAO, CardRank.SILVER)),
+            foes = listOf(UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 90, intention = s.hit(HeroId.RHEN, 6))),
+            initiative = HeroId.ILSA
+        )
+        val freeWithoutReq = s.bridge8(baseMerge, HeroId.RHEN).plan.freeMove
+        assertTrue("sem pedido, o movimento grátis funde os dois Cortes", freeWithoutReq != null)
+
+        val reqOnCorte = s.withPartnerPlan(baseMerge, HeroId.ILSA, request = PromotionRequest(2, listOf(corteA.primaryPhysicalId)))
+        val planNoMerge = s.bridge8(reqOnCorte, HeroId.RHEN).plan
+        assertEquals("P17: movimento grátis não pode fundir a carta pedida (nem movendo a outra cópia)", null, planNoMerge.freeMove)
+
+        // Caso 2: outra fusão (Impacts) que NÃO toca na carta pedida continua permitida.
+        val impA = s.stack(HeroId.RHEN, IMPACTO_ALVORECER, CardRank.BRONZE)
+        val impB = s.stack(HeroId.RHEN, IMPACTO_ALVORECER, CardRank.BRONZE)
+        val baseOther = s.state(
+            rhenHand = listOf(corteA, impA, postura, impB),
+            ilsaHand = listOf(s.stack(HeroId.ILSA, ELO_INSPIRACAO, CardRank.SILVER)),
+            foes = listOf(UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 90, intention = s.hit(HeroId.RHEN, 6))),
+            initiative = HeroId.ILSA
+        )
+        val reqOther = s.withPartnerPlan(baseOther, HeroId.ILSA, request = PromotionRequest(3, listOf(corteA.primaryPhysicalId)))
+        val planOther = s.bridge8(reqOther, HeroId.RHEN).plan
+        assertTrue("P17: fusão de cartas fora do pedido continua permitida", planOther.freeMove != null)
+
+        // Caso 3: fallback de mover Ponte para a borda (índice 0) não pode fundir a carta pedida ao tirá-la do meio.
+        val ponte = s.stack(HeroId.RHEN, PONTE_FLAMEJANTE, CardRank.BRONZE)
+        val baseBridge = s.state(
+            rhenHand = listOf(corteA, ponte, corteB),
+            ilsaHand = listOf(s.stack(HeroId.ILSA, PONTE_FLAMEJANTE, CardRank.BRONZE), s.stack(HeroId.ILSA, ELO_INSPIRACAO, CardRank.SILVER)),
+            foes = listOf(UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 90, intention = s.hit(HeroId.RHEN, 6))),
+            initiative = HeroId.ILSA
+        )
+        val reqBridge = s.withPartnerPlan(
+            baseBridge,
+            HeroId.ILSA,
+            pings = listOf(PingType.BRIDGE),
+            request = PromotionRequest(2, listOf(corteA.primaryPhysicalId))
+        )
+        val planBridge = s.bridge8(reqBridge, HeroId.RHEN).plan
+        assertEquals("P17: fallback de borda da Ponte não pode disparar fusão da carta pedida", null, planBridge.freeMove)
+    }
 }

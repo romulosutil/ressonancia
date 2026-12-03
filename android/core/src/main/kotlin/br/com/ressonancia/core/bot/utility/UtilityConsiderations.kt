@@ -7,6 +7,9 @@ import br.com.ressonancia.core.model.CombatDomainEvent
 import br.com.ressonancia.core.model.CombatState
 import br.com.ressonancia.core.model.EnemyCombatState
 import br.com.ressonancia.core.model.HeroId
+import br.com.ressonancia.core.model.PartnerPublicState
+import br.com.ressonancia.core.model.PingType
+import br.com.ressonancia.core.model.UltimateState
 
 /**
  * 0.6.0 Etapa 8 (B8.5): the considerations of the `bridge-8-utilidade`, each from 0 to [BotUtilityCatalogue.SCALE], read from the state
@@ -23,7 +26,8 @@ internal object UtilityConsiderations {
         val botHeroId: HeroId,
         val config: RulesetConfig,
         /** Etapa 9 (B9.10): os pesos do planejamento; padrão = o catálogo (o bot do app). */
-        val weights: UtilityWeights = UtilityWeights.CATALOGUE
+        val weights: UtilityWeights = UtilityWeights.CATALOGUE,
+        val partner: PartnerPublicState = root.publicPartnerStateFor(botHeroId)
     ) {
         val livingStart: List<EnemyCombatState> = root.enemies.filter { it.isAlive }
         val totalHpStart: Long = livingStart.sumOf { it.hp.toLong() }
@@ -34,6 +38,13 @@ internal object UtilityConsiderations {
         }
         val threatTotal: Long = threat.sum()
         val standingHeroesStart: List<HeroId> = HeroId.entries.filter { !root.hero(it).isFallen }
+        /** P18: Vida limite do único inimigo sobrevivente na qual o parceiro com Ataque/Supremo pode abatê-lo antes da detonação. */
+        val partnerSingleEnemyKillRiskHp: Int = when {
+            partner.isFallen -> 0
+            partner.ultimateState == UltimateState.READY -> BotUtilityCatalogue.DELAYED_MARK_PARTNER_ULT_RISK_HP
+            PingType.ATTACK in partner.pings -> BotUtilityCatalogue.DELAYED_MARK_PARTNER_ATTACK_RISK_HP
+            else -> 0
+        }
     }
 
     /** Accumulated along the plan's own actions (they need the slot of the action, B8.4 and B8.5 e'). */
@@ -52,7 +63,13 @@ internal object UtilityConsiderations {
         val utility: Long get() = Consideration.entries.sumOf { weighted(it) }
     }
 
-    fun evaluate(ctx: Context, read: CombatState, events: List<CombatDomainEvent>, marks: PlanMarks): Breakdown {
+    fun evaluate(
+        ctx: Context,
+        read: CombatState,
+        events: List<CombatDomainEvent>,
+        marks: PlanMarks,
+        preEndState: CombatState = read
+    ): Breakdown {
         val values = LongArray(Consideration.entries.size)
         val bot = ctx.botHeroId
 
@@ -118,7 +135,18 @@ internal object UtilityConsiderations {
             else -> Unit
         }
         val pendingOwnBonus = (read.selfNextAttackBonusFixed[bot] ?: 0).toLong()
-        val wasted = (marked - detonated).coerceAtLeast(0L) + overkill + pendingOwnBonus
+        var partnerKillRiskWaste = 0L
+        if (ctx.partnerSingleEnemyKillRiskHp > 0) {
+            val sole = preEndState.enemies.filter { it.isAlive }.singleOrNull()
+            if (sole != null && sole.hp <= ctx.partnerSingleEnemyKillRiskHp) {
+                for (e in events) {
+                    if (e is CombatDomainEvent.DelayedStrikeDetonated && e.ownerHeroId == bot && e.targetEnemyId == sole.instanceId) {
+                        partnerKillRiskWaste += e.baseDamage.toLong()
+                    }
+                }
+            }
+        }
+        val wasted = (marked - detonated).coerceAtLeast(0L) + overkill + pendingOwnBonus + partnerKillRiskWaste
         values[Consideration.WASTE.ordinal] = (wasted * SCALE / BotUtilityCatalogue.WASTE_FULL_DAMAGE).coerceIn(0L, SCALE)
 
         // (g) focus inside the turn.

@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -30,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import br.com.ressonancia.prototype.ui.vfx.VfxSprites
 import br.com.ressonancia.prototype.ui.vfx.drawVfxSweepSprite
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -317,10 +320,17 @@ internal fun bossSpriteBoxHeight(footY: Float, barBottom: Float, scaled: Float, 
 @Composable
 internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Modifier, compact: Boolean = false, frostTurnsLeft: Int? = null) {
     val world = LocalWorldVisualTheme.current
+    val largeFont = LocalDensity.current.fontScale > 1.2f
+    val tightLarge = compact && largeFont
+    val tightTextStyle = if (tightLarge) {
+        LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    } else {
+        LocalTextStyle.current
+    }
     val shape = RoundedCornerShape(8.dp)
     Column(modifier.fillMaxWidth().background(world.background.copy(alpha = .72f), shape)
-        .padding(horizontal = 8.dp, vertical = 3.dp).testTag("boss-bar:${enemy.instanceId}"),
-        verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        .padding(horizontal = 8.dp, vertical = if (tightLarge) 1.dp else 3.dp).testTag("boss-bar:${enemy.instanceId}"),
+        verticalArrangement = Arrangement.spacedBy(if (tightLarge) 0.dp else 1.dp)) {
         val statuses = buildList {
             if (enemy.isAlive && enemy.scorchStacks > 0) add("Brasa ${enemy.scorchStacks}")
             if (enemy.isAlive && enemy.hasShatter) add("Estilhaçar")
@@ -344,7 +354,11 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                     if (lead.isNotEmpty() || statuses.isNotEmpty()) append(if (lead.isEmpty()) " " else " · ")
                     withStyle(SpanStyle(color = world.control.copy(alpha = .8f))) { append(frostLabel) }
                 }
-            }, color = world.secondary, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1,
+            }, color = world.secondary,
+                fontSize = if (tightLarge) 9.sp else 10.sp,
+                lineHeight = if (tightLarge) 11.sp else 13.sp,
+                maxLines = 1,
+                style = tightTextStyle,
                 modifier = (if (frost == null) Modifier else Modifier.testTag("enemy-frost:${enemy.instanceId}")).then(
                     if (statusDescription.isEmpty()) Modifier else Modifier.semantics {
                         contentDescription = (if (lead.isEmpty()) "" else "${enemy.charge} de 3 Carga. ") + statusDescription }))
@@ -353,28 +367,36 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
             // In the header (0.5.1, [compact]) the bar shares the row with the menu: the short name ("Kael") leaves room for the life line,
             // and the statuses move up next to the numbers so the intention keeps the second row.
             Text(if (compact) bossShortName(enemy) else enemy.kind.displayName, color = world.text, fontWeight = FontWeight.Bold,
-                fontFamily = GameDisplayFont, fontSize = 15.sp,
+                fontFamily = GameDisplayFont, fontSize = if (tightLarge) 12.5.sp else 15.sp,
                 // Compact: the short name keeps its own width and the life line takes all the rest (a 3:1 weight split left it ~25 dp wide).
-                lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (compact) Modifier else Modifier.weight(3f, fill = false))
+                lineHeight = if (tightLarge) 14.5.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = tightTextStyle,
+                modifier = if (compact) Modifier else Modifier.weight(3f, fill = false))
             if (enemy.isAlive) {
                 LinearProgressIndicator(progress = { (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f) },
                     color = if (enemy.isPhase2) world.attack else world.secondary, trackColor = world.track,
-                    modifier = Modifier.weight(1f).height(6.dp).testTag("boss-life-line"))
-                Text("${enemy.hp}/${enemy.maxHp}", color = world.muted, fontSize = 11.sp, maxLines = 1)
+                    modifier = Modifier.weight(1f).height(if (tightLarge) 5.dp else 6.dp).testTag("boss-life-line"))
+                Text("${enemy.hp}/${enemy.maxHp}", color = world.muted,
+                    fontSize = if (tightLarge) 9.5.sp else 11.sp,
+                    lineHeight = if (tightLarge) 11.5.sp else 13.sp,
+                    maxLines = 1, style = tightTextStyle)
                 if (compact && (statuses.isNotEmpty() || frost != null)) statusLine("", "Geada $frost")
             } else {
                 CombatGlyphIcon(CombatGlyph.DOWN, world.muted, Modifier.size(11.dp))
-                Text("Vencido", color = world.muted, fontSize = 11.sp)
+                Text("Vencido", color = world.muted, fontSize = if (tightLarge) 9.5.sp else 11.sp, maxLines = 1, style = tightTextStyle)
             }
         }
         if (!enemy.isAlive) return@Column
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CombatGlyphIcon(CombatGlyph.CHARGE, world.secondary, Modifier.size(12.dp))
+            CombatGlyphIcon(CombatGlyph.CHARGE, world.secondary, Modifier.size(if (tightLarge) 10.dp else 12.dp))
             val carga = "${if (enemy.isPhase2) "II · " else ""}${enemy.charge}/3 Carga"
-            if (compact) Text(carga, color = world.secondary, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1)
+            if (compact) Text(carga, color = world.secondary,
+                fontSize = if (tightLarge) 9.sp else 10.sp,
+                lineHeight = if (tightLarge) 11.sp else 13.sp,
+                maxLines = 1, style = tightTextStyle)
             else statusLine(carga, "Geada $frost")
             val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)
-            EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f))
+            EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f), compactLargeFont = tightLarge)
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,7 +145,8 @@ internal fun EnemyIntentionLine(
     text: String,
     tight: Boolean,
     modifier: Modifier = Modifier,
-    minimal: Boolean = false
+    minimal: Boolean = false,
+    compactLargeFont: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val intention = enemy.currentIntention
@@ -156,12 +158,14 @@ internal fun EnemyIntentionLine(
     }
     val metal = if (role == CardType.GUARD || role == CardType.CONTROL) Color(0xFFC6DEEB) else Color(0xFFF2CD8C)
     val iconSize = when {
+        compactLargeFont -> 10.dp
         minimal && tight -> 10.dp
         minimal -> 11.dp
         tight -> 11.dp
         else -> 13.dp
     }
     val textShadow = if (minimal) Shadow(Color(0xF005070B), Offset(0f, 1.5f), 5f) else Shadow.None
+    val baseStyle = LocalTextStyle.current.copy(shadow = textShadow)
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -172,20 +176,22 @@ internal fun EnemyIntentionLine(
             text = text,
             color = if (intention.isSpecial) world.accent else world.text,
             fontSize = when {
+                compactLargeFont -> 9.sp
                 minimal && tight -> 9.5.sp
                 minimal -> 10.5.sp
                 tight -> 10.sp
                 else -> 11.sp
             },
             lineHeight = when {
+                compactLargeFont -> 11.sp
                 minimal && tight -> 11.5.sp
                 minimal -> 13.sp
                 tight -> 12.sp
                 else -> 14.sp
             },
-            maxLines = if (minimal) 1 else 2,
+            maxLines = if (minimal || compactLargeFont) 1 else 2,
             overflow = TextOverflow.Ellipsis,
-            style = LocalTextStyle.current.copy(shadow = textShadow),
+            style = if (compactLargeFont) baseStyle.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)) else baseStyle,
             modifier = Modifier.weight(1f).testTag("enemy-intent:${enemy.instanceId}")
         )
     }

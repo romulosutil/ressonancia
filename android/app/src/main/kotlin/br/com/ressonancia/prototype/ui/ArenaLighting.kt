@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
 import br.com.ressonancia.prototype.R
+import br.com.ressonancia.prototype.ui.vfx.SpriteLightShaderHolder
 import br.com.ressonancia.prototype.ui.vfx.spriteLightShader
 
 /** A pintura identifica a luz. Vila e ruínas compartilham o material do chão. */
@@ -50,13 +51,19 @@ internal fun aerialVeil(depth: Float) = .025f + (1f - depth.coerceIn(0f, 1f)) * 
 
 /** Uma passagem sobre a própria textura, inclusive nas poses espelhadas e nas skins de Voltéria. */
 internal class LitEnemyPainter(
-    image: ImageBitmap, lighting: ArenaLighting, depth: Float, mirror: Float, reflection: Color?
+    image: ImageBitmap,
+    lighting: ArenaLighting,
+    depth: Float,
+    mirror: Float,
+    reflection: Color?,
+    shaderHolder: SpriteLightShaderHolder? = null,
+    bitmapShader: BitmapShader? = null
 ) : Painter() {
     override val intrinsicSize = Size(image.width.toFloat(), image.height.toFloat())
     private val width = intrinsicSize.width
     private val height = intrinsicSize.height
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val texture = BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    private val texture = bitmapShader ?: BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val direction = lighting.castDirection * mirror
     private val air = aerialVeil(depth)
     private val bright = reflection?.let { lerp(lighting.tint, it, .67f) } ?: lighting.tint
@@ -67,9 +74,10 @@ internal class LitEnemyPainter(
         lighting.tint.copy(alpha = air).toArgb(), Shader.TileMode.CLAMP
     )
     private val fallback = ComposeShader(texture, sideWash, PorterDuff.Mode.SRC_ATOP)
-    private val relit = if (Build.VERSION.SDK_INT >= 33)
-        runCatching { spriteLightShader(texture, width, height, direction, air, lighting.tint, reflection) }.getOrNull()
-    else null
+    private val relit = if (Build.VERSION.SDK_INT >= 33) {
+        if (shaderHolder != null) shaderHolder.configure(texture, width, height, direction, air, lighting.tint, reflection)
+        else runCatching { spriteLightShader(texture, width, height, direction, air, lighting.tint, reflection) }.getOrNull()
+    } else null
 
     override fun applyColorFilter(colorFilter: ColorFilter?): Boolean {
         ink.colorFilter = colorFilter?.asAndroidColorFilter()

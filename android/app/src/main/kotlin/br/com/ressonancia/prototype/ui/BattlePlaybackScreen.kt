@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,9 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.ui.diorama.DioramaSceneComposer
 import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
+import br.com.ressonancia.prototype.ui.vfx.LocalVfxRenderKit
+import br.com.ressonancia.prototype.ui.vfx.VfxRenderKit
+import br.com.ressonancia.prototype.ui.vfx.rememberVfxSprites
 import br.com.ressonancia.prototype.ui.vfx.vfxTwoFrameFlash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -238,13 +242,20 @@ internal fun BattlePlaybackScreen(
         mutableFloatStateOf(0f)
     }
     val replayAnchors = remember(result.resultId) { BattleOverlayAnchors() }
+    val densityValue = LocalDensity.current.density
+    val vfxSprites = rememberVfxSprites()
+    val vfxKit = remember(densityValue, vfxSprites) { VfxRenderKit(densityValue, vfxSprites) }
     val enemyStrike = frame?.event as? CombatDomainEvent.DamageDealtToHero
     val impactStyle = enemyStrike?.let { strike ->
         frame.before.enemies.firstOrNull { it.instanceId == strike.sourceEnemyId }
             ?.let { world.assets.enemyVisualSpec(it.kind).personality.attack.style }
     }
+    CompositionLocalProvider(LocalVfxRenderKit provides vfxKit) {
     Box(Modifier.fillMaxSize().then(if (sharedBackdrop) Modifier else Modifier.background(world.background)).testTag("battle-playback")
-        .onGloballyPositioned { replayAnchors.viewport = it.battleLayoutRect() }) {
+        .onGloballyPositioned {
+            val rect = it.battleLayoutRect()
+            if (replayAnchors.viewport != rect) replayAnchors.viewport = rect
+        }) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             if (!reduced && enemyStrike != null) {
                 val since = (progress() - BATTLE_IMPACT) * duration / 1000f
@@ -255,7 +266,8 @@ internal fun BattlePlaybackScreen(
             }
         }) {
             val backdropRes = world.assets.combatBackdropRes(state.enemies, journeySceneId)
-            val dioramaPlan = dioramaPlanOverride ?: remember(backdropRes, state.combatId, state.enemies) {
+            val enemyKindsKey = remember(state.enemies) { state.enemies.map { it.kind } }
+            val dioramaPlan = dioramaPlanOverride ?: remember(backdropRes, state.combatId, enemyKindsKey) {
                 DioramaSceneComposer.planFor(backdropRes, state.enemies, state.combatId)
             }
             if (!sharedBackdrop) BattleSceneBackdrop(backdropRes, null, groundBaseline, Modifier.fillMaxSize(),
@@ -438,6 +450,7 @@ internal fun BattlePlaybackScreen(
             onSkipToEnd = { detailIndex = result.causeAndEffectSteps.size }, onPlaySoundCue = onPlaySoundCue,
             onContinue = { showDetails = false })
     }
+    }
 }
 
 internal fun victorySubtitlePt(result: TurnResolutionResult): String {
@@ -467,8 +480,8 @@ private fun BattleVictoryCrest(
             entrance.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f))
         }
     }
-    val shimmerAlpha = if (reduced) {
-        0.88f
+    val shimmerState: State<Float> = if (reduced) {
+        remember { mutableFloatStateOf(0.88f) }
     } else {
         val infinite = rememberInfiniteTransition(label = "victory-crest-shimmer")
         infinite.animateFloat(
@@ -479,7 +492,7 @@ private fun BattleVictoryCrest(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "victory-crest-alpha"
-        ).value
+        )
     }
     val subtitle = remember(result.resultId) { victorySubtitlePt(result) }
 
@@ -494,37 +507,43 @@ private fun BattleVictoryCrest(
                 scaleY = s
                 translationY = (1f - p) * 14.dp.toPx()
             }
-            .drawBehind {
+            .drawWithCache {
                 val rx = (size.width * 0.68f).coerceAtLeast(1f)
                 val ry = (size.height * 0.92f).coerceAtLeast(1f)
-                drawOval(
-                    brush = Brush.radialGradient(
-                        0f to Color(0xCC0A0F16),
-                        0.55f to Color(0x880A0F16),
-                        1f to Color.Transparent,
-                        center = Offset(size.width * 0.5f, size.height * 0.52f),
-                        radius = maxOf(rx, ry)
-                    ),
-                    topLeft = Offset(size.width * 0.5f - rx, size.height * 0.52f - ry),
-                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                val darkBackdrop = Brush.radialGradient(
+                    0f to Color(0xCC0A0F16),
+                    0.55f to Color(0x880A0F16),
+                    1f to Color.Transparent,
+                    center = Offset(size.width * 0.5f, size.height * 0.52f),
+                    radius = maxOf(rx, ry)
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to world.gold.copy(alpha = 0.24f * shimmerAlpha),
-                        0.6f to world.gold.copy(alpha = 0.08f * shimmerAlpha),
-                        1f to Color.Transparent,
+                val goldHalo = Brush.radialGradient(
+                    0f to world.gold.copy(alpha = 0.24f),
+                    0.6f to world.gold.copy(alpha = 0.08f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width * 0.5f, size.height * 0.44f),
+                    radius = rx * 0.85f
+                )
+                onDrawBehind {
+                    drawOval(
+                        brush = darkBackdrop,
+                        topLeft = Offset(size.width * 0.5f - rx, size.height * 0.52f - ry),
+                        size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                    )
+                    drawCircle(
+                        brush = goldHalo,
+                        radius = rx * 0.85f,
                         center = Offset(size.width * 0.5f, size.height * 0.44f),
-                        radius = rx * 0.85f
-                    ),
-                    radius = rx * 0.85f,
-                    center = Offset(size.width * 0.5f, size.height * 0.44f)
-                )
+                        alpha = shimmerState.value
+                    )
+                }
             }
             .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (largeText) 6.dp else 8.dp)
     ) {
         Canvas(Modifier.size(width = 148.dp, height = 16.dp)) {
+            val shimmerAlpha = shimmerState.value
             val cy = size.height * 0.5f
             val cx = size.width * 0.5f
             val gemR = 4.2.dp.toPx()

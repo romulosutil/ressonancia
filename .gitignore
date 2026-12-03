@@ -28,3 +28,5 @@ remote-data/
 android/remote-data/
 **/remote-session.json
 **/remote-session.tmp
+**/__pycache__/
+*.pyc

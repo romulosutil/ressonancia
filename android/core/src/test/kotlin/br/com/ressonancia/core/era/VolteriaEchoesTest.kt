@@ -75,9 +75,12 @@ class VolteriaEchoesTest {
         assertTrue(e.getValue("E5").effect is EchoEffect.SceneVariant)
         // Nenhum eco muda número de luta (regra 5): nenhuma opção de eco tem luta.
         assertTrue(EchoCatalogue.echoes.mapNotNull { it.option }.all { it.combat == null && it.prova == null })
-        // E1: abre a loja e cura parcial, sem luta. E4: sem luta e sem prêmio.
+        // E1: abre a loja e cura parcial, sem luta. E4 (D7): sem luta e com empréstimo de 1 técnica de suporte entre 2.
         assertEquals(listOf(JourneyConsequence.Heal(full = false), JourneyConsequence.OpenMerchant), e.getValue("E1").option!!.consequences)
-        assertTrue(e.getValue("E4").option!!.consequences.isEmpty())
+        assertEquals(
+            listOf(JourneyConsequence.LoanChoice(listOf(CardAbilityId.FORNALHA_AZUL, CardAbilityId.FIO_CONDUTOR))),
+            e.getValue("E4").option!!.consequences
+        )
         // E5: o pivô é gravado ao confirmar, antes da luta: o texto não diz que a dupla venceu.
         val marks = (e.getValue("E5").effect as EchoEffect.SceneVariant).narrativePt.lowercase()
         for (word in listOf("venc", "vitória", "derrot", "caiu")) assertFalse("E5 diz \"$word\": $marks", marks.contains(word))
@@ -203,15 +206,23 @@ class VolteriaEchoesTest {
         val scene = AdventureEngine.currentValidatedScene(start)
         assertEquals(listOf("opt_v1_mercado", "opt_v1_sinal", "opt_v1_manutencao"), scene.options.map { it.optionId })
         val option = scene.options.single { it.optionId == "opt_v1_manutencao" }
-        assertEquals("Eco da Crônica: os rastros que vocês seguiram abriram uma rota de manutenção · ${JourneyDirector.NOTHING_HAPPENS_PT}.", option.mechanicalConsequencePt)
+        assertEquals(
+            "Eco da Crônica: os rastros que vocês seguiram abriram uma rota de manutenção · Empresta 1 carta à escolha entre 2 (Fornalha Azul ou Fio Condutor) até o fim da jornada.",
+            option.mechanicalConsequencePt
+        )
         val committed = s.commit(start, option.optionId)
-        assertEquals(JourneyPhase.PERK_PICK, committed.journey!!.phase)
-        assertEquals("ninguém perde Vida (só o ganho do nível)", committed.rhenMaxHp, committed.rhenHp)
-        assertEquals(committed.ilsaMaxHp, committed.ilsaHp)
-        assertTrue("sem prêmio", committed.journey!!.rewardEvents.isEmpty())
-        assertEquals("a Carga do chefe não muda", start.journey!!.kaelChargeDelta, committed.journey!!.kaelChargeDelta)
+        assertEquals(JourneyPhase.LOAN_PICK, committed.journey!!.phase)
+        assertEquals(listOf(CardAbilityId.FORNALHA_AZUL, CardAbilityId.FIO_CONDUTOR), committed.journey!!.pendingLoanCandidates)
+        val afterLoan = s.step(committed)
+        assertEquals(JourneyPhase.PERK_PICK, afterLoan.journey!!.phase)
+        assertTrue("técnica emprestada entra só em loaned", CardAbilityId.FORNALHA_AZUL in afterLoan.journey!!.loanedFor(HeroId.RHEN))
+        assertFalse("técnica emprestada nunca entra em owned", afterLoan.journey!!.owned.values.flatten().any { it == CardAbilityId.FORNALHA_AZUL })
+        assertEquals("ninguém perde Vida (só o ganho do nível)", afterLoan.rhenMaxHp, afterLoan.rhenHp)
+        assertEquals(afterLoan.ilsaMaxHp, afterLoan.ilsaHp)
+        assertTrue("sem prêmio de luta ou Diamantes", afterLoan.journey!!.rewardEvents.isEmpty())
+        assertEquals("a Carga do chefe não muda", start.journey!!.kaelChargeDelta, afterLoan.journey!!.kaelChargeDelta)
         // A jornada termina normalmente pela rota.
-        val end = s.play(s.step(committed), listOf("opt_v2_bonde", "opt_v3_descansar", "opt_v4_executor", "opt_v5_aurora"))
+        val end = s.play(s.step(afterLoan), listOf("opt_v2_bonde", "opt_v3_descansar", "opt_v4_executor", "opt_v5_aurora"))
         assertEquals(JourneyPhase.FINISHED, end.journey!!.phase)
         assertTrue(end.journey!!.rewardEvents.none { it.victoryId.contains(":act1:") })
         assertEquals("o fim da jornada lista a opção do eco", "opt_v1_manutencao", end.journey!!.choices.first().optionId)

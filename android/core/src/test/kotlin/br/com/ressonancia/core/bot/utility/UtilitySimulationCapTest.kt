@@ -55,4 +55,46 @@ class UtilitySimulationCapTest {
         val best = a.evaluated.filter { it.falls == a.chosen!!.falls && it.coordinationMissing == a.chosen!!.coordinationMissing }.maxOf { it.utility }
         assertTrue("o escolhido está no quase-empate do melhor avaliado", best - a.chosen!!.utility <= BotUtilityCatalogue.HYSTERESIS_MARGIN)
     }
+
+    @Test
+    fun p15BeamDeduplicatesCommutativePermutationsWithoutDroppingOrderDependentCombos() {
+        val scene = UtilityScene()
+        // Caso 1: 2 ataques + Fornalha Azul + Postura — o combo dependente de ordem Fornalha -> Ataque continua no plano escolhido.
+        val fornalha = scene.stack(HeroId.RHEN, FORNALHA_AZUL, CardRank.BRONZE)
+        val a1 = scene.stack(HeroId.RHEN, IMPACTO_ALVORECER, CardRank.BRONZE)
+        val a2 = scene.stack(HeroId.RHEN, CORTE_SOLAR, CardRank.BRONZE)
+        val p1 = scene.stack(HeroId.RHEN, POSTURA_LEAO, CardRank.BRONZE)
+        val comboState = scene.state(
+            rhenHand = listOf(a1, a2, fornalha, p1),
+            ilsaHand = listOf(scene.stack(HeroId.ILSA, VEU_ESPELHADO, CardRank.BRONZE)),
+            foes = listOf(
+                UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 90, intention = scene.idle())
+            )
+        )
+        val comboRes = UtilityBotPlanner.planDetailed(comboState, HeroId.RHEN)
+        val fIdx = comboRes.plan.slotOf(fornalha)
+        assertTrue("P15: combo dependente de ordem Fornalha -> Ataque preservado", fIdx >= 0 && comboRes.plan.paidActions.drop(fIdx + 1).any { it.verb == ActionVerb.PLAY })
+        assertTrue("P15: não estoura teto", !comboRes.capped)
+
+        // Caso 2: 2 ataques + Fornalha contra 1 inimigo — verifica que [Fornalha, a1, PASS] e [a1, Fornalha, PASS] (dependentes de ordem)
+        // permanecem distintos na busca.
+        val multiState = scene.state(
+            rhenHand = listOf(a1, a2, fornalha),
+            ilsaHand = listOf(scene.stack(HeroId.ILSA, VEU_ESPELHADO, CardRank.BRONZE)),
+            foes = listOf(
+                UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 90, intention = scene.idle())
+            )
+        )
+        val multiRes = UtilityBotPlanner.planDetailed(multiState, HeroId.RHEN)
+        val twoActionPrefixes = multiRes.evaluated.filter {
+            it.paidActions[0].verb == ActionVerb.PLAY && it.paidActions[1].verb == ActionVerb.PLAY && it.paidActions[2].verb == ActionVerb.PASS
+        }
+        val hasFornalhaFirst = twoActionPrefixes.any {
+            it.paidActions[0].originPhysicalCardId == fornalha.primaryPhysicalId && it.paidActions[1].originPhysicalCardId == a1.primaryPhysicalId
+        }
+        val hasAttackFirst = twoActionPrefixes.any {
+            it.paidActions[0].originPhysicalCardId == a1.primaryPhysicalId && it.paidActions[1].originPhysicalCardId == fornalha.primaryPhysicalId
+        }
+        assertTrue("P15: pares dependentes de ordem permanecem distintos ($hasFornalhaFirst / $hasAttackFirst)", hasFornalhaFirst && hasAttackFirst)
+    }
 }

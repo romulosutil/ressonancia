@@ -104,7 +104,7 @@ class JourneySceneTest {
             }
         }
         compose.onNodeWithTag("journey-map").assertIsDisplayed()
-        compose.onNodeWithTag("scene-option:opt_j2_caravana").assertIsDisplayed()
+        compose.onNodeWithTag("scene-option:opt_j2_caravana").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Ato 1, Taverna do Elo, concluído", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("journey-map").performClick()
         compose.onNodeWithTag("journey-map-expanded").assertIsDisplayed()

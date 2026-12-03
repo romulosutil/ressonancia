@@ -137,4 +137,26 @@ class EnemyImmersionTest {
         assertEquals(3.6f, clockSeconds(2 * PI.toFloat()), 1e-4f)
         assertEquals(0f, clockSeconds(0f), 0f)
     }
+
+    @Test fun restCanvasRectStaysInvariantWhenPosesAddExtraSideOrExtraTop() {
+        val aspectRest = 952f / 1536f
+        val base = restCanvasRect(400f, 600f, aspectRest, extraTop = 0f, extraSide = 0f)
+        val extraTop = .20f
+        val extraSide = .25f
+        val poseAspect = aspectRest * (1f + 2f * extraSide) / (1f + extraTop)
+        val expanded = restCanvasRect(
+            boxWidth = 400f * (1f + 2f * extraSide),
+            boxHeight = 600f * (1f + extraTop),
+            poseAspect = poseAspect,
+            extraTop = extraTop,
+            extraSide = extraSide
+        )
+        assertEquals(base.width, expanded.width, .5f)
+        assertEquals(base.height, expanded.height, .5f)
+        // Em Voltéria, EXECUTOR_CROMO herda as poses da Ancestral com tint.glow aplicado também no coreOverride.
+        val executor = spec(EnemyKind.EXECUTOR_CROMO)
+        val tint = requireNotNull(executor.tint)
+        assertEquals(tint.glow, executor.art(EnemyPose.PREPARO).coreOverride?.color)
+        assertEquals(tint.glow, executor.art(EnemyPose.GOLPE).coreOverride?.color)
+    }
 }

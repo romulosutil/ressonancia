@@ -35,7 +35,10 @@ class ImpactoInteractionTest {
             assertEquals(ActionTarget.EnemyTarget(before.enemies.last().instanceId),vm.uiState.value.activeCombat!!.planRhen.paidActions.first().target)
         }
         capture("planned-second-target")
+        // Pausa o avanço automático do relógio para validar a persistência e idempotência antes da passagem automática ao turno 2.
+        compose.mainClock.autoAdvance = false
         compose.runOnIdle { vm.confirmActiveHeroPlan() }
+        compose.mainClock.advanceTimeByFrame()
         val result = vm.uiState.value.activeTurnResolutionModal!!
         val hits = result.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>().filter { it.sourceLabelPt.startsWith("Impacto") }
         assertEquals(listOf(26,10),hits.map { it.receivedDamage })
@@ -43,7 +46,12 @@ class ImpactoInteractionTest {
         assertEquals(result,RessonanciaViewModel(repo).uiState.value.activeTurnResolutionModal)
         compose.runOnIdle { vm.confirmActiveHeroPlan() }
         assertEquals(result,vm.uiState.value.activeTurnResolutionModal)
-        capture("confirmed-playback")
+        compose.mainClock.advanceTimeBy(120)
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            val folder = File(ctx.getExternalFilesDir(null),"impacto-evidence").apply { mkdirs() }
+            File(folder,"confirmed-playback.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        } finally { bitmap.recycle() }
     }
     @Test fun trainingMenuReadsCatalogueAndLaunchesEachRankAsAnExplicitExperiment() {
         val launched = mutableListOf<String>()

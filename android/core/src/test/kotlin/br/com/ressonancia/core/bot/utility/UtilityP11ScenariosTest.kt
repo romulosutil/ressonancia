@@ -290,4 +290,40 @@ class UtilityP11ScenariosTest {
         assertNotEquals("bridge-8 não joga X antes da ação 2 da Ilsa (que tem a Iniciativa)", 0, slot)
         assertFalse(b8.plan.paidActions.take(1).any { it.originPhysicalCardId == x.primaryPhysicalId })
     }
+
+    // ---------------------------------------------------------------- (P18) Sentença em Contagem contra alvo único baixo com parceiro atacando
+
+    @Test
+    fun p18SentencaAvoidsLowSingleEnemyWhenPartnerSignalsAttackAndPlaysNormallyOnBoss() {
+        val sentenca = s.stack(HeroId.ILSA, SENTENCA_EM_CONTAGEM, CardRank.SILVER) // delayed 15
+        val prisao = s.stack(HeroId.ILSA, PRISAO_CRISTAL, CardRank.GOLD) // 15 imediato
+        val lowBase = s.state(
+            rhenHand = listOf(s.stack(HeroId.RHEN, IMPACTO_ALVORECER, CardRank.BRONZE)),
+            ilsaHand = listOf(sentenca, prisao),
+            foes = listOf(UtilityScene.Foe(EnemyKind.ECO_LOBO, hp = 15, intention = s.idle())),
+            initiative = HeroId.ILSA
+        )
+        // Sem sinal de ataque do parceiro, ambas matam (15 == 15) e o desempate por posição na mão (índice 0) escolhe a Sentença.
+        val resNoPing = s.bridge8(s.withPartnerPlan(lowBase, HeroId.RHEN, pings = emptyList()), HeroId.ILSA)
+        assertEquals("sem sinal do parceiro, desempate escolhe índice 0", 0, resNoPing.plan.slotOf(sentenca))
+
+        // Com PingType.ATTACK, o risco de o parceiro abater antes da detonação penaliza (f) e o bot escolhe a Prisão imediata.
+        val lowWithAttackPing = s.withPartnerPlan(lowBase, HeroId.RHEN, pings = listOf(PingType.ATTACK))
+        val resLow = s.bridge8(lowWithAttackPing, HeroId.ILSA)
+        println("P18 alvo único baixo (HP=15, ping ATTACK): ${resLow.plan.describe()}")
+        assertEquals("P18: evita Sentença no único inimigo com Vida baixa quando parceiro sinaliza Atacar", -1, resLow.plan.slotOf(sentenca))
+        assertTrue("P18: joga Prisão imediata", resLow.plan.slotOf(prisao) >= 0)
+
+        // Com chefe de Vida alta (400), o parceiro não abate antes da detonação: a Sentença continua sendo jogada normalmente.
+        val bossBase = s.state(
+            rhenHand = listOf(s.stack(HeroId.RHEN, IMPACTO_ALVORECER, CardRank.BRONZE)),
+            ilsaHand = listOf(sentenca, prisao),
+            foes = listOf(UtilityScene.Foe(EnemyKind.AURORA_PERPETUA, hp = 400, intention = s.hit(HeroId.RHEN, 12))),
+            initiative = HeroId.ILSA
+        )
+        val bossWithAttackPing = s.withPartnerPlan(bossBase, HeroId.RHEN, pings = listOf(PingType.ATTACK))
+        val resBoss = s.bridge8(bossWithAttackPing, HeroId.ILSA)
+        println("P18 chefe (HP=400, ping ATTACK): ${resBoss.plan.describe()}")
+        assertTrue("P18: contra chefe de Vida alta, joga a Sentença normalmente", resBoss.plan.slotOf(sentenca) >= 0)
+    }
 }

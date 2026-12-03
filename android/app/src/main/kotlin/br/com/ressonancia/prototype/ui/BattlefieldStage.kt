@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -109,7 +110,8 @@ internal fun BattlefieldStage(
     val world = LocalWorldVisualTheme.current
     val rules = RulesetCatalogue.configFor(state)
     val resource = backdropRes ?: world.assets.combatBackgroundRes(state.enemies)
-    val activeDiorama = dioramaPlan ?: remember(resource, state.combatId, state.enemies) {
+    val enemyKindsKey = remember(state.enemies) { state.enemies.map { it.kind } }
+    val activeDiorama = dioramaPlan ?: remember(resource, state.combatId, enemyKindsKey) {
         DioramaSceneComposer.planFor(resource, state.enemies, state.combatId)
     }
     val lighting = activeDiorama?.mood?.lighting ?: ArenaLighting.of(resource)
@@ -126,7 +128,10 @@ internal fun BattlefieldStage(
     val bounds = effectAnchors.bounds
     val laneBounds = remember { mutableStateMapOf<String, Rect>() }
     val enemyLabels = remember(state.enemies) { combatEnemyLabelsPt(state.enemies) }
-    fun record(key: String, coordinates: LayoutCoordinates) { bounds[key] = coordinates.battleLayoutRect() }
+    fun record(key: String, coordinates: LayoutCoordinates) {
+        val rect = coordinates.battleLayoutRect()
+        if (bounds[key] != rect) bounds[key] = rect
+    }
     fun reportEnemyDropBounds(enemy: EnemyCombatState) {
         val sprite = bounds["enemy:${enemy.instanceId}"]
         val lane = laneBounds[enemy.instanceId]
@@ -207,17 +212,28 @@ internal fun BattlefieldStage(
         if (reducedMotionEnabled) null else arenaFloorImpact(frame)
     }
 
+    val tightBossLargeFont = bossStage && fontScaleNow > 1.2f && !victoryCelebration
+    val compactHeroBar = !victoryCelebration && (compactText || tightBossLargeFont)
+    val heroTextStyle = if (compactHeroBar) {
+        LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    } else {
+        LocalTextStyle.current
+    }
+
     Box(modifier.onSizeChanged { stageHeightPx = it.height }
-        .then(if (replayAnchors == null) Modifier.onGloballyPositioned { localAnchors.viewport = it.battleLayoutRect() } else Modifier)
+        .then(if (replayAnchors == null) Modifier.onGloballyPositioned {
+            val rect = it.battleLayoutRect()
+            if (localAnchors.viewport != rect) localAnchors.viewport = rect
+        } else Modifier)
         .testTag("battlefield-stage")) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tightBossLargeFont) 2.dp else 4.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)
                 .onGloballyPositioned {
                     val arenaRect = it.battleLayoutRect()
-                    effectAnchors.arena = arenaRect
+                    if (effectAnchors.arena != arenaRect) effectAnchors.arena = arenaRect
                     if (victoryCelebration) {
                         val victoryFloorY = arenaRect.top + arenaRect.height * 0.84f
-                        effectAnchors.floorY = victoryFloorY
+                        if (effectAnchors.floorY != victoryFloorY) effectAnchors.floorY = victoryFloorY
                         onGroundBaseline(victoryFloorY)
                     }
                     onArenaBounds(it.boundsInRoot())
@@ -364,8 +380,11 @@ internal fun BattlefieldStage(
                                 .height((maxHeight - bossBarBottom).coerceAtLeast(1.dp))
                                 .zIndex(BattleLayer.DISTANCE)
                                 .onGloballyPositioned {
-                                    laneBounds[enemy.instanceId] = it.boundsInRoot()
-                                    reportEnemyDropBounds(enemy)
+                                    val rect = it.boundsInRoot()
+                                    if (laneBounds[enemy.instanceId] != rect) {
+                                        laneBounds[enemy.instanceId] = rect
+                                        reportEnemyDropBounds(enemy)
+                                    }
                                 }
                                 .then(
                                     if (onEnemyClick != null && enemy.isAlive) {
@@ -384,7 +403,7 @@ internal fun BattlefieldStage(
                                 reportEnemyDropBounds(enemy)
                                 if (index == 0) {
                                     val floorY = it.battleLayoutRect().bottom - BossStageTuning.SPRITE_FLOOR_PADDING_DP * density
-                                    effectAnchors.floorY = floorY
+                                    if (effectAnchors.floorY != floorY) effectAnchors.floorY = floorY
                                     onGroundBaseline(floorY)
                                 }
                             },
@@ -542,7 +561,7 @@ internal fun BattlefieldStage(
                                 )
                                 .then(if (onHeroClick != null) Modifier.clickable { onHeroClick(id) }
                                     else if (id != activeHeroId && onPartnerClick != null) Modifier.clickable(onClick = onPartnerClick) else Modifier)
-                                .padding(horizontal = if (victoryCelebration) 8.dp else 4.dp, vertical = if (victoryCelebration) 6.dp else 5.dp),
+                                .padding(horizontal = if (victoryCelebration) 8.dp else 4.dp, vertical = if (victoryCelebration) 6.dp else if (compactHeroBar) 2.dp else 5.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Image(world.assets.heroPainter(id, avatar = true), null,
@@ -567,9 +586,15 @@ internal fun BattlefieldStage(
                                     ).clip(CircleShape))
                             Column(Modifier.weight(1f)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(id.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = GameDisplayFont,
-                                        maxLines = 1, modifier = Modifier.weight(1f))
-                                    Text("${hero.hp}/${hero.maxHp}", color = world.text, fontSize = 10.sp, maxLines = 1)
+                                    Text(id.displayName, color = world.text, fontWeight = FontWeight.Bold,
+                                        fontSize = if (compactHeroBar) 12.5.sp else 15.sp,
+                                        lineHeight = if (compactHeroBar) 14.5.sp else 18.sp,
+                                        fontFamily = GameDisplayFont,
+                                        maxLines = 1, style = heroTextStyle, modifier = Modifier.weight(1f))
+                                    Text("${hero.hp}/${hero.maxHp}", color = world.text,
+                                        fontSize = if (compactHeroBar) 9.sp else 10.sp,
+                                        lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                        maxLines = 1, style = heroTextStyle)
                                 }
                                 val hp by animateFloatAsState(hero.hp.toFloat() / hero.maxHp,
                                     if (reducedMotionEnabled || !playbackMode) snap() else tween(170), label = "hero-health")
@@ -588,13 +613,22 @@ internal fun BattlefieldStage(
                                     }
                                 } else {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        RoleIcon(CardType.GUARD, Modifier.size(11.dp), world.defense)
-                                        Text("${hero.guard}", color = world.text, fontSize = 10.sp)
+                                        RoleIcon(CardType.GUARD, Modifier.size(if (compactHeroBar) 10.dp else 11.dp), world.defense)
+                                        Text("${hero.guard}", color = world.text,
+                                            fontSize = if (compactHeroBar) 9.sp else 10.sp,
+                                            lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                            maxLines = 1, style = heroTextStyle)
                                         if (playbackMode || id != activeHeroId) Text(
                                             if (hero.ultimateState == UltimateState.READY) "· U pronto" else "· ${hero.sparks}/${rules.sparkMeterMax} U",
-                                            color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.muted, fontSize = 10.sp,
+                                            color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.muted,
+                                            fontSize = if (compactHeroBar) 9.sp else 10.sp,
+                                            lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                            maxLines = 1, style = heroTextStyle,
                                             modifier = Modifier.semantics { contentDescription = ultimateStatusPt(hero, rules) })
-                                        if (id in selectableHeroIds) Text("Alvo", color = world.defense, fontSize = 9.sp)
+                                        if (id in selectableHeroIds) Text("Alvo", color = world.defense,
+                                            fontSize = if (compactHeroBar) 8.5.sp else 9.sp,
+                                            lineHeight = if (compactHeroBar) 10.5.sp else 11.sp,
+                                            maxLines = 1, style = heroTextStyle)
                                     }
                                 }
                             }

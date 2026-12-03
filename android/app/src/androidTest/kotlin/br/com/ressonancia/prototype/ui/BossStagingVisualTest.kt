@@ -286,6 +286,20 @@ class BossStagingVisualTest {
     @Test fun kaelStrikesWithEmberSlash() {
         attackShot(EnemyKind.KAEL, false, R.drawable.bg_kael_arena_v2, .62f, "ataque-kael-golpe")
     }
+    @Test fun ancestralIdleWithCoreOnRuins() {
+        val state = mutableStateOf(combat(EnemyKind.SENTINELA_ANCESTRAL, charge = 2))
+        compose.mainClock.autoAdvance = false
+        showStage(state, R.drawable.bg_ato4_ruinas_sentinela, reduced = false)
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithTag("enemy-sprite:${state.value.enemies.single().instanceId}").assertIsDisplayed()
+        capture("ataque-ancestral-espera")
+    }
+    @Test fun ancestralWindsUpWithRaisedHammer() {
+        attackShot(EnemyKind.SENTINELA_ANCESTRAL, true, R.drawable.bg_ato4_ruinas_sentinela, .36f, "ataque-ancestral-preparo")
+    }
+    @Test fun ancestralSlamsWithHammerImpact() {
+        attackShot(EnemyKind.SENTINELA_ANCESTRAL, true, R.drawable.bg_ato4_ruinas_sentinela, .66f, "ataque-ancestral-golpe")
+    }
 
     // ------------------------------------------------------------------------------------------------------------------- phase 2 (F)
 

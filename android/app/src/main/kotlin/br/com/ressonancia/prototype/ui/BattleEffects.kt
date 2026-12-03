@@ -180,17 +180,19 @@ private fun BoxScope.BattleEffects(
             is CombatDomainEvent.CombatEnded -> floorY
             else -> enemyFooting?.y ?: (target.y + with(density) { 18.dp.toPx() })
         }
-        val vfxCue = VfxEngine.cueForFrame(
-            frame = frame,
-            origin = from,
-            target = target,
-            groundOriginY = groundOriginY,
-            groundTargetY = groundTargetY,
-            secondaryOrigin = if (resonance) ilsa else null,
-            progress = 0f,
-            hitCount = hitCount,
-            reducedMotion = reduced
-        )
+        val vfxCue = remember(frame, from, target, groundOriginY, groundTargetY, resonance, ilsa, hitCount, reduced) {
+            VfxEngine.cueForFrame(
+                frame = frame,
+                origin = from,
+                target = target,
+                groundOriginY = groundOriginY,
+                groundTargetY = groundTargetY,
+                secondaryOrigin = if (resonance) ilsa else null,
+                progress = 0f,
+                hitCount = hitCount,
+                reducedMotion = reduced
+            )
+        }
 
         if (vfxCue != null && (vfxCue.cameraStrike == null || impact && !reduced)) {
             val cueModifier = if (vfxCue.cameraStrike != null) viewport.testTag("battle-camera-impact") else viewport

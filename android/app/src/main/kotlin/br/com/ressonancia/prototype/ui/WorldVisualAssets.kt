@@ -184,8 +184,8 @@ object SolvarraVisualAssets : WorldVisualAssets {
         CardAbilityId.LANCA_DE_CRISTAL -> R.drawable.art_lanca_cristal
         CardAbilityId.NEVASCA_FINA -> R.drawable.art_nevasca_fina
         CardAbilityId.GEADA_PROTETORA -> R.drawable.art_geada_protetora
-        CardAbilityId.BIGORNA_FIRME -> R.drawable.art_postura_leao
-        CardAbilityId.RUNA_DA_FISSURA -> R.drawable.art_elo_inspiracao
+        CardAbilityId.BIGORNA_FIRME -> R.drawable.art_bigorna_firme
+        CardAbilityId.RUNA_DA_FISSURA -> R.drawable.art_runa_da_fissura
         CardAbilityId.PONTE_DE_GEADA -> R.drawable.art_ponte_flamejante
         // 0.6.0 Etapa 5 (B5.18): provisional art of the técnicas de Voltéria = the art of their alternativeTo, until the Flow art (P10).
         CardAbilityId.CANHAO_DE_FORJA, CardAbilityId.NUCLEO_GIRATORIO -> R.drawable.art_impacto_alvorecer
@@ -195,8 +195,7 @@ object SolvarraVisualAssets : WorldVisualAssets {
         CardAbilityId.FIO_CONDUTOR, CardAbilityId.IGNICAO_COMPARTILHADA -> R.drawable.art_elo_inspiracao
         CardAbilityId.COLMEIA_DE_LUZ, CardAbilityId.ESPELHO_REVERSO -> R.drawable.art_veu_espelhado
         CardAbilityId.ALVORADA_DUPLA -> R.drawable.art_ponte_flamejante
-        // A ilustração de Golpe de Forja está em revisão. Até lá, usa a arte do Impacto do Alvorecer.
-        CardAbilityId.GOLPE_DE_FORJA -> R.drawable.art_impacto_alvorecer
+        CardAbilityId.GOLPE_DE_FORJA -> R.drawable.art_golpe_de_forja
         CardAbilityId.MURALHA_RUBRA -> R.drawable.art_muralha_rubra
         CardAbilityId.CLAMOR_DA_FORJA -> R.drawable.art_clamor_da_forja
         CardAbilityId.AGULHA_DE_CRISTAL -> R.drawable.art_agulha_de_cristal
@@ -223,7 +222,7 @@ object SolvarraVisualAssets : WorldVisualAssets {
     }
 
     override fun isProvisionalArt(abilityId: CardAbilityId): Boolean = when (abilityId) {
-        CardAbilityId.GOLPE_DE_FORJA, CardAbilityId.BIGORNA_FIRME, CardAbilityId.RUNA_DA_FISSURA, CardAbilityId.PONTE_DE_GEADA -> true
+        CardAbilityId.PONTE_DE_GEADA -> true
         CardAbilityId.CANHAO_DE_FORJA, CardAbilityId.NUCLEO_GIRATORIO, CardAbilityId.QUEDA_DA_BIGORNA, CardAbilityId.MARTELO_DO_COLOSSO,
         CardAbilityId.FORNALHA_AZUL, CardAbilityId.ULTIMO_COMPASSO, CardAbilityId.GAIOLA_DE_PRISMAS, CardAbilityId.FIO_CONDUTOR,
         CardAbilityId.IGNICAO_COMPARTILHADA, CardAbilityId.COLMEIA_DE_LUZ, CardAbilityId.ESPELHO_REVERSO, CardAbilityId.ALVORADA_DUPLA,

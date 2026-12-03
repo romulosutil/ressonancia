@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -103,16 +104,49 @@ internal fun DrawScope.drawEnemyGlow(mask: ImageBitmap, glow: EnemyGlowSpec, tin
 
 private val hotGlowFilter by lazy { ColorFilter.tint(whiteHot, BlendMode.SrcIn) }
 
-/** Pulsing heart of the figure (Sentinela Ancestral) tied to the Carga: faster and brighter with each point. Same Fit/BottomCenter placement. */
-internal fun DrawScope.drawCoreGlow(core: CoreGlow, brush: Brush, imageAspect: Float, clock: Float, phase: Float, charge: Int,
-    reduced: Boolean, visibility: Float) {
+/**
+ * Retângulo do canvas de repouso dentro da caixa atual da pose (invariante sob [extraTop] e [extraSide], evitando que margens extras
+ * inflem sombras, névoa, núcleo ou status elementais).
+ */
+internal fun restCanvasRect(boxWidth: Float, boxHeight: Float, poseAspect: Float, extraTop: Float, extraSide: Float): Rect {
+    val scale = min(boxWidth / poseAspect, boxHeight)
+    val poseW = poseAspect * scale
+    val poseH = scale
+    val restW = poseW / (1f + 2f * extraSide).coerceAtLeast(1f)
+    val restH = poseH / (1f + extraTop).coerceAtLeast(1f)
+    val left = (boxWidth - restW) / 2f
+    val top = boxHeight - restH
+    return Rect(left, top, left + restW, top + restH)
+}
+
+/**
+ * Pulsing heart of the figure (Sentinela Ancestral) tied to the Carga: faster and brighter with each point.
+ * Uses the resting width for [CoreGlow.radiusFraction] so poses with [PoseArt.extraSide] never inflate the glow radius.
+ * When [usePoseCanvas] is true (explicit [PoseArt.coreOverride]), (core.x, core.y) map onto the pose canvas; otherwise onto [restCanvasRect].
+ */
+internal fun DrawScope.drawCoreGlow(
+    core: CoreGlow,
+    brush: Brush,
+    imageAspect: Float,
+    clock: Float,
+    phase: Float,
+    charge: Int,
+    reduced: Boolean,
+    visibility: Float,
+    extraTop: Float = 0f,
+    extraSide: Float = 0f,
+    usePoseCanvas: Boolean = false
+) {
     if (visibility <= .01f) return
     val scale = min(size.width / imageAspect, size.height)
-    val width = imageAspect * scale
-    val left = (size.width - width) / 2f
-    val top = size.height - scale
-    val center = Offset(left + core.x * width, top + core.y * scale)
-    val radius = core.radiusFraction * width * (1f + .25f * charge)
+    val poseW = imageAspect * scale
+    val rest = restCanvasRect(size.width, size.height, imageAspect, extraTop, extraSide)
+    val center = if (usePoseCanvas) {
+        Offset((size.width - poseW) / 2f + core.x * poseW, size.height - scale + core.y * scale)
+    } else {
+        Offset(rest.left + core.x * rest.width, rest.top + core.y * rest.height)
+    }
+    val radius = core.radiusFraction * rest.width * (1f + .25f * charge)
     val speed = 1.2f + .8f * charge
     val pulse = if (reduced) .6f else .5f + .5f * sin(clock * speed + phase)
     val alpha = (.12f + .16f * charge) * (.55f + .45f * pulse) * visibility

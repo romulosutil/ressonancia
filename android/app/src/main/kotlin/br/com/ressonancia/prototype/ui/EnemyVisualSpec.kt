@@ -42,7 +42,9 @@ class PoseArt(
     /** Horizontal center of the visible support, in source-image coordinates. */
     val contactX: Float = .5f,
     /** Paw centers as fractions of the image width (x) and height above its lowest sole (y). */
-    val pawContacts: List<Offset> = emptyList()
+    val pawContacts: List<Offset> = emptyList(),
+    /** Optional per-pose override for [CargaTelegraph.core] (in pose-canvas coordinates when the torso shifts). */
+    val coreOverride: CoreGlow? = null
 )
 
 /**
@@ -210,15 +212,29 @@ object EnemyVisualRegistry {
 
     private val ancestral = EnemyVisualSpec(
         EnemyKind.SENTINELA_ANCESTRAL, EnemyRole.ELITE,
-        mapOf(EnemyPose.ESPERA to PoseArt(R.drawable.sprite_sentinela_ancestral, R.drawable.sprite_sentinela_ancestral_glow,
-            footPadding = .0534f)),
+        mapOf(
+            EnemyPose.ESPERA to PoseArt(
+                R.drawable.sprite_sentinela_ancestral, R.drawable.sprite_sentinela_ancestral_glow,
+                footPadding = .0534f, contactX = .5079f
+            ),
+            EnemyPose.PREPARO to PoseArt(
+                R.drawable.sprite_sentinela_ancestral_preparo, R.drawable.sprite_sentinela_ancestral_preparo_glow,
+                extraTop = 0f, extraSide = 0f, footPadding = .0527f, contactX = .5079f,
+                coreOverride = CoreGlow(.5533f, .4087f, .13f, Color(0xFFFFC857))
+            ),
+            EnemyPose.GOLPE to PoseArt(
+                R.drawable.sprite_sentinela_ancestral_golpe, R.drawable.sprite_sentinela_ancestral_golpe_glow,
+                extraTop = 0f, extraSide = 0f, footPadding = .0527f, contactX = .54f,
+                coreOverride = CoreGlow(.5651f, .4193f, .13f, Color(0xFFFFC857))
+            )
+        ),
         EnemyFraming(displayScale = 1.5f, riseDp = 28f, facing = 1),
         EnemyPersonality(
             attack = AttackProfile(AttackStyle.GROUND_SLAM, hitstopMs = 52),
             hurt = HurtProfile(HurtStyle.BARELY_MOVES_CHIPS, recoilScale = .08f, particle = ParticleKind.HURT_CHIP),
             defeat = DefeatProfile(DefeatStyle.CRUMBLE_BLOCKS, durationMs = 900, coarseNoise = true, sinkFraction = .12f, particle = ParticleKind.CRUMBLE),
             glow = GlowProfile(Color(0xFFFFB24A), base = .45f, gain = .40f),
-            carga = CargaTelegraph(ringColor = Color(0xFFFFA63D), core = CoreGlow(.585f, .36f, .13f, Color(0xFFFFC857))),
+            carga = CargaTelegraph(ringColor = Color(0xFFFFA63D), core = CoreGlow(.5380f, .3977f, .13f, Color(0xFFFFC857))),
             sounds = EnemySounds("sfx_attack", "sfx_enemy_hit", "sfx_defeat", impact = "sfx_stone_slam")
         )
     )
@@ -267,6 +283,15 @@ object EnemyVisualRegistry {
         val personality = profile.personality
         profile.copy(
             kind = skin.kind,
+            poses = if (tint == null) profile.poses else profile.poses.mapValues { (_, art) ->
+                art.coreOverride?.let { core ->
+                    PoseArt(
+                        art.spriteRes, art.glowRes, art.extraTop, art.extraSide,
+                        art.footPadding, art.contactX, art.pawContacts,
+                        coreOverride = core.copy(color = tint.glow)
+                    )
+                } ?: art
+            },
             introSubtitlePt = if (skin.kind == EnemyKind.AURORA_PERPETUA) "A Mente da Rede" else null,
             introArtRes = null,
             tint = tint,

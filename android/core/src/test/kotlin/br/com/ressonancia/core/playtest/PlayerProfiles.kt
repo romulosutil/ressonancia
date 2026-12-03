@@ -301,7 +301,7 @@ private class HumanLikePlanner(
         if (ultimateReady()) return ult(left)
         val dmg = playable().withIndex().filter { (_, stack) ->
             PlayerProfiles.printedDamage(stack, config) > 0 &&
-                !(stack.isJ4Technique() && stack.cardType == CardType.INSPIRATION && GameEngine.inspirationSpentBy(sim, hero, config))
+                !(stack.isJ4Technique() && stack.cardType == CardType.INSPIRATION)
         }.maxWithOrNull(compareBy<IndexedValue<HandStack>> { PlayerProfiles.printedDamage(it.value, config) }.thenByDescending { -it.index })
         if (dmg != null) return play(dmg.value, ActionTarget.EnemyTarget(left.instanceId))
         chooseJ4TechDefense()?.let { return it }

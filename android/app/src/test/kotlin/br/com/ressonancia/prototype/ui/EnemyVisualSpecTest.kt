@@ -24,10 +24,21 @@ class EnemyVisualSpecTest {
             val profile = EnemyVisualRegistry.of(skin.profile)
             assertEquals(skin.kind, spec.kind)
             assertEquals(profile.role, spec.role)
-            assertEquals(profile.poses, spec.poses)
+            assertEquals(profile.poses.keys, spec.poses.keys)
+            val tint = requireNotNull(spec.tint) { "${skin.kind}: pele de Voltéria sem tinta" }
+            for ((pose, profArt) in profile.poses) {
+                val skinArt = spec.poses.getValue(pose)
+                assertEquals(profArt.spriteRes, skinArt.spriteRes)
+                assertEquals(profArt.glowRes, skinArt.glowRes)
+                assertEquals(profArt.extraTop, skinArt.extraTop, 0f)
+                assertEquals(profArt.extraSide, skinArt.extraSide, 0f)
+                assertEquals(profArt.footPadding, skinArt.footPadding, 0f)
+                assertEquals(profArt.contactX, skinArt.contactX, 0f)
+                assertEquals(profArt.pawContacts, skinArt.pawContacts)
+                assertEquals(profArt.coreOverride?.copy(color = tint.glow), skinArt.coreOverride)
+            }
             assertEquals(profile.framing, spec.framing)
             // B4.9 (Passo 4): the same motion, defeat and sounds; only the colours (glow, Carga ring and core) come from Voltéria's tint.
-            val tint = requireNotNull(spec.tint) { "${skin.kind}: pele de Voltéria sem tinta" }
             val p = profile.personality
             assertEquals(p.copy(glow = p.glow.copy(color = tint.glow),
                 carga = p.carga?.let { c -> c.copy(ringColor = tint.ring, core = c.core?.copy(color = tint.glow)) }), spec.personality)
@@ -147,8 +158,13 @@ class EnemyVisualSpecTest {
         val lasca = EnemyVisualRegistry.of(EnemyKind.SENTINELA_LASCA)
         assertSame("hammer down again at the impact", lasca.art(EnemyPose.ESPERA), lasca.art(EnemyPose.GOLPE))
         assertNotSame(lasca.art(EnemyPose.ESPERA), lasca.art(EnemyPose.PREPARO))
-        // E3 was not generated: the Ancestral keeps its single pose.
-        assertEquals(setOf(EnemyPose.ESPERA), EnemyVisualRegistry.of(EnemyKind.SENTINELA_ANCESTRAL).poses.keys)
+        val ancestral = EnemyVisualRegistry.of(EnemyKind.SENTINELA_ANCESTRAL)
+        assertEquals(setOf(EnemyPose.ESPERA, EnemyPose.PREPARO, EnemyPose.GOLPE), ancestral.poses.keys)
+        assertNotSame(ancestral.art(EnemyPose.ESPERA), ancestral.art(EnemyPose.PREPARO))
+        assertNotSame(ancestral.art(EnemyPose.ESPERA), ancestral.art(EnemyPose.GOLPE))
+        assertNotSame(ancestral.art(EnemyPose.PREPARO), ancestral.art(EnemyPose.GOLPE))
+        assertNotNull(ancestral.art(EnemyPose.PREPARO).glowRes)
+        assertNotNull(ancestral.art(EnemyPose.GOLPE).glowRes)
     }
 
     /** The margins in the sheet must be the real ones of the sprites (scripts/art/key_lote5.py prints them), or the swap would jump. */
@@ -187,7 +203,9 @@ class EnemyVisualSpecTest {
             Triple(EnemyKind.KAEL, EnemyPose.FASE2_ESPERA, "sprite_kael_fase2" to "sprite_kael_v2"),
             Triple(EnemyKind.KAEL, EnemyPose.FASE2_PREPARO, "sprite_kael_fase2_preparo" to "sprite_kael_v2"),
             Triple(EnemyKind.ECO_LOBO, EnemyPose.PREPARO, "sprite_eco_lobo_bote" to "sprite_eco_lobo_repouso"),
-            Triple(EnemyKind.SENTINELA_LASCA, EnemyPose.PREPARO, "sprite_sentinela_golpe" to "sprite_sentinela_v2")
+            Triple(EnemyKind.SENTINELA_LASCA, EnemyPose.PREPARO, "sprite_sentinela_golpe" to "sprite_sentinela_v2"),
+            Triple(EnemyKind.SENTINELA_ANCESTRAL, EnemyPose.PREPARO, "sprite_sentinela_ancestral_preparo" to "sprite_sentinela_ancestral"),
+            Triple(EnemyKind.SENTINELA_ANCESTRAL, EnemyPose.GOLPE, "sprite_sentinela_ancestral_golpe" to "sprite_sentinela_ancestral")
         )
         for ((kind, pose, names) in cases) {
             val art = EnemyVisualRegistry.of(kind).art(pose)

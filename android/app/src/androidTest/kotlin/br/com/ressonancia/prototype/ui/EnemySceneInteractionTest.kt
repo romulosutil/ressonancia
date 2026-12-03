@@ -56,13 +56,22 @@ class EnemySceneInteractionTest {
         val afterPixels = IntArray(beforePixels.size)
         neighbourBefore.getPixels(beforePixels, 0, neighbourBefore.width, 0, 0, neighbourBefore.width, neighbourBefore.height)
         neighbourAfter.getPixels(afterPixels, 0, neighbourAfter.width, 0, 0, neighbourAfter.width, neighbourAfter.height)
-        var maximumDelta = 0
-        beforePixels.indices.forEach { index ->
-            for (shift in 0..24 step 8) maximumDelta = maxOf(maximumDelta,
-                kotlin.math.abs(((beforePixels[index] ushr shift) and 255) - ((afterPixels[index] ushr shift) and 255)))
+        val spriteBodyRows = (neighbourBefore.height * 0.85f).toInt()
+        var bodyMaxDelta = 0
+        var floorMaxDelta = 0
+        for (y in 0 until neighbourBefore.height) {
+            for (x in 0 until neighbourBefore.width) {
+                val index = y * neighbourBefore.width + x
+                for (shift in 0..24 step 8) {
+                    val d = kotlin.math.abs(((beforePixels[index] ushr shift) and 255) - ((afterPixels[index] ushr shift) and 255))
+                    if (y < spriteBodyRows) bodyMaxDelta = maxOf(bodyMaxDelta, d)
+                    else floorMaxDelta = maxOf(floorMaxDelta, d)
+                }
+            }
         }
-        // The compositor can round a channel by a few levels when recompositing the same transparent layer.
-        assertTrue("Only raster rounding is allowed on the neighbour: max delta $maximumDelta", maximumDelta <= 4)
+        // O corpo do vizinho não pode receber flash/tinta; na faixa do chão, apenas a sombra projetada suave do atacante pode encostar na borda.
+        assertTrue("Only raster rounding is allowed on the neighbour sprite: max delta $bodyMaxDelta", bodyMaxDelta <= 4)
+        assertTrue("Neighbour floor shadow edge delta too large: $floorMaxDelta", floorMaxDelta <= 8)
         listOf(targetBefore, targetAfter, neighbourBefore, neighbourAfter).forEach { it.recycle() }
     }
 

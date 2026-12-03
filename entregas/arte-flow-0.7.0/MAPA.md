@@ -1,6 +1,17 @@
 # MAPA · Artes do Flow para a D3 (`0.7.0-beta.2`)
 
-**Revisão de 26/11/2026:** a arte própria do **Golpe de Forja** foi retirada da `0.7.0-beta.4` (build 52) a pedido do autor. A carta mantém as regras e usa a arte provisória de **Impacto do Alvorecer** em todos os níveis. Os três recortes retirados estão [arquivados para referência](arquivadas-golpe-de-forja/). As tabelas abaixo registram as versões históricas 50 e 51.
+**Atualização de 02/12/2026 (Fechamento parcial de arte de Solvarra — pós-auditoria):**
+- **Aprovação E1:** o autor aprovou em `02/12/2026` as **13 cartas E1** (`26` arquivos de nível em `SolvarraCardTierArt`) já integradas em [`MAPA-niveis.png`](MAPA-niveis.png), sem necessidade de regeneração.
+- **Novas artes base definitivas integradas (`840×1080`, `>= 150 KB`, sem EXIF, em `drawable-nodpi/`):**
+  - `Golpe de Forja` (`art_golpe_de_forja.jpg`, gerada a partir de `golpe_de_forja_bronze.png` 100% on-model; removida a tentativa Prata off-model com braçadeira invertida para `rejeitadas/` e mantida fora de `SolvarraCardTierArt` até que Prata e Ouro existam para evitar prévia duplicada);
+  - `Bigorna Firme` (`art_bigorna_firme.jpg`, reenquadrada com base calma acima da placa do nome);
+  - `Runa da Fissura` (`art_runa_da_fissura.jpg`).
+  - Folha de conferência em [`solvarra_cartas_sheet.jpg`](../evidencias-0.7.0/arte-bloco-b/solvarra_cartas_sheet.jpg) e captura real no aparelho em [`cartas-solvarra-reais-360.png`](../evidencias-0.7.0/arte-bloco-b/cartas-solvarra-reais-360.png).
+- **Restante em Solvarra (P28, bloqueado por cota HTTP 429 de `~4h52m`):** `Ponte de Geada` (`art_ponte_de_geada.jpg`) e as variantes Prata/Ouro de `Golpe de Forja` (o staging `golpe_de_forja_bronze.png` já está pronto para compor o trio quando Prata e Ouro forem geradas).
+
+> **Aviso sobre as seções abaixo:** as tabelas das seções D3, Inventário e E1 abaixo preservam o **registro histórico de 25–26/11/2026** (quando `Golpe de Forja` usava as variantes antigas arquivadas e `Bigorna Firme`/`Runa da Fissura` ainda eram provisórias). O estado vigente é o bloco de `02/12/2026` acima.
+
+**Revisão histórica de 26/11/2026:** a arte própria do **Golpe de Forja** havia sido retirada da `0.7.0-beta.4` (build 52) a pedido do autor. Os três recortes retirados continuam [arquivados para referência](arquivadas-golpe-de-forja/).
 
 Projeto do Flow `39505b15-…` ("out. 19 - 15:12"), conta do autor, 25/11/2026. Folha de contato: [`MAPA-folha.png`](MAPA-folha.png) (arte final no jogo + variantes escolhidas e recusadas). Dados: [`manifesto.json`](manifesto.json) (inventário das coleções) e [`manifesto-d3.json`](manifesto-d3.json) (geração da D3).
 
@@ -125,7 +136,7 @@ O restante do projeto (fora das coleções) só tem sprites de inimigos, fundos,
 
 26/11/2026 · contrato [`alpha-e1-arte-por-nivel-beta3.md`](../../docs/prompts-0.7.0/alpha-e1-arte-por-nivel-beta3.md), passos 1 a 3. Folha de contato: [`MAPA-niveis.png`](MAPA-niveis.png). Dados: [`manifesto-e1.json`](manifesto-e1.json) (arquivo, origem, caixa de recorte, qualidade, bytes e SHA-256 de cada arte).
 
-**Aprovação:** aprovação delegada pelo autor ao agente em 26/11/2026; o autor ainda não viu a folha. Trocar um nível é só apagar o arquivo dele (o nível volta a mostrar a arte base) ou reprocessar outro original com `originais/niveis-e1/recorte-e1.py`.
+**Aprovação:** em `02/12/2026`, o autor aprovou definitivamente as **13 cartas E1** (`26` arquivos de nível em `SolvarraCardTierArt`) já integradas em [`MAPA-niveis.png`](MAPA-niveis.png). Na mesma data, `Golpe de Forja` passou a usar a arte base definitiva `art_golpe_de_forja.jpg` (sem variantes de nível até que Prata e Ouro sejam geradas após o reset da cota IA). A tabela abaixo preserva o registro histórico de 26/11/2026 (`14` cartas na época, antes da retirada de `Golpe de Forja`). Trocar um nível é só apagar o arquivo dele (o nível volta a mostrar a arte base) ou reprocessar outro original com `originais/niveis-e1/recorte-e1.py`.
 
 ## Regra dos arquivos
 

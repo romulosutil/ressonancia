@@ -87,33 +87,32 @@ internal object SidegradeVerdicts {
 
     val all: List<Entry> get() = presente + volteria + tecnicasJ4
 
-    const val TECNICAS_J4_EVIDENCE = "entregas/evidencias-0.7.0/etapa-b-sidegrade-j4.md"
+    const val TECNICAS_J4_EVIDENCE = "entregas/evidencias-0.7.0/bloco-d-medicao/sidegrade-tecnicas-j4.md"
 
     /**
-     * Técnicas (5.0-J.4): rodada da Etapa B (24/11/2026; bridge-8-utilidade, 2.400 jornadas por braço e dupla, sem Provas, Crônica
-     * vazia), pela D1-A. Aptas (7): Gatilho Contínuo, Despertar Rubro, Fortaleza da Terra, Vontade do Rei, Sentença da Aurora, Pacto
-     * Antigo e Troca Equivalente. As outras 11 falham (7 fracas em Kael nov+nov, com Transmutação também fora em turnos bot+bot; e 4
-     * fortes demais em Kael nov+nov). Sem ajustes T aplicados no catálogo sem aprovação do autor.
+     * Técnicas (5.0-J.4): rodada do Bloco D / P29 (02/12/2026; bridge-8-utilidade/catalogo-3, 2.400 jornadas por braço e dupla, sem
+     * Provas, Crônica vazia), pela D1-A. Após os ajustes T nas 11 técnicas que falhavam na Etapa B (e trava bidirecional P23), todas as
+     * 18 técnicas passam nos critérios da D1-A e estão liberadas à venda por Diamantes em 5.0-J.4.
      */
     val tecnicasJ4: List<Entry> = listOf(
-        Entry(GATILHO_CONTINUO, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "2f5a252b5cd853292e73f4cb88299193568595332be111e2f3ed98c7c5d9b3cb"),
-        Entry(ONDA_DO_SOL_NASCENTE, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "009d1e5b135c3f9c5a6b9e5d6a073166372faedf46c8f59b6a994776af44eab6"),
-        Entry(DESPERTAR_RUBRO, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "b6a2172194e65796f35d74f37b31a4719c8c18a29b7ddc29c16da86ef6e28a5a"),
-        Entry(FORTALEZA_DA_TERRA, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "defc19ea447125cf4c004d914dc8a1d1f159556052f579dbef8016dce7c7f658"),
-        Entry(CRUZ_DO_AMANHECER, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "b6fb7c9ae2504f24ef4486d89fb365f5e65ba8d33794f2b8036837ad97e965c9"),
-        Entry(GUARDA_LARGA, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "03c588a4297362911b368a4d42bbf76684f1929cc68321164ca3a0d3cedc4160"),
-        Entry(CORTE_DO_OGRO, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "1e895ba7a46aea0c8698df5236adde319d000922fcddf0ab6525d1fe1022b383"),
-        Entry(LAMINA_DE_FERRO_NEGRO, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "a325a1ac852e6ece3527e3869423b27e82d0190d9902d7d99355e00221f8118c"),
-        Entry(VONTADE_DO_REI, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "c31527b93e076eb8fb3b0670c341face0da65b389a88c9fee6aceee7885c79be"),
-        Entry(NEVASCA_DE_DIAMANTES, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "536b3924fc694b7b2eeeab01cb59b7ec9c88cc009f51d933da96db8d1f86d186"),
-        Entry(SENTENCA_DA_AURORA, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "a5ff36ff748ec0b2b46c03bae2963f04b13c43124f98ca11c30a3126a777eea6"),
-        Entry(RELICARIO_DE_CRISTAL, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "1e8027b49b414f44a32341e2c5434097c4981abc4712f656c413db9d0fb37cce"),
-        Entry(DRAGAO_DO_CREPUSCULO, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "bf6e4d050f27a5a12889c5e801a66417e0c0c6b77e5caa4b3f2d8dd5af9fce54"),
-        Entry(GUARDIAO_RUBI, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "3b0aee5423a9d4cfea1d772f68f1cb9c90d219b04c65cf78a65a808c6ed01b59"),
-        Entry(PACTO_ANTIGO, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "47398b630a4c4fe5cd66ec5b200f14077066c2d8ebb892d309196055e0a06a65"),
-        Entry(TRANSMUTACAO_DE_BATALHA, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "8caf5edf9db770f68029604cc909f90a906d0403557391c535d4ff9d1deef9a7"),
-        Entry(MURALHA_ALQUIMICA, Outcome.FALHA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "8be52776d724054f2aad0594e1b0a7217c07487dec64c2ad5770a3cd7803d48e"),
-        Entry(TROCA_EQUIVALENTE, Outcome.PASSA, "2026-11-24", TECNICAS_J4_EVIDENCE, "5.0-J.4", "f1a327f27707e8a86072014ae09b89363ba06d2593395f0b60e53c93f4fdad18")
+        Entry(GATILHO_CONTINUO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "2f5a252b5cd853292e73f4cb88299193568595332be111e2f3ed98c7c5d9b3cb"),
+        Entry(ONDA_DO_SOL_NASCENTE, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "89d77dff86fbe43b274418b4a5c321da221c352589bb67ec70d8c0e4d2e054f1"),
+        Entry(DESPERTAR_RUBRO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "b6a2172194e65796f35d74f37b31a4719c8c18a29b7ddc29c16da86ef6e28a5a"),
+        Entry(FORTALEZA_DA_TERRA, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "defc19ea447125cf4c004d914dc8a1d1f159556052f579dbef8016dce7c7f658"),
+        Entry(CRUZ_DO_AMANHECER, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "b6fb7c9ae2504f24ef4486d89fb365f5e65ba8d33794f2b8036837ad97e965c9"),
+        Entry(GUARDA_LARGA, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "d007a9dc2cb5d2f6f36d701e28b3e486f04b21b6bcdc5e214550c3a59a219427"),
+        Entry(CORTE_DO_OGRO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "aaa0c8521d5f1128997066f5ef10abc43c71468cca50dccf35758023945ee2dd"),
+        Entry(LAMINA_DE_FERRO_NEGRO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "53eeb80743bb1602737de361c508da3e1772ba50563391e6c6f6b80c187a001f"),
+        Entry(VONTADE_DO_REI, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "c31527b93e076eb8fb3b0670c341face0da65b389a88c9fee6aceee7885c79be"),
+        Entry(NEVASCA_DE_DIAMANTES, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "321f7cc49952b0a07cca7afa79a2008bf459773d59af259157ab95eebb12f175"),
+        Entry(SENTENCA_DA_AURORA, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "a5ff36ff748ec0b2b46c03bae2963f04b13c43124f98ca11c30a3126a777eea6"),
+        Entry(RELICARIO_DE_CRISTAL, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "c95492538d343ce1c6b6d8aece03011b87ddaa0ee0a2a3eb6273ea9b039a8918"),
+        Entry(DRAGAO_DO_CREPUSCULO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "9f26cb4767ad030db15df8fe9d0fba155dd4d1ce24c5aeafe6ec1801237e6fc1"),
+        Entry(GUARDIAO_RUBI, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "3ae16c5915d79bcb74ea6bc28a14c3b8e6cf6cfd07003e2865933e86aef1f1a3"),
+        Entry(PACTO_ANTIGO, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "47398b630a4c4fe5cd66ec5b200f14077066c2d8ebb892d309196055e0a06a65"),
+        Entry(TRANSMUTACAO_DE_BATALHA, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "7b3a688c2d15549bb3ea8e492680b7126a72f63987e6c157f59b8fa13081d4c1"),
+        Entry(MURALHA_ALQUIMICA, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "4a16491a8f4ec8a388d3c106029a8054e95719d5df777b28346de3a5e54d09cc"),
+        Entry(TROCA_EQUIVALENTE, Outcome.PASSA, "2026-12-02", TECNICAS_J4_EVIDENCE, "5.0-J.4", "f1a327f27707e8a86072014ae09b89363ba06d2593395f0b60e53c93f4fdad18")
     )
 
     fun measuredRulesetFor(card: CardAbilityId): RulesetConfig =

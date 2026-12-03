@@ -59,6 +59,7 @@ import br.com.ressonancia.core.model.CardRarity
 import br.com.ressonancia.core.model.HeroId
 import br.com.ressonancia.core.model.PlaybackSoundCue
 import br.com.ressonancia.core.shop.CardGrant
+import br.com.ressonancia.prototype.BuildConfig
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
 import br.com.ressonancia.prototype.economy.ProfileEntitlements
 import br.com.ressonancia.prototype.economy.PurchaseResult
@@ -112,11 +113,15 @@ internal const val OPEN_ERAS_PT = "Eras abertas: Presente · Voltéria (grátis 
  * "Emprestada até o fim desta jornada"); null para uma carta sem fonte (à venda e não possuída, ou de Voltéria fora da loja), que fica com
  * o texto de hoje. Carta nunca tem fonte de mundo.
  */
-internal fun cardSourceLinePt(store: EntitlementStore, id: CardAbilityId): String? = when (store.sourceOf(CardGrant(id))) {
+internal fun cardSourceLinePt(
+    store: EntitlementStore,
+    id: CardAbilityId,
+    debugBuild: Boolean = BuildConfig.DEBUG
+): String? = when (store.sourceOf(CardGrant(id))) {
     EntitlementSource.BASE -> CARD_SOURCE_BASE_PT
     EntitlementSource.DIAMONDS -> CARD_SOURCE_DIAMONDS_PT
     EntitlementSource.LOAN -> CARD_SOURCE_LOAN_PT
-    EntitlementSource.TEST_LOAN -> "Emprestada só para teste"
+    EntitlementSource.TEST_LOAN -> if (debugBuild) "Emprestada só para teste" else "Emprestada nesta versão"
     else -> null
 }
 

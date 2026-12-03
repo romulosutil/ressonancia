@@ -148,10 +148,10 @@ object UtilityBotPlanner {
     ) {
         val paid = config.paidActionsPerTurn
         val lastSlot = paid - 1
-        val ctx = UtilityConsiderations.Context(root, bot, config, weights)
-        val opening = UtilityCoordination.opening(root, bot, partner, config)
-        val rootHand: List<HandStack> = opening.stateAfterFreeMove.hero(bot).hand
+        val ctx = UtilityConsiderations.Context(root, bot, config, weights, partner)
         val forbiddenBefore: Pair<Set<String>, Int>? = promotionRequestFilter()
+        val opening = UtilityCoordination.opening(root, bot, partner, config, forbiddenBefore?.first ?: emptySet())
+        val rootHand: List<HandStack> = opening.stateAfterFreeMove.hero(bot).hand
         var simulations = 0
         var capped = false
         val evaluated = mutableListOf<Node>()
@@ -163,7 +163,7 @@ object UtilityBotPlanner {
                 parent = null, actions = emptyList(), sources = emptyList(), playedStacks = emptyList(),
                 state = opening.stateAfterFreeMove, events = emptyList(), bridgeSent = false, sendOwed = null,
                 promotionOwedSince = null, promotionDelay = 0, marks = PlanMarks(),
-                breakdown = UtilityConsiderations.evaluate(ctx, rootEnd.state, rootEnd.events, PlanMarks())
+                breakdown = UtilityConsiderations.evaluate(ctx, rootEnd.state, rootEnd.events, PlanMarks(), opening.stateAfterFreeMove)
             )
             evaluated += rootNode
             var beam = listOf(rootNode)
@@ -173,7 +173,9 @@ object UtilityBotPlanner {
                 for (node in beam) children += expand(node, slot)
                 if (children.isEmpty()) break
                 leaves = children
-                beam = children.sortedWith(rankComparator).take(BotUtilityCatalogue.BEAM_WIDTH)
+                beam = children.sortedWith(rankComparator)
+                    .distinctBy { beamEquivalenceKey(it) }
+                    .take(BotUtilityCatalogue.BEAM_WIDTH)
                 if (capped) break
             }
             // Without the teto the plan is a full one (the fixed coordination of later slots is never dropped); with it, any evaluated plan.
@@ -185,7 +187,7 @@ object UtilityBotPlanner {
         // ---- B8.14: the cards of the partner's public promotion request and its action number, or null (no request, invalid, Caído).
         fun promotionRequestFilter(): Pair<Set<String>, Int>? {
             val request = partner.promotionRequest ?: return null
-            if (partner.isFallen || partner.heroId != HeroId.ILSA) return null
+            if (partner.isFallen || (!config.inspirationLimitPerHero && partner.heroId != HeroId.ILSA)) return null
             if (request.actionSlotNumber !in 1..paid) return null
             if (request.targetPhysicalCardIds.isEmpty() || request.targetPhysicalCardIds.size > GameEngine.PROMOTION_REQUEST_MAX_TARGETS) return null
             val hand = root.hero(bot).hand
@@ -317,10 +319,63 @@ object UtilityBotPlanner {
                 parent = node, actions = node.actions + action, sources = node.sources + source,
                 playedStacks = node.playedStacks + stackBefore, state = step.state, events = events, bridgeSent = bridgeSent,
                 sendOwed = owedSend, promotionOwedSince = owedSince, promotionDelay = promotionDelay, marks = marks,
-                breakdown = UtilityConsiderations.evaluate(ctx, end.state, events + end.events, marks)
+                breakdown = UtilityConsiderations.evaluate(ctx, end.state, events + end.events, marks, step.state)
             )
             evaluated += child
             return child
+        }
+
+        /** P15: assinatura de equivalência para deduplicar permutações comutativas no feixe sem ler dados ocultos do parceiro. */
+        private data class BeamKey(
+            val sortedActions: List<String>,
+            val bridgeSent: Boolean,
+            val sendOwed: String?,
+            val promotionOwedSince: Int?,
+            val promotionDelay: Int,
+            val marks: PlanMarks,
+            val falls: Int,
+            val utility: Long,
+            val eloResolvedThisTurn: Boolean,
+            val inspirationResolvedBy: Set<HeroId>,
+            val ultimatesResolvedThisTurn: Int,
+            val resonanceTriggeredThisCombat: Boolean,
+            val overloadAttackBonusSpentBy: List<HeroId>,
+            val selfNextAttackBonusFixed: Map<HeroId, Int>,
+            val heroes: List<Any>,
+            val enemies: List<Any>
+        )
+
+        private fun beamEquivalenceKey(node: Node): BeamKey {
+            val st = node.state
+            fun heroKey(h: HeroCombatState): List<Any> = listOf(
+                h.hp, h.guard, h.sparks, h.sparksGainedThisTurn, h.ultimateState, h.usedUltimateThisTurn,
+                h.hasProvoke, h.postureDamageReductionPct, h.postureCounterAttack, h.postureDebuffImmunity,
+                h.veilReflection, h.veilDebuffProtection, h.nextAttackBonusFixed, h.weakenAmount,
+                h.hand.map { listOf(it.primaryPhysicalId, it.rank, it.inspired, it.inTransit, it.members.size) }
+            )
+            return BeamKey(
+                sortedActions = node.actions.map { "${it.verb.name}|${it.originPhysicalCardId}|${it.target}" }.sorted(),
+                bridgeSent = node.bridgeSent,
+                sendOwed = node.sendOwed,
+                promotionOwedSince = node.promotionOwedSince,
+                promotionDelay = node.promotionDelay,
+                marks = node.marks,
+                falls = node.breakdown.falls,
+                utility = node.breakdown.utility,
+                eloResolvedThisTurn = st.eloResolvedThisTurn,
+                inspirationResolvedBy = st.inspirationResolvedBy,
+                ultimatesResolvedThisTurn = st.ultimatesResolvedThisTurn,
+                resonanceTriggeredThisCombat = st.resonanceTriggeredThisCombat,
+                overloadAttackBonusSpentBy = st.overloadAttackBonusSpentBy,
+                selfNextAttackBonusFixed = st.selfNextAttackBonusFixed,
+                heroes = listOf(heroKey(st.rhen), heroKey(st.ilsa)),
+                enemies = st.enemies.map {
+                    listOf(
+                        it.instanceId, it.hp, it.guard, it.hasShatter, it.scorchStacks, it.scorchTurnsRemaining,
+                        it.charge, it.isControlledThisTurn, it.delayedStrikes.size
+                    )
+                }
+            )
         }
 
         /** (e'), (g) and (h): the parts of the utility that need the slot of the action (B8.4, B8.5). */

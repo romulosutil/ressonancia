@@ -1,6 +1,10 @@
 package br.com.ressonancia.prototype.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,16 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import br.com.ressonancia.core.collection.PlayerCollection
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.CardAbilityId
@@ -160,5 +169,87 @@ class CardTierArtUiTest {
         }
         compose.onNodeWithTag("card-art-previous", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("card-art:CORTE_SOLAR", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun finalSolvarraCardsRenderRealGameCardFaces() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+                RessonanciaTheme {
+                    Box(
+                        Modifier
+                            .size(360.dp, 640.dp)
+                            .background(LocalWorldVisualTheme.current.background)
+                            .padding(top = 56.dp, start = 8.dp, end = 8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GameCardFace(
+                                BattleCardVisual(CardAbilityId.GOLPE_DE_FORJA, CardRank.BRONZE, HeroId.RHEN, listOf("gf"),
+                                    rules = RulesetCatalogue.closedTestJourneyRuleset),
+                                Modifier.size(110.dp, 165.dp)
+                            )
+                            GameCardFace(
+                                BattleCardVisual(CardAbilityId.BIGORNA_FIRME, CardRank.BRONZE, HeroId.RHEN, listOf("bf"),
+                                    rules = RulesetCatalogue.closedTestJourneyRuleset),
+                                Modifier.size(110.dp, 165.dp)
+                            )
+                            GameCardFace(
+                                BattleCardVisual(CardAbilityId.RUNA_DA_FISSURA, CardRank.BRONZE, HeroId.ILSA, listOf("rf"),
+                                    rules = RulesetCatalogue.closedTestJourneyRuleset),
+                                Modifier.size(110.dp, 165.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("card-art:GOLPE_DE_FORJA", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("card-art:BIGORNA_FIRME", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("card-art:RUNA_DA_FISSURA", useUnmergedTree = true).assertIsDisplayed()
+        compose.waitForIdle()
+        val shot = compose.onRoot().captureFromDisplay()
+        try {
+            val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "immersion-evidence")
+                .apply { mkdirs() }
+            File(folder, "cartas-solvarra-reais-360.png").outputStream().use {
+                shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        } finally {
+            shot.recycle()
+        }
+    }
+
+    @Test fun finalSolvarraCardsHaveNoProvisionalBadgeInCollection() {
+        compose.setContent {
+            val economy = remember {
+                ProfileEconomy(null, CollectionProfile(collection = PlayerCollection(diamonds = 50).unlock(CardAbilityId.RUNA_DA_FISSURA)))
+            }
+            var collection by remember { mutableStateOf(economy.collection) }
+            RessonanciaTheme {
+                Box(Modifier.size(360.dp, 640.dp).padding(top = 24.dp)) {
+                    CollectionScreen(
+                        collection = collection,
+                        onPurchase = { id, purchaseId -> economy.purchase(id, purchaseId).also { collection = economy.collection } },
+                        onSaveDeck = { _, _ -> },
+                        onBack = {},
+                        rules = RulesetCatalogue.closedTestJourneyRuleset
+                    )
+                }
+            }
+        }
+        closeOpeningDialogs()
+        for (card in listOf(CardAbilityId.GOLPE_DE_FORJA, CardAbilityId.BIGORNA_FIRME)) {
+            compose.onNodeWithTag("collection-grid").performScrollToNode(hasTestTag("collection-card:${card.name}"))
+            compose.onNodeWithTag("collection-card:${card.name}").performClick()
+            compose.onNodeWithTag("card-detail:${card.name}").assertIsDisplayed()
+            assertTrue(compose.onAllNodesWithText("Arte provisória", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodesWithTag("card-tier-art", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("card-detail-close").performClick()
+        }
+        compose.onNodeWithTag("collection-tab:ILSA").performClick()
+        compose.onNodeWithTag("collection-grid").performScrollToNode(hasTestTag("collection-card:RUNA_DA_FISSURA"))
+        compose.onNodeWithTag("collection-card:RUNA_DA_FISSURA").performClick()
+        compose.onNodeWithTag("card-detail:RUNA_DA_FISSURA").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Arte provisória", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 }

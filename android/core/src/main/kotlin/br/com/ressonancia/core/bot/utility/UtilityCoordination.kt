@@ -47,7 +47,13 @@ internal object UtilityCoordination {
         val ownEdgeReady: Boolean
     )
 
-    fun opening(simState: CombatState, botHeroId: HeroId, partner: PartnerPublicState, config: RulesetConfig): Opening {
+    fun opening(
+        simState: CombatState,
+        botHeroId: HeroId,
+        partner: PartnerPublicState,
+        config: RulesetConfig,
+        forbiddenFreeMoveIds: Set<String> = emptySet()
+    ): Opening {
         val initialBotHero = simState.hero(botHeroId)
         val partnerPingedBridge = PingType.BRIDGE in partner.pings
         val ownBridge = initialBotHero.hand.firstOrNull { it.isEligibleBridge() }
@@ -64,15 +70,37 @@ internal object UtilityCoordination {
             }
         val prepareForPartner = receiveBridge && botHeroId == HeroId.ILSA &&
             partner.ultimateState == UltimateState.INACTIVE && partner.sparks < config.sparkMeterMax
+        val bridgeMoveFallback = ownBridge?.takeIf { receiveBridge && !ownEdgeReady }?.let { bridge ->
+            val idx = initialBotHero.hand.indexOfFirst { it.primaryPhysicalId == bridge.primaryPhysicalId }
+            val simulated = if (idx > 0) {
+                initialBotHero.hand.toMutableList().also { it.removeAt(idx); it.add(0, bridge) }
+            } else initialBotHero.hand
+            val (stableAfter, _) = HandAndMergeRules.stabilizeMerges(
+                heroId = botHeroId,
+                hand = simulated,
+                fromDrawOrUninspire = false,
+                eventsOut = mutableListOf()
+            )
+            if (mergesAnyForbidden(initialBotHero.hand, stableAfter, forbiddenFreeMoveIds)) null
+            else PlannedAction(ActionVerb.FREE_MOVE, bridge.primaryPhysicalId, ActionTarget.MoveDestination(MoveTarget.ToStart))
+        }
         val freeMove = if (initialBotHero.hasSootCurrentTurn) null else
-            chooseBestMergeMove(simState, botHeroId, receiveBridge, prepareForPartner) ?: ownBridge?.takeIf {
-                receiveBridge && !ownEdgeReady
-            }?.let { PlannedAction(ActionVerb.FREE_MOVE, it.primaryPhysicalId, ActionTarget.MoveDestination(MoveTarget.ToStart)) }
+            chooseBestMergeMove(simState, botHeroId, receiveBridge, prepareForPartner, forbiddenFreeMoveIds) ?: bridgeMoveFallback
         val after = if (freeMove != null) GameEngine.simulateOwnActionForBot(simState, botHeroId, FREE_MOVE_LABEL, freeMove, config) else simState
         val preserved = after.hero(botHeroId).hand.firstOrNull()?.takeIf {
             receiveBridge && it.isEligibleBridge() && bridgeSparkCanBenefit(after.hero(botHeroId), partner, config)
         }?.primaryPhysicalId
         return Opening(freeMove, after, preserved, ownEdgeReady)
+    }
+
+    /** P17: true se o movimento grátis fundiria alguma carta física citada no pedido de promoção do parceiro. */
+    private fun mergesAnyForbidden(before: List<HandStack>, after: List<HandStack>, forbiddenIds: Set<String>): Boolean {
+        if (forbiddenIds.isEmpty()) return false
+        return forbiddenIds.any { id ->
+            val beforeStack = before.firstOrNull { it.containsPhysicalId(id) } ?: return@any false
+            val afterStack = after.firstOrNull { it.containsPhysicalId(id) }
+            afterStack == null || afterStack.rank != beforeStack.rank || afterStack.members.size != beforeStack.members.size
+        }
     }
 
     private data class MoveCandidate(
@@ -85,7 +113,13 @@ internal object UtilityCoordination {
     )
 
     /** The bridge-7's free move: most fusions, then the highest resulting rank, then the origin and the destination (types only). */
-    fun chooseBestMergeMove(state: CombatState, botHeroId: HeroId, preferBridgeAtEdge: Boolean, requireBridgeAtEdge: Boolean): PlannedAction? {
+    fun chooseBestMergeMove(
+        state: CombatState,
+        botHeroId: HeroId,
+        preferBridgeAtEdge: Boolean,
+        requireBridgeAtEdge: Boolean,
+        forbiddenFreeMoveIds: Set<String> = emptySet()
+    ): PlannedAction? {
         val hand = state.hero(botHeroId).hand
         if (hand.size <= 1) return null
         val candidates = mutableListOf<MoveCandidate>()
@@ -95,6 +129,7 @@ internal object UtilityCoordination {
                 heroId = botHeroId, hand = simulatedHand, fromDrawOrUninspire = false, eventsOut = events
             )
             if (mergesCount <= 0) return
+            if (mergesAnyForbidden(hand, stableHand, forbiddenFreeMoveIds)) return
             val maxStars = events.filterIsInstance<CombatDomainEvent.HandMerged>().maxOfOrNull { it.resultingRank.stars }
                 ?: CardRank.BRONZE.stars
             candidates.add(

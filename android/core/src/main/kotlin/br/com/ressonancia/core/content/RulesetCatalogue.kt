@@ -1108,7 +1108,7 @@ object RulesetCatalogue {
             keywordsUsed = listOf("Estilhaçar", "Guarda"),
             supplementaryRulePt = "Alternativa ao Golpe de Forja: a marca detona no fim do turno após a ação inimiga; consome bônus e Sobrecarga ao jogar, sem usar Estilhaçar nem abrir Sincronia. A Guarda do alvo absorve na detonação.",
             alternativeTo = CardAbilityId.GOLPE_DE_FORJA,
-            tradeoffTextPt = "Troca: maior teto de dano no fim do turno e Estilhaçar adiado no Ouro; perde o golpe imediato e o alvo pode erguer Guarda antes da detonação.",
+            tradeoffTextPt = "Troca: maior teto de dano no fim do turno, pequena Guarda própria e Estilhaçar adiado no Ouro; perde o golpe imediato e o alvo pode erguer Guarda antes da detonação.",
             rarity = CardRarity.RARE,
             eraId = null,
             lineId = "tecnicas",
@@ -1116,18 +1116,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, delayedDamage = 13,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 13 de dano.",
+                    rank = CardRank.BRONZE, delayedDamage = 16, selfGuardGain = 1,
+                    effectTextPt = "Marque um inimigo e ganhe 1 de Guarda neste turno. No fim do turno, ele sofre 16 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, delayedDamage = 18,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 18 de dano.",
+                    rank = CardRank.SILVER, delayedDamage = 22, selfGuardGain = 1,
+                    effectTextPt = "Marque um inimigo e ganhe 1 de Guarda neste turno. No fim do turno, ele sofre 22 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, delayedDamage = 26, delayedAppliesShatter = true,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 26 de dano e fica com Estilhaçar.",
+                    rank = CardRank.GOLD, delayedDamage = 31, selfGuardGain = 1, delayedAppliesShatter = true,
+                    effectTextPt = "Marque um inimigo e ganhe 1 de Guarda neste turno. No fim do turno, ele sofre 31 de dano e fica com Estilhaçar.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 )
             )
@@ -1240,9 +1240,9 @@ object RulesetCatalogue {
             flavorTextPt = "A prancha larga da espada bloqueia de lado e devolve no giro.",
             synergyTags = setOf(SynergyTag.DRAWS_ATTACKS),
             synergyPt = "Pune inimigos em sequência enquanto protege o parceiro dos ataques do turno.",
-            keywordsUsed = listOf("Provocar"),
+            keywordsUsed = listOf("Provocar", "Guarda"),
             alternativeTo = CardAbilityId.MURALHA_RUBRA,
-            tradeoffTextPt = "Troca: contra-ataque maior desde o Bronze contra vários golpes; perde a Guarda fixa em si e tem redução menor que a Muralha Rubra.",
+            tradeoffTextPt = "Troca: contra-ataque maior desde o Bronze contra vários golpes; dá menos Guarda fixa e tem redução menor que a Muralha Rubra.",
             rarity = CardRarity.RARE,
             eraId = null,
             lineId = "tecnicas",
@@ -1250,18 +1250,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, appliesProvoke = true, postureCounterAttack = 8,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Contra-ataque com 8 de dano a cada golpe recebido.",
+                    rank = CardRank.BRONZE, appliesProvoke = true, selfGuardGain = 1, postureDamageReductionPct = 20, postureCounterAttack = 8,
+                    effectTextPt = "Ganhe 1 de Guarda neste turno. Até o fim deste turno, os inimigos miram você; receba 20% menos dano e contra-ataque com 8 de dano a cada golpe recebido.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, appliesProvoke = true, postureDamageReductionPct = 15, postureCounterAttack = 12,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Receba 15% menos dano e contra-ataque com 12 de dano a cada golpe recebido.",
+                    rank = CardRank.SILVER, appliesProvoke = true, selfGuardGain = 2, postureDamageReductionPct = 30, postureCounterAttack = 12,
+                    effectTextPt = "Ganhe 2 de Guarda neste turno. Até o fim deste turno, os inimigos miram você; receba 30% menos dano e contra-ataque com 12 de dano a cada golpe recebido.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, appliesProvoke = true, postureDamageReductionPct = 25, postureCounterAttack = 18, appliesPostureDebuffImmunity = true,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Receba 25% menos dano, contra-ataque com 18 de dano a cada golpe recebido e fique imune a efeitos negativos.",
+                    rank = CardRank.GOLD, appliesProvoke = true, selfGuardGain = 3, postureDamageReductionPct = 40, postureCounterAttack = 18, appliesPostureDebuffImmunity = true,
+                    effectTextPt = "Ganhe 3 de Guarda neste turno. Até o fim deste turno, os inimigos miram você; receba 40% menos dano, contra-ataque com 18 de dano a cada golpe recebido e fique imune a efeitos negativos.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 )
             )
@@ -1283,18 +1283,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, removesGuardBeforeHit = true, baseDamage = 7,
-                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 7 de dano.",
+                    rank = CardRank.BRONZE, removesGuardBeforeHit = true, baseDamage = 11,
+                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 11 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, removesGuardBeforeHit = true, baseDamage = 13,
-                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 13 de dano.",
+                    rank = CardRank.SILVER, removesGuardBeforeHit = true, baseDamage = 16,
+                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 16 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, removesGuardBeforeHit = true, baseDamage = 27,
-                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 27 de dano.",
+                    rank = CardRank.GOLD, removesGuardBeforeHit = true, baseDamage = 30,
+                    effectTextPt = "Remova a Guarda de um inimigo antes do golpe. Cause 30 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 )
             )
@@ -1309,7 +1309,7 @@ object RulesetCatalogue {
             keywordsUsed = listOf("Provocar", "Guarda"),
             supplementaryRulePt = "Alternativa à Muralha Rubra: reflexão soma o papel defensivo à própria Postura; vale sempre a maior reflexão ativa no herói (sem somar com o Véu).",
             alternativeTo = CardAbilityId.MURALHA_RUBRA,
-            tradeoffTextPt = "Troca: ganha reflexão e mais Guarda pessoal em todos os ranks; perde o contra-ataque e só reduz dano por porcentagem no Ouro.",
+            tradeoffTextPt = "Troca: ganha reflexão em todos os ranks e mais Guarda pessoal na Prata e no Ouro; perde o contra-ataque e tem menos redução de dano que a Muralha Rubra.",
             rarity = CardRarity.RARE,
             eraId = null,
             lineId = "tecnicas",
@@ -1317,18 +1317,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, appliesProvoke = true, selfGuardGain = 4, veilReflectionAmount = 3,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Ganhe 4 de Guarda e reflexão de 3.",
+                    rank = CardRank.BRONZE, appliesProvoke = true, selfGuardGain = 4, veilReflectionAmount = 5,
+                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Ganhe 4 de Guarda e reflexão de 5.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, appliesProvoke = true, selfGuardGain = 9, veilReflectionAmount = 5,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Ganhe 9 de Guarda e reflexão de 5.",
+                    rank = CardRank.SILVER, appliesProvoke = true, postureDamageReductionPct = 10, selfGuardGain = 10, veilReflectionAmount = 5,
+                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Receba 10% menos dano, ganhe 10 de Guarda e reflexão de 5.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, appliesProvoke = true, postureDamageReductionPct = 20, selfGuardGain = 12, veilReflectionAmount = 9, appliesPostureDebuffImmunity = true,
-                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Receba 20% menos dano, ganhe 12 de Guarda, reflexão de 9 e fique imune a efeitos negativos.",
+                    rank = CardRank.GOLD, appliesProvoke = true, postureDamageReductionPct = 20, selfGuardGain = 13, veilReflectionAmount = 9, appliesPostureDebuffImmunity = true,
+                    effectTextPt = "Até o fim deste turno, os inimigos miram você. Receba 20% menos dano, ganhe 13 de Guarda, reflexão de 9 e fique imune a efeitos negativos.",
                     targetSummaryPt = "1 ação · Você mesmo · Até o fim do turno"
                 )
             )
@@ -1372,10 +1372,10 @@ object RulesetCatalogue {
             cardType = CardType.ATTACK,
             flavorTextPt = "Cristais cintilantes varrem a frente inteira em um vendaval gelado.",
             synergyTags = setOf(SynergyTag.SETS_FREEZE, SynergyTag.SETS_SHATTER, SynergyTag.BENEFITS_FROM_PARTNER_BUFF),
-            synergyPt = "Espalha dano em área para abrir Sincronia em vários inimigos e aplica Congelar e Estilhaçar nos ranks altos.",
-            keywordsUsed = listOf("Congelar", "Estilhaçar", "Sincronia"),
+            synergyPt = "Espalha dano em área para abrir Sincronia em vários inimigos e aplica Congelar e Estilhaçar no rank alto.",
+            keywordsUsed = listOf("Congelar", "Estilhaçar", "Sincronia", "Guarda"),
             alternativeTo = CardAbilityId.AGULHA_DE_CRISTAL,
-            tradeoffTextPt = "Troca: acerta todos os outros alvos em onda e ganha Congelar já na Prata; tem menos dano no alvo principal e não tem Sincronia fixa.",
+            tradeoffTextPt = "Troca: acerta todos os outros alvos em onda, ganha pequena Guarda própria na Prata/Ouro e mantém Congelar e Estilhaçar no Ouro; tem menos dano no alvo principal e não tem Sincronia fixa.",
             rarity = CardRarity.RARE,
             eraId = null,
             lineId = "tecnicas",
@@ -1383,18 +1383,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, baseDamage = 5, secondaryEnemyDamage = 4,
-                    effectTextPt = "Cause 5 de dano a um inimigo e uma onda de 4 de dano nos outros inimigos.",
+                    rank = CardRank.BRONZE, baseDamage = 7, secondaryEnemyDamage = 3,
+                    effectTextPt = "Cause 7 de dano a um inimigo e uma onda de 3 de dano nos outros inimigos.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, baseDamage = 7, secondaryEnemyDamage = 6, appliesFreeze = true,
-                    effectTextPt = "Cause 7 de dano a um inimigo, aplique Congelar ao alvo principal e uma onda de 6 de dano nos outros inimigos.",
+                    rank = CardRank.SILVER, baseDamage = 10, secondaryEnemyDamage = 5, selfGuardGain = 1,
+                    effectTextPt = "Cause 10 de dano a um inimigo, uma onda de 5 de dano nos outros inimigos e ganhe 1 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, baseDamage = 9, secondaryEnemyDamage = 8, appliesFreeze = true, appliesShatter = true,
-                    effectTextPt = "Cause 9 de dano a um inimigo, aplique Congelar e Estilhaçar ao alvo principal e uma onda de 8 de dano nos outros inimigos.",
+                    rank = CardRank.GOLD, baseDamage = 13, secondaryEnemyDamage = 7, selfGuardGain = 1, appliesFreeze = true, appliesShatter = true,
+                    effectTextPt = "Cause 13 de dano a um inimigo, aplique Congelar e Estilhaçar ao alvo principal, uma onda de 7 de dano nos outros inimigos e ganhe 1 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · 1 inimigo · Valores base"
                 )
             )
@@ -1443,7 +1443,7 @@ object RulesetCatalogue {
             keywordsUsed = listOf("Guarda"),
             allyGuardTarget = HeroTargetSpec.PARTNER,
             alternativeTo = CardAbilityId.VEU_ESPELHADO,
-            tradeoffTextPt = "Troca: dá mais Guarda ao parceiro em todos os ranks; só mira o parceiro (não se protege nem protege a dupla inteira e não anula efeito negativo).",
+            tradeoffTextPt = "Troca: concentra Guarda no parceiro e ganha reflexão no Ouro; só mira o parceiro (não se protege nem protege a dupla inteira e não anula efeito negativo).",
             rarity = CardRarity.COMMON,
             eraId = null,
             lineId = "tecnicas",
@@ -1451,18 +1451,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, allyGuardGain = 10,
-                    effectTextPt = "O parceiro ganha 10 de Guarda neste turno.",
+                    rank = CardRank.BRONZE, allyGuardGain = 5,
+                    effectTextPt = "O parceiro ganha 5 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, allyGuardGain = 14,
-                    effectTextPt = "O parceiro ganha 14 de Guarda neste turno.",
+                    rank = CardRank.SILVER, allyGuardGain = 8,
+                    effectTextPt = "O parceiro ganha 8 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, allyGuardGain = 18, veilReflectionAmount = 4,
-                    effectTextPt = "O parceiro ganha 18 de Guarda e reflexão de 4 neste turno.",
+                    rank = CardRank.GOLD, allyGuardGain = 13, veilReflectionAmount = 2,
+                    effectTextPt = "O parceiro ganha 13 de Guarda e reflexão de 2 neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 )
             )
@@ -1477,7 +1477,7 @@ object RulesetCatalogue {
             keywordsUsed = listOf("Estilhaçar", "Guarda"),
             supplementaryRulePt = "Alternativa à Agulha de Cristal: a marca detona no fim do turno; consome bônus e Sobrecarga ao jogar, não usa Estilhaçar nem abre Sincronia, e o Estilhaçar aplicado fica para o turno seguinte.",
             alternativeTo = CardAbilityId.AGULHA_DE_CRISTAL,
-            tradeoffTextPt = "Troca: maior teto de dano adiado e Estilhaçar já na Prata; perde o impacto imediato e o Congelar no Ouro, além de ficar sujeito à Guarda erguida pelo inimigo.",
+            tradeoffTextPt = "Troca: maior teto de dano adiado, Guarda própria ao marcar e Estilhaçar já na Prata; perde o impacto imediato e o Congelar no Ouro, além de ficar sujeito à Guarda erguida pelo inimigo.",
             rarity = CardRarity.SIGNATURE,
             eraId = null,
             lineId = "tecnicas",
@@ -1485,18 +1485,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, delayedDamage = 10,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 10 de dano.",
+                    rank = CardRank.BRONZE, delayedDamage = 13, selfGuardGain = 2,
+                    effectTextPt = "Marque um inimigo e ganhe 2 de Guarda neste turno. No fim do turno, ele sofre 13 de dano.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, delayedDamage = 14, delayedAppliesShatter = true,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 14 de dano e fica com Estilhaçar.",
+                    rank = CardRank.SILVER, delayedDamage = 18, selfGuardGain = 2, delayedAppliesShatter = true,
+                    effectTextPt = "Marque um inimigo e ganhe 2 de Guarda neste turno. No fim do turno, ele sofre 18 de dano e fica com Estilhaçar.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, delayedDamage = 20, delayedAppliesShatter = true,
-                    effectTextPt = "Marque um inimigo. No fim do turno, ele sofre 20 de dano e fica com Estilhaçar.",
+                    rank = CardRank.GOLD, delayedDamage = 25, selfGuardGain = 3, delayedAppliesShatter = true,
+                    effectTextPt = "Marque um inimigo e ganhe 3 de Guarda neste turno. No fim do turno, ele sofre 25 de dano e fica com Estilhaçar.",
                     targetSummaryPt = "1 ação · 1 inimigo · No fim do turno"
                 )
             )
@@ -1519,18 +1519,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, allyGuardGain = 6, veilReflectionAmount = 3,
-                    effectTextPt = "O parceiro ganha 6 de Guarda e reflexão de 3 neste turno.",
+                    rank = CardRank.BRONZE, allyGuardGain = 5, veilReflectionAmount = 3,
+                    effectTextPt = "O parceiro ganha 5 de Guarda e reflexão de 3 neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, allyGuardGain = 9, veilReflectionAmount = 5,
-                    effectTextPt = "O parceiro ganha 9 de Guarda e reflexão de 5 neste turno.",
+                    rank = CardRank.SILVER, allyGuardGain = 8, veilReflectionAmount = 5,
+                    effectTextPt = "O parceiro ganha 8 de Guarda e reflexão de 5 neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, allyGuardGain = 12, veilReflectionAmount = 7,
-                    effectTextPt = "O parceiro ganha 12 de Guarda e reflexão de 7 neste turno.",
+                    rank = CardRank.GOLD, allyGuardGain = 11, veilReflectionAmount = 7,
+                    effectTextPt = "O parceiro ganha 11 de Guarda e reflexão de 7 neste turno.",
                     targetSummaryPt = "1 ação · O parceiro"
                 )
             )
@@ -1578,7 +1578,7 @@ object RulesetCatalogue {
             synergyPt = "Remove a Guarda de todo o grupo inimigo na Prata e no Ouro e abre Sincronia contra múltiplos alvos.",
             keywordsUsed = listOf("Guarda", "Sincronia"),
             alternativeTo = CardAbilityId.AGULHA_DE_CRISTAL,
-            tradeoffTextPt = "Troca: atinge todos os inimigos por igual e quebra a Guarda em área na Prata e no Ouro; causa menos dano no alvo único e não aplica Congelar nem Estilhaçar.",
+            tradeoffTextPt = "Troca: atinge todos os inimigos por igual, ganha Guarda própria e quebra Guarda em área com bônus de Sincronia na Prata e no Ouro; causa menos dano base e não aplica Congelar nem Estilhaçar.",
             rarity = CardRarity.RARE,
             eraId = null,
             lineId = "tecnicas",
@@ -1586,18 +1586,18 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, baseDamage = 4, hitsAllEnemies = true,
-                    effectTextPt = "Cause 4 de dano em todos os inimigos.",
+                    rank = CardRank.BRONZE, baseDamage = 6, hitsAllEnemies = true, selfGuardGain = 3,
+                    effectTextPt = "Cause 6 de dano em todos os inimigos e ganhe 3 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · Todos os inimigos · Valores base"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, removesGuardBeforeHit = true, baseDamage = 6, hitsAllEnemies = true,
-                    effectTextPt = "Remova a Guarda de cada alvo antes do golpe. Cause 6 de dano em todos os inimigos.",
+                    rank = CardRank.SILVER, removesGuardBeforeHit = true, baseDamage = 10, syncBonusFixed = 2, hitsAllEnemies = true, selfGuardGain = 5,
+                    effectTextPt = "Remova a Guarda de cada alvo antes do golpe. Cause 10 de dano em todos os inimigos (+2 com Sincronia) e ganhe 5 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · Todos os inimigos · Valores base"
                 ),
                 CardRank.GOLD to CardRankSpec(
-                    rank = CardRank.GOLD, removesGuardBeforeHit = true, baseDamage = 9, hitsAllEnemies = true,
-                    effectTextPt = "Remova a Guarda de cada alvo antes do golpe. Cause 9 de dano em todos os inimigos.",
+                    rank = CardRank.GOLD, removesGuardBeforeHit = true, baseDamage = 14, syncBonusFixed = 4, hitsAllEnemies = true, selfGuardGain = 7,
+                    effectTextPt = "Remova a Guarda de cada alvo antes do golpe. Cause 14 de dano em todos os inimigos (+4 com Sincronia) e ganhe 7 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · Todos os inimigos · Valores base"
                 )
             )
@@ -1619,13 +1619,13 @@ object RulesetCatalogue {
             isTechniquePack = true,
             ranks = mapOf(
                 CardRank.BRONZE to CardRankSpec(
-                    rank = CardRank.BRONZE, allHeroesGuardGain = 5,
-                    effectTextPt = "Cada herói ganha 5 de Guarda neste turno.",
+                    rank = CardRank.BRONZE, allHeroesGuardGain = 3,
+                    effectTextPt = "Cada herói ganha 3 de Guarda neste turno.",
                     targetSummaryPt = "1 ação · Toda a dupla"
                 ),
                 CardRank.SILVER to CardRankSpec(
-                    rank = CardRank.SILVER, allHeroesGuardGain = 7, appliesVeilDebuffProtection = true,
-                    effectTextPt = "Cada herói ganha 7 de Guarda neste turno e anula 1 efeito negativo recebido hoje.",
+                    rank = CardRank.SILVER, allHeroesGuardGain = 4, appliesVeilDebuffProtection = true,
+                    effectTextPt = "Cada herói ganha 4 de Guarda neste turno e anula 1 efeito negativo recebido hoje.",
                     targetSummaryPt = "1 ação · Toda a dupla"
                 ),
                 CardRank.GOLD to CardRankSpec(
@@ -2359,37 +2359,16 @@ object RulesetCatalogue {
         baseKitJ4 = true,
         compilerJ4Extensions = true,
         partnerNeutralCopy = true,
-        // 0.7.0 Etapa B (entregas/evidencias-0.7.0/etapa-b-sidegrade-j4.md, 24/11/2026, D1-A com bridge-8-utilidade):
-        // apenas as 7 técnicas aprovadas na paridade entram na loja de Diamantes do 5.0-J.4.
-        collectibleAbilities = rulesetJ2.collectibleAbilities + setOf(
-            CardAbilityId.GATILHO_CONTINUO,
-            CardAbilityId.DESPERTAR_RUBRO,
-            CardAbilityId.FORTALEZA_DA_TERRA,
-            CardAbilityId.VONTADE_DO_REI,
-            CardAbilityId.SENTENCA_DA_AURORA,
-            CardAbilityId.PACTO_ANTIGO,
-            CardAbilityId.TROCA_EQUIVALENTE
-        ),
-        // As 11 técnicas reprovadas na D1-A permanecem fora da loja (sugestões de ajuste T registradas no relatório da Etapa B; nenhum número alterado aqui):
-        // - Fracas em Kael nov+nov (e/ou bot+bot): onda_do_sol_nascente (+16,3 pp), cruz_do_amanhecer (+17,9 pp), guarda_larga (+22,6 pp),
-        //   corte_do_ogro (+16,3 pp), lamina_de_ferro_negro (+4,3 pp), dragao_do_crepusculo (+15,9 pp), transmutacao_de_batalha (+26,0 pp e +0,68 t bot+bot).
-        // - Fortes demais em Kael nov+nov: nevasca_de_diamantes (-13,4 pp), relicario_de_cristal (-8,4 pp), guardiao_rubi (-3,9 pp), muralha_alquimica (-7,6 pp).
+        // 0.7.0 Etapa B -> Bloco D (entregas/evidencias-0.7.0/bloco-d-medicao/sidegrade-tecnicas-j4.md, 02/12/2026,
+        // D1-A com bridge-8-utilidade, 2.400 jornadas por braço/dupla): após os ajustes T da P29, todas as 18 técnicas
+        // passaram nos critérios D1-A e estão liberadas na loja de Diamantes do 5.0-J.4.
+        collectibleAbilities = rulesetJ2.collectibleAbilities + j4TechniqueAbilities,
+        // As alternativas base do kit substituído permanecem fora da loja em 5.0-J.4; nenhuma das 18 técnicas falhou na medição vigente.
         unsoldAbilities = rulesetJ2.unsoldAbilities + setOf(
             CardAbilityId.IMPACTO_ALVORECER,
             CardAbilityId.POSTURA_LEAO,
             CardAbilityId.INVESTIDA_RUBRA,
-            CardAbilityId.PRISAO_CRISTAL,
-            CardAbilityId.ONDA_DO_SOL_NASCENTE,
-            CardAbilityId.CRUZ_DO_AMANHECER,
-            CardAbilityId.GUARDA_LARGA,
-            CardAbilityId.CORTE_DO_OGRO,
-            CardAbilityId.LAMINA_DE_FERRO_NEGRO,
-            CardAbilityId.NEVASCA_DE_DIAMANTES,
-            CardAbilityId.RELICARIO_DE_CRISTAL,
-            CardAbilityId.DRAGAO_DO_CREPUSCULO,
-            CardAbilityId.GUARDIAO_RUBI,
-            CardAbilityId.TRANSMUTACAO_DE_BATALHA,
-            CardAbilityId.MURALHA_ALQUIMICA
+            CardAbilityId.PRISAO_CRISTAL
         ),
         cardOverrides = buildMap {
             val partnerTextIds = setOf(CardAbilityId.RUNA_DA_FISSURA, CardAbilityId.FIO_CONDUTOR, CardAbilityId.IGNICAO_COMPARTILHADA)

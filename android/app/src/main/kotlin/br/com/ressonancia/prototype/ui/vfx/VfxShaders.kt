@@ -3,6 +3,7 @@ package br.com.ressonancia.prototype.ui.vfx
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -25,9 +26,8 @@ import kotlin.math.sin
 
 /** Luz na borda voltada ao horizonte, amostrada da transparência da própria pintura. */
 @RequiresApi(33)
-internal fun spriteLightShader(texture: android.graphics.Shader, width: Float, height: Float,
-    direction: Float, air: Float, tint: Color, reflection: Color?): android.graphics.Shader =
-    RuntimeShader("""
+internal class SpriteLightShaderHolder {
+    private val shader = RuntimeShader("""
         uniform shader art;
         uniform float2 extent;
         uniform float side;
@@ -45,15 +45,32 @@ internal fun spriteLightShader(texture: android.graphics.Shader, width: Float, h
             float reflected = smoothstep(0.16, 0.95, uv.y) * bounce.a;
             return half4(mix(rgb, bounce.rgb * base.a, reflected), base.a);
         }
-    """).apply {
-        setInputShader("art", texture)
-        setFloatUniform("extent", width, height)
-        setFloatUniform("side", direction)
-        setFloatUniform("veil", air)
-        setFloatUniform("sky", tint.red, tint.green, tint.blue)
+    """)
+
+    fun configure(
+        texture: android.graphics.Shader,
+        width: Float,
+        height: Float,
+        direction: Float,
+        air: Float,
+        tint: Color,
+        reflection: Color?
+    ): RuntimeShader {
+        shader.setInputShader("art", texture)
+        shader.setFloatUniform("extent", width, height)
+        shader.setFloatUniform("side", direction)
+        shader.setFloatUniform("veil", air)
+        shader.setFloatUniform("sky", tint.red, tint.green, tint.blue)
         val color = reflection ?: Color.Transparent
-        setFloatUniform("bounce", color.red, color.green, color.blue, color.alpha * .34f)
+        shader.setFloatUniform("bounce", color.red, color.green, color.blue, color.alpha * .34f)
+        return shader
     }
+}
+
+@RequiresApi(33)
+internal fun spriteLightShader(texture: android.graphics.Shader, width: Float, height: Float,
+    direction: Float, air: Float, tint: Color, reflection: Color?): android.graphics.Shader =
+    SpriteLightShaderHolder().configure(texture, width, height, direction, air, tint, reflection)
 
 private const val AGSL_NOISE_LIB = """
     float hash21(float2 p) {
@@ -395,6 +412,8 @@ internal object CachedVfxStrokes {
     } else wide[((width - 8f) * 2f).roundToInt().coerceIn(0, wide.lastIndex)]
 }
 
+internal val LocalVfxRenderKit = staticCompositionLocalOf<VfxRenderKit?> { null }
+
 internal class VfxRenderKit(
     val density: Float,
     val sprites: VfxSprites? = null
@@ -582,37 +601,38 @@ internal class VfxRenderKit(
         end = Offset(1f, 0.7f)
     )
 
-    private val flameShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { FlameImpactShader() }.getOrNull()
-    } else null
+    private val flameShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { FlameImpactShader() }.getOrNull() else null
+    }
 
-    private val etherealShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { EtherealDistortionShader() }.getOrNull()
-    } else null
+    private val etherealShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { EtherealDistortionShader() }.getOrNull() else null
+    }
 
-    private val cameraShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { CameraImpactShader() }.getOrNull()
-    } else null
+    private val cameraShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { CameraImpactShader() }.getOrNull() else null
+    }
 
-    private val victoryShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { VictoryAtmosphereShader() }.getOrNull()
-    } else null
+    private val victoryShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { VictoryAtmosphereShader() }.getOrNull() else null
+    }
 
-    private val arcaneRingShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { ArcaneRingShader() }.getOrNull()
-    } else null
+    private val arcaneRingShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { ArcaneRingShader() }.getOrNull() else null
+    }
 
-    private val wardBarrierShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { WardBarrierShader() }.getOrNull()
-    } else null
+    private val wardBarrierShader by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { WardBarrierShader() }.getOrNull() else null
+    }
 
     fun canUseAgsl(scope: DrawScope): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             scope.drawContext.canvas.nativeCanvas.isHardwareAccelerated
 
     fun drawCameraImpact(scope: DrawScope, center: Offset, radius: Float, age: Float, pulse: Float, tint: Color) {
-        if (canUseAgsl(scope) && cameraShader != null) {
-            cameraShader.draw(scope, center, radius, age, pulse, tint)
+        val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) cameraShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, center, radius, age, pulse, tint)
         } else {
             val ring = radius * (.20f + age * .65f)
             scope.drawUnitRadial(
@@ -624,8 +644,9 @@ internal class VfxRenderKit(
     }
 
     fun drawFlameShaderOrFallback(scope: DrawScope, center: Offset, radius: Float, clock: Float, pulse: Float) {
-        if (canUseAgsl(scope) && flameShader != null) {
-            flameShader.draw(scope, center, radius, clock, pulse)
+        val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) flameShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, center, radius, clock, pulse)
         } else {
             scope.drawUnitRadial(emberAura, center, radius * 1.15f, radius * 1.02f, pulse * 0.56f, BlendMode.Screen)
             scope.drawUnitRadial(flameRadial, center, radius * 0.72f, radius * 0.66f, pulse * 0.52f, BlendMode.Screen)
@@ -633,8 +654,9 @@ internal class VfxRenderKit(
     }
 
     fun drawEtherealShaderOrFallback(scope: DrawScope, center: Offset, rx: Float, ry: Float, clock: Float, pulse: Float) {
-        if (canUseAgsl(scope) && etherealShader != null) {
-            etherealShader.draw(scope, center, rx, ry, clock, pulse)
+        val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) etherealShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, center, rx, ry, clock, pulse)
         } else {
             scope.drawUnitRadial(etherealRadial, center, rx, ry, pulse * 0.58f, BlendMode.Screen)
             scope.drawUnitRadial(goldRadial, center, rx * 0.58f, ry * 0.58f, pulse * 0.36f, BlendMode.Screen)
@@ -649,8 +671,9 @@ internal class VfxRenderKit(
         fade: Float,
         reducedMotion: Boolean
     ) {
-        if (!reducedMotion && canUseAgsl(scope) && victoryShader != null) {
-            victoryShader.draw(scope, floorCenter.y, clock, fade)
+        val shader = if (!reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) victoryShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, floorCenter.y, clock, fade)
             return
         }
         // Fallback suave em elipses radiais atmosféricas (zero trapézios ou bordas duras).
@@ -688,8 +711,9 @@ internal class VfxRenderKit(
         secondary: Color
     ) {
         if (rx <= 1f || ry <= 1f || alpha <= 0.01f) return
-        if (canUseAgsl(scope) && arcaneRingShader != null) {
-            arcaneRingShader.draw(scope, center, rx, ry, rotation, alpha, primary, secondary)
+        val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) arcaneRingShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, center, rx, ry, rotation, alpha, primary, secondary)
             return
         }
         scope.drawUnitRadial(
@@ -714,8 +738,9 @@ internal class VfxRenderKit(
         fullBlock: Boolean
     ) {
         if (rx <= 1f || ry <= 1f || pulse <= 0.01f) return
-        if (canUseAgsl(scope) && wardBarrierShader != null) {
-            wardBarrierShader.draw(scope, center, rx, ry, age, pulse, fullBlock)
+        val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canUseAgsl(scope)) wardBarrierShader else null
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shader.draw(scope, center, rx, ry, age, pulse, fullBlock)
             return
         }
         val effective = pulse * if (fullBlock) 1f else (1f - age * 2.2f).coerceIn(0.25f, 1f)

@@ -13,7 +13,7 @@ package br.com.ressonancia.core.content
  */
 object BotUtilityCatalogue {
     /** Versão dos números (vai no relatório da etapa; não entra em save nem no fio). */
-    const val VERSION = "bridge-8-utilidade/catalogo-2"
+    const val VERSION = "bridge-8-utilidade/catalogo-3"
 
     /** 1 inteiro de uma consideração = [SCALE] milésimos. */
     const val SCALE = 1000L
@@ -133,6 +133,13 @@ object BotUtilityCatalogue {
 
     /** (f): dano desperdiçado que vale a consideração inteira (1.000). */
     const val WASTE_FULL_DAMAGE = 30L
+
+    /**
+     * P18: quando resta um único inimigo vivo antes da detonação dos golpes adiados e o parceiro sinalizou Ataque ou tem Supremo pronto,
+     * abaixo dessa Vida o parceiro pode abatê-lo antes do fim do turno e desperdiçar a marca.
+     */
+    const val DELAYED_MARK_PARTNER_ATTACK_RISK_HP = 25
+    const val DELAYED_MARK_PARTNER_ULT_RISK_HP = 45
 }
 
 /**

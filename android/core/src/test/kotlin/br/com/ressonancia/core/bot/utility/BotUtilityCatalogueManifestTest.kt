@@ -14,7 +14,7 @@ import org.junit.Test
 class BotUtilityCatalogueManifestTest {
     @Test
     fun searchAndCoordinationNumbers() {
-        assertEquals("bridge-8-utilidade/catalogo-2", BotUtilityCatalogue.VERSION)
+        assertEquals("bridge-8-utilidade/catalogo-3", BotUtilityCatalogue.VERSION)
         assertEquals(1000L, BotUtilityCatalogue.SCALE)
         assertEquals(6, BotUtilityCatalogue.BEAM_WIDTH)
         assertEquals(400, BotUtilityCatalogue.MAX_SIMULATIONS_PER_TURN)
@@ -40,6 +40,8 @@ class BotUtilityCatalogueManifestTest {
         assertEquals(250L, BotUtilityCatalogue.LEFTOVER_SHATTER_MILLI)
         assertEquals(100L, BotUtilityCatalogue.LEFTOVER_SCORCH_STACK_TURN_MILLI)
         assertEquals(30L, BotUtilityCatalogue.WASTE_FULL_DAMAGE)
+        assertEquals(25, BotUtilityCatalogue.DELAYED_MARK_PARTNER_ATTACK_RISK_HP)
+        assertEquals(45, BotUtilityCatalogue.DELAYED_MARK_PARTNER_ULT_RISK_HP)
     }
 
     @Test

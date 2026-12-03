@@ -192,8 +192,17 @@ fun RessonanciaAppRoot(
     } else if (!showCombat && departingCombat != null) {
         SideEffect { departingCombat = null }
     }
-    val prepareCombat = initialHome && liveUiState.currentScreen == AppScreen.HOME && liveUiState.activeCombat != null &&
+    val prepareEligible = initialHome && liveUiState.currentScreen == AppScreen.HOME && liveUiState.activeCombat != null &&
         replay != null && cursor < replay.causeAndEffectSteps.size && battleArtworkReady && replayArtwork?.ready == true
+    var prepareCombat by remember { mutableStateOf(false) }
+    LaunchedEffect(prepareEligible, reduced) {
+        if (!prepareEligible) {
+            prepareCombat = false
+        } else {
+            if (!reduced) kotlinx.coroutines.delay(350L)
+            prepareCombat = true
+        }
+    }
     val combatScene = when {
         playCombat || prepareCombat -> liveUiState.takeIf { it.activeCombat != null }
         showCombat -> departingCombat

@@ -52,9 +52,13 @@ import br.com.ressonancia.prototype.ui.LitEnemyPainter
 import br.com.ressonancia.prototype.ui.LocalBattleArtwork
 import br.com.ressonancia.prototype.ui.LocalWorldVisualTheme
 import br.com.ressonancia.prototype.ui.aerialVeil
+import br.com.ressonancia.prototype.ui.battleBitmapPainter
 import br.com.ressonancia.prototype.ui.battleBitmapResource
 import br.com.ressonancia.prototype.ui.drawArenaLightEllipse
 import br.com.ressonancia.prototype.ui.drawEnemyCastShadow
+import br.com.ressonancia.prototype.ui.vfx.SpriteLightShaderHolder
+import android.os.Build
+import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -102,32 +106,48 @@ private fun BakedDioramaBackdropCanvas(
     artwork: BattleArtwork?,
     density: Float
 ) {
-    val holder = remember { arrayOfNulls<Bitmap>(1) }
+    val localHolder = remember { arrayOfNulls<Bitmap>(1) }
     DisposableEffect(Unit) {
         onDispose {
-            holder[0]?.recycle()
-            holder[0] = null
+            localHolder[0]?.recycle()
+            localHolder[0] = null
         }
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.coerceAtLeast(1)
         val heightPx = constraints.maxHeight.coerceAtLeast(1)
-        val quantizedGround = ((if (groundY > 0f) groundY else heightPx * 0.56f) / 4f).roundToInt() * 4
+        val quantizedGround = ((if (groundY > 0f) groundY else heightPx * 0.56f) / 16f).roundToInt() * 16
 
-        val baked: ImageBitmap = remember(plan, widthPx, heightPx, quantizedGround, worldBackground) {
-            val bmp = bakeStaticBackdropBitmap(
-                plan = plan,
-                targetW = widthPx,
-                targetH = heightPx,
-                groundYPx = quantizedGround.toFloat(),
-                resources = resources,
-                artwork = artwork,
-                density = density
-            )
-            val prev = holder[0]
-            holder[0] = bmp
-            if (prev != null && prev !== bmp) prev.recycle()
+        val baked: ImageBitmap = remember(plan, widthPx, heightPx, quantizedGround, worldBackground, artwork) {
+            val cacheKey = "${plan.biome}:${plan.seed}:${plan.template}:${plan.mood}:$widthPx:$heightPx:$quantizedGround"
+            val bmp = if (artwork != null) {
+                artwork.getOrBakeDiorama(cacheKey) {
+                    bakeStaticBackdropBitmap(
+                        plan = plan,
+                        targetW = widthPx,
+                        targetH = heightPx,
+                        groundYPx = quantizedGround.toFloat(),
+                        resources = resources,
+                        artwork = artwork,
+                        density = density
+                    )
+                }
+            } else {
+                val created = bakeStaticBackdropBitmap(
+                    plan = plan,
+                    targetW = widthPx,
+                    targetH = heightPx,
+                    groundYPx = quantizedGround.toFloat(),
+                    resources = resources,
+                    artwork = null,
+                    density = density
+                )
+                val prev = localHolder[0]
+                localHolder[0] = created
+                if (prev != null && prev !== created) prev.recycle()
+                created
+            }
             bmp.asImageBitmap()
         }
 
@@ -350,13 +370,18 @@ internal fun BoxScope.DioramaMidPropsLayer(
     shakeY: () -> Float
 ) {
     val density = LocalDensity.current.density
+    val artwork = LocalBattleArtwork.current
     for (prop in plan.midProps) {
         val depth = prop.depth.coerceIn(0f, 1f)
         val scale = EnemySceneTuning.rearScale + depth * (EnemySceneTuning.frontScale - EnemySceneTuning.rearScale)
         val bitmap = battleBitmapResource(prop.resId)
         val mirror = if (prop.flipX) -1f else 1f
-        val painter = remember(bitmap, lighting, depth, mirror, reflection) {
-            LitEnemyPainter(bitmap, lighting, depth, mirror, reflection)
+        val lightShaderHolder = remember(prop.partId) {
+            if (Build.VERSION.SDK_INT >= 33) runCatching { SpriteLightShaderHolder() }.getOrNull() else null
+        }
+        val bitmapShader = remember(artwork, bitmap) { artwork?.bitmapShader(bitmap.asAndroidBitmap()) }
+        val painter = remember(bitmap, lighting, depth, mirror, reflection, lightShaderHolder, bitmapShader) {
+            LitEnemyPainter(bitmap, lighting, depth, mirror, reflection, lightShaderHolder, bitmapShader)
         }
         val aspect = painter.intrinsicSize.let {
             if (it.height > 0f) it.width / it.height else 0.7f
@@ -432,7 +457,7 @@ internal fun BoxScope.DioramaNearFrameLayer(
     val frames = plan.nearFrames
     if (frames.isEmpty()) return
     for (frame in frames) {
-        val painter = androidx.compose.ui.res.painterResource(frame.resId)
+        val painter = battleBitmapPainter(frame.resId)
         val isLeft = frame.x < 0.5f
         val widthDp = (76f * frame.scale).dp
         val heightDp = (88f * frame.scale).dp

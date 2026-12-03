@@ -10,6 +10,7 @@ import br.com.ressonancia.core.content.JourneyDefinition
 import br.com.ressonancia.core.content.JourneyOption
 import br.com.ressonancia.core.content.SiteCatalogue
 import br.com.ressonancia.core.model.AdventureState
+import br.com.ressonancia.core.model.CardAbilityId
 
 /**
  * What an echo reads (eras-e-economia §3.3, B): a fact of the Crônica. Only the frozen copy of a journey
@@ -140,8 +141,10 @@ object EchoCatalogue {
                     optionId = "opt_v1_manutencao",
                     labelPt = "Pegar a rota de manutenção",
                     narrativePt = "Uma trilha de serviço corre por baixo dos trilhos, marcada com a mesma pedra dos rastros que a dupla " +
-                        "seguiu até Kael. Dá para atravessar o distrito sem ser visto, mas não há nada a ganhar no caminho.",
-                    consequences = emptyList()
+                        "seguiu até Kael. Dá para atravessar o distrito sem luta e recolher uma técnica guardada nos dutos.",
+                    consequences = listOf(
+                        JourneyConsequence.LoanChoice(listOf(CardAbilityId.FORNALHA_AZUL, CardAbilityId.FIO_CONDUTOR))
+                    )
                 )
             ),
             notePt = "os rastros que vocês seguiram abriram uma rota de manutenção",

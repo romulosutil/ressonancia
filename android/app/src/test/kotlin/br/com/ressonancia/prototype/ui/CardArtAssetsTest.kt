@@ -20,6 +20,7 @@ import org.junit.Test
 class CardArtAssetsTest {
 
     private val finalArtFromD3 = listOf(
+        CardAbilityId.GOLPE_DE_FORJA,
         CardAbilityId.MURALHA_RUBRA,
         CardAbilityId.CLAMOR_DA_FORJA,
         CardAbilityId.AGULHA_DE_CRISTAL,
@@ -64,8 +65,8 @@ class CardArtAssetsTest {
     }
 
     @Test
-    fun `as 14 artes finais mantidas da D3 não são provisórias`() {
-        assertEquals(14, finalArtFromD3.toSet().size)
+    fun `as 15 artes finais da D3 não são provisórias`() {
+        assertEquals(15, finalArtFromD3.toSet().size)
         for (card in finalArtFromD3) {
             assertFalse("$card ainda marcada como provisória", SolvarraVisualAssets.isProvisionalArt(card))
         }
@@ -115,14 +116,30 @@ class CardArtAssetsTest {
             ?: error("pasta drawable-nodpi não encontrada (cwd=${File(".").absolutePath})")
 
     @Test
-    fun `Golpe de Forja usa arte provisória até a revisão da ilustração`() {
+    fun `Golpe de Forja, Bigorna Firme e Runa da Fissura têm arte final e só Ponte de Geada segue provisória em Solvarra`() {
+        val newlyFinal = listOf(
+            CardAbilityId.GOLPE_DE_FORJA,
+            CardAbilityId.BIGORNA_FIRME,
+            CardAbilityId.RUNA_DA_FISSURA
+        )
+        for (card in newlyFinal) {
+            assertFalse("$card não é mais provisória", SolvarraVisualAssets.isProvisionalArt(card))
+            val baseName = drawableName(SolvarraVisualAssets.cardArtRes(card))
+            assertEquals("art_${card.name.lowercase()}", baseName)
+            val file = drawableFile(baseName!!)
+            assertTrue("arquivo ausente: ${file.path}", file.isFile)
+            assertEquals(840 to 1080, jpegSize(file))
+        }
+
+        // Sem variantes Prata/Ouro prontas ainda, Golpe de Forja mantém apenas a arte base (sem prévia duplicada na Coleção).
         val golpe = CardAbilityId.GOLPE_DE_FORJA
-        assertTrue(SolvarraVisualAssets.isProvisionalArt(golpe))
         assertFalse(SolvarraVisualAssets.hasTierArt(golpe))
         for (rank in ranks + listOf(null)) {
-            assertEquals(R.drawable.art_impacto_alvorecer, SolvarraVisualAssets.cardArtRes(golpe, rank))
+            assertEquals(R.drawable.art_golpe_de_forja, SolvarraVisualAssets.cardArtRes(golpe, rank))
         }
-        assertTrue(drawableDir().listFiles().orEmpty().none { it.nameWithoutExtension.startsWith("art_golpe_de_forja") })
+        assertTrue(drawableDir().listFiles().orEmpty().none { it.nameWithoutExtension == "art_golpe_de_forja_bronze" })
+
+        assertTrue(SolvarraVisualAssets.isProvisionalArt(CardAbilityId.PONTE_DE_GEADA))
     }
 
     /** Arquivos de arte de nível presentes na pasta de recursos, lidos do disco. */

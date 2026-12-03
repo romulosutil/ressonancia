@@ -97,9 +97,9 @@ class SidegradeSaleGateTest {
     }
 
     @Test fun theGateRejectsANewCardOnSaleWithoutVerdictAndAChangedNumber() {
-        // Uma técnica de Voltéria ou técnica reprovada do J.4 posta à venda: a trava pega.
+        // Uma técnica de Voltéria ou carta reprovada do Presente posta à venda fora das exceções: a trava pega.
         assertTrue(gateViolations(onSale() + CardAbilityId.CANHAO_DE_FORJA).any { it.startsWith("canhao_de_forja") })
-        assertTrue(gateViolations(onSale() + CardAbilityId.GUARDA_LARGA).any { it.startsWith("guarda_larga") })
+        assertTrue(gateViolations(onSale() + CardAbilityId.RUNA_DA_FISSURA).any { it.startsWith("runa_da_fissura") })
         // Um número mudado depois da medição muda o resumo (e derrubaria o PASSA).
         val changed = SidegradeParity.Change(CardAbilityId.BIGORNA_FIRME, br.com.ressonancia.core.model.CardRank.SILVER, "selfGuardGain", 99)
         assertTrue(SidegradeVerdicts.numbersDigest(CardAbilityId.BIGORNA_FIRME) !=

@@ -6,6 +6,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -218,6 +219,9 @@ internal fun ArenaGroundMist(
     compression: (() -> Float)? = null
 ) {
     val tint = if (ground == ArenaGround.GRID) Color(0xFF6CA5BB) else ground.light
+    val rippleShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { ArenaMistShader() }.getOrNull() else null
+    }
     Box(modifier) {
         Box(Modifier.fillMaxSize().graphicsLayer().drawWithCache {
             val haze = Brush.verticalGradient(
@@ -241,30 +245,30 @@ internal fun ArenaGroundMist(
                     size.height * .44f), size.width * .28f, size.height * .28f, .51f)
             }
         })
-        if (compression != null) Box(Modifier.fillMaxSize().graphicsLayer().drawWithCache {
-            val ripple = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                runCatching { ArenaMistShader(size.width, size.height, tint, focusX) }.getOrNull() else null
-            val fallback = Brush.radialGradient(
-                listOf(tint.copy(alpha = .21f), Color.Transparent), center = Offset.Zero, radius = 1f
-            )
-            onDrawBehind {
-                val pulse = compression()
-                if (pulse <= .015f) return@onDrawBehind
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ripple != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated
-                ) {
-                    drawRect(ripple.brushAt(pulse))
-                } else {
-                    drawArenaLightEllipse(fallback, Offset(size.width * focusX, size.height * .56f),
-                        size.width * (.14f + .05f * (1f - pulse)), size.height * .37f, pulse)
+        if (compression != null) {
+            Box(Modifier.fillMaxSize().graphicsLayer().drawWithCache {
+                val fallback = Brush.radialGradient(
+                    listOf(tint.copy(alpha = .21f), Color.Transparent), center = Offset.Zero, radius = 1f
+                )
+                onDrawBehind {
+                    val pulse = compression()
+                    if (pulse <= .015f) return@onDrawBehind
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        rippleShader != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated
+                    ) {
+                        drawRect(rippleShader.brushAt(size.width, size.height, tint, focusX, pulse))
+                    } else {
+                        drawArenaLightEllipse(fallback, Offset(size.width * focusX, size.height * .56f),
+                            size.width * (.14f + .05f * (1f - pulse)), size.height * .37f, pulse)
+                    }
                 }
-            }
-        })
+            })
+        }
     }
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class ArenaMistShader(width: Float, height: Float, tint: Color, focusX: Float) {
+private class ArenaMistShader {
     private val shader = RuntimeShader(
         """
         uniform float2 extent;
@@ -281,14 +285,13 @@ private class ArenaMistShader(width: Float, height: Float, tint: Color, focusX: 
             return half4(lightTint * a, a);
         }
         """.trimIndent()
-    ).apply {
-        setFloatUniform("extent", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
-        setFloatUniform("focusX", focusX)
-        setFloatUniform("lightTint", tint.red, tint.green, tint.blue)
-    }
+    )
     private val brush = ShaderBrush(shader)
 
-    fun brushAt(impact: Float): Brush {
+    fun brushAt(width: Float, height: Float, tint: Color, focusX: Float, impact: Float): Brush {
+        shader.setFloatUniform("extent", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        shader.setFloatUniform("focusX", focusX)
+        shader.setFloatUniform("lightTint", tint.red, tint.green, tint.blue)
         shader.setFloatUniform("impact", impact)
         return brush
     }
