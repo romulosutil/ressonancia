@@ -27,10 +27,16 @@ O prompt de cada etapa nova em `docs/prompts-0.6.0/` (e seguintes) termina com e
 
 ## Higiene da pasta
 
-Não deixe arquivos acumularem. Backups, builds, caches, APKs temporários, pastas de teste e evidências em `.tooling/`, `.work-backups/`, `scratch/`, `android/**/build` e `entregas/` são descartáveis depois que a etapa fecha. Ao fim de cada etapa ou entrega:
+Não deixe arquivos acumularem. Backups, builds, caches, APKs temporários, pastas de teste e evidências em `.tooling/`, `.work-backups/`, `scratch/`, `android/**/build` e `entregas/` requerem triagem quando a etapa fecha. Apague apenas o que for recriável. Arquive e verifique a restauração dos artefatos únicos antes de retirar a cópia local. Ao fim de cada etapa ou entrega:
 
-1. Rode `.\scripts\higienizar.ps1` (simulação) e depois `.\scripts\higienizar.ps1 -Aplicar`.
-2. Backups `pre-*` ficam só em `.work-backups/` e são apagados ao fechar a etapa; o git já guarda o histórico.
-3. Em `entregas/`, mantenha binários e imagens de evidência só das 2 versões mais recentes. Os `.md` e `.sha256` ficam no git.
+1. Rode `.\scripts\higienizar.ps1` (simulação). Após conferir os alvos e arquivar o que for único, rode `.\scripts\higienizar.ps1 -Aplicar`.
+2. Backups `pre-*` ficam só em `.work-backups/` e são retirados ao fechar a etapa depois de confirmar que o Git ou um arquivo verificado cobre o conteúdo.
+3. Em `entregas/`, mantenha binários e imagens de evidência só das 2 versões mais recentes no PC. Arquive os anteriores que sejam únicos. Os `.md` e `.sha256` ficam no git.
 4. Nunca apague ferramentas (SDK, JDK, Gradle, emulador, `tts-libs`, `floorplan-skill`), código, docs nem as entregas da versão vigente.
 5. Mencione a limpeza na linha "Última atualização" do roadmap quando for relevante.
+
+## Higiene de artefatos locais
+
+- Grave logs, caches, builds, exportações intermediárias e arquivos de teste no local temporário documentado pelo projeto ou em uma pasta fora do repositório. Quando precisar usar uma pasta do repositório, confirme que ela está ignorada pelo Git.
+- Ao concluir a tarefa, retire os temporários que ela gerou. Reaproveite dependências instaladas nos projetos ativos e limpe os ambientes que saírem de uso. Preserve fontes, dados locais necessários, entregas finais e os arquivos necessários para reproduzi-las.
+- Mova artefatos únicos ou históricos para o armazenamento autorizado do projeto e confira a integridade e a abertura da cópia antes de liberar o espaço local. Para projetos versionados, confira `git status --short` e inclua no commit apenas os arquivos da tarefa.
