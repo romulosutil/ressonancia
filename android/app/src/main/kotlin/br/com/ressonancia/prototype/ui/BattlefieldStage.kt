@@ -105,7 +105,8 @@ internal fun BattlefieldStage(
     completionVictory: Boolean? = null,
     replayAnchors: BattleOverlayAnchors? = null,
     victoryCelebration: Boolean = false,
-    dioramaPlan: DioramaScenePlan? = null
+    dioramaPlan: DioramaScenePlan? = null,
+    keepPlaybackSlotSpace: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val rules = RulesetCatalogue.configFor(state)
@@ -196,7 +197,7 @@ internal fun BattlefieldStage(
         if (!impact || reducedMotionEnabled) {
             shakeX.snapTo(0f)
             shakeY.snapTo(0f)
-        } else if (motionRunning && shakeSize > 0f) {
+        } else if (motionRunning && shakeSize > 0f && progress() < 1f) {
             if (!shakeStarted) {
                 shakeX.snapTo((if (cameraFocus < .5f) 1f else -1f) * shakeSize)
                 shakeY.snapTo(shakeSize * .35f)
@@ -251,7 +252,7 @@ internal fun BattlefieldStage(
                     val measured = state.enemies
                         .filter { world.assets.enemyVisualSpec(it.kind).role != EnemyRole.CHEFE }
                         .maxOfOrNull { labelHeights[it.instanceId] ?: 0 } ?: 0
-                    val estimate = if (compactText) 42.dp else 36.dp
+                    val estimate = if (compactText) 56.dp else 48.dp
                     maxOf(estimate, with(displayDensity) { measured.toDp() }) + 6.dp
                 } else 0.dp
                 val bossArtTop = bossBarBottom.coerceAtMost(maxHeight)
@@ -435,7 +436,7 @@ internal fun BattlefieldStage(
                         } else {
                             val measuredPx = labelHeights[enemy.instanceId] ?: 0
                             val measuredDp = if (measuredPx > 0) with(displayDensity) { measuredPx.toDp() }
-                                else if (compactText) 40.dp else 34.dp
+                                else if (compactText) 54.dp else 46.dp
                             val labelTop = (y - measuredDp - 6.dp).coerceAtLeast(bossBarBottom)
                             Box(
                                 Modifier.offset(x = laneX, y = labelTop).width(laneWidth).zIndex(BattleLayer.HUD)
@@ -481,7 +482,7 @@ internal fun BattlefieldStage(
                     }
                 }
             }
-            if (playbackMode && frame != null) {
+            if (playbackMode && (frame != null || keepPlaybackSlotSpace)) {
                 val cardSpace = when {
                     compactText && screenHeight <= 600 -> 58.dp
                     compactText -> 66.dp
@@ -490,18 +491,24 @@ internal fun BattlefieldStage(
                     else -> 148.dp
                 }
                 Box(Modifier.fillMaxWidth().height(cardSpace).zIndex(BattleLayer.CARD)) {
-                    BattleCardSlot(
-                        frame = frame,
-                        viewer = activeHeroId,
-                        reduced = reducedMotionEnabled,
-                        progress = progress,
-                        modifier = Modifier.fillMaxSize(),
-                        onCardBounds = { rect ->
-                            if (rect == null) bounds.remove("card:active") else bounds["card:active"] = rect
-                        }
-                    )
+                    if (frame != null) {
+                        BattleCardSlot(
+                            frame = frame,
+                            viewer = activeHeroId,
+                            reduced = reducedMotionEnabled,
+                            progress = progress,
+                            modifier = Modifier.fillMaxSize(),
+                            onCardBounds = { rect ->
+                                if (rect == null) bounds.remove("card:active") else bounds["card:active"] = rect
+                            }
+                        )
+                    }
                 }
-                BattleTurnBanner(frame, activeHeroId, Modifier.zIndex(BattleLayer.HUD))
+                if (frame != null) {
+                    BattleTurnBanner(frame, activeHeroId, Modifier.zIndex(BattleLayer.HUD))
+                } else {
+                    Spacer(Modifier.fillMaxWidth().height(maxOf(24.dp, 17.dp * LocalDensity.current.fontScale + 7.dp)))
+                }
             }
 
             Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,14 +593,14 @@ internal fun BattlefieldStage(
                                     ).clip(CircleShape))
                             Column(Modifier.weight(1f)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(id.displayName, color = world.text, fontWeight = FontWeight.Bold,
-                                        fontSize = if (compactHeroBar) 12.5.sp else 15.sp,
-                                        lineHeight = if (compactHeroBar) 14.5.sp else 18.sp,
-                                        fontFamily = GameDisplayFont,
-                                        maxLines = 1, style = heroTextStyle, modifier = Modifier.weight(1f))
+                                    WordSafeText(id.displayName, color = world.text, fontWeight = FontWeight.Bold,
+                                        fontSize = if (compactHeroBar) 13.5.sp else 16.sp,
+                                        lineHeight = if (compactHeroBar) 15.sp else 18.5.sp,
+                                        maxLines = 1, style = heroTextStyle.copy(fontFamily = GameDisplayFont), modifier = Modifier.weight(1f))
                                     Text("${hero.hp}/${hero.maxHp}", color = world.text,
-                                        fontSize = if (compactHeroBar) 9.sp else 10.sp,
-                                        lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                        fontSize = if (compactHeroBar) 10.5.sp else 12.5.sp,
+                                        lineHeight = if (compactHeroBar) 12.sp else 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1, style = heroTextStyle)
                                 }
                                 val hp by animateFloatAsState(hero.hp.toFloat() / hero.maxHp,
@@ -609,32 +616,35 @@ internal fun BattlefieldStage(
                                     })
                                 if (victoryCelebration) {
                                     if (hero.hp <= 0) {
-                                        Text("Caído", color = world.muted, fontSize = 10.sp)
+                                        Text("Caído", color = world.muted, fontSize = 11.sp)
                                     }
                                 } else {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        RoleIcon(CardType.GUARD, Modifier.size(if (compactHeroBar) 10.dp else 11.dp), world.defense)
+                                        RoleIcon(CardType.GUARD, Modifier.size(if (compactHeroBar) 11.dp else 13.dp), world.defense)
                                         Text("${hero.guard}", color = world.text,
-                                            fontSize = if (compactHeroBar) 9.sp else 10.sp,
-                                            lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                            fontSize = if (compactHeroBar) 10.5.sp else 12.sp,
+                                            lineHeight = if (compactHeroBar) 12.sp else 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1, style = heroTextStyle)
-                                        if (playbackMode || id != activeHeroId) Text(
+                                        if (playbackMode || id != activeHeroId) WordSafeText(
                                             if (hero.ultimateState == UltimateState.READY) "· U pronto" else "· ${hero.sparks}/${rules.sparkMeterMax} U",
-                                            color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.muted,
-                                            fontSize = if (compactHeroBar) 9.sp else 10.sp,
-                                            lineHeight = if (compactHeroBar) 11.sp else 13.sp,
+                                            color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.accent,
+                                            fontWeight = if (hero.sparks >= rules.sparkMeterMax) FontWeight.Bold else FontWeight.SemiBold,
+                                            fontSize = if (compactHeroBar) 10.5.sp else 12.sp,
+                                            lineHeight = if (compactHeroBar) 12.sp else 14.sp,
                                             maxLines = 1, style = heroTextStyle,
-                                            modifier = Modifier.semantics { contentDescription = ultimateStatusPt(hero, rules) })
-                                        if (id in selectableHeroIds) Text("Alvo", color = world.defense,
-                                            fontSize = if (compactHeroBar) 8.5.sp else 9.sp,
-                                            lineHeight = if (compactHeroBar) 10.5.sp else 11.sp,
+                                            modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = ultimateStatusPt(hero, rules) })
+                                        if (id in selectableHeroIds) WordSafeText("Alvo", color = world.defense,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = if (compactHeroBar) 10.5.sp else 12.sp,
+                                            lineHeight = if (compactHeroBar) 12.sp else 14.sp,
                                             maxLines = 1, style = heroTextStyle)
                                     }
                                 }
                             }
                         }
-                        if (marker != TargetMarker.NONE && telegraph != null) Text(marker.labelPt, color = Color.White, fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1,
+                        if (marker != TargetMarker.NONE && telegraph != null) Text(marker.labelPt, color = Color.White, fontSize = 10.sp,
+                            lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             modifier = Modifier.align(Alignment.TopEnd).offset(y = (-7).dp)
                                 .background(world.danger.copy(alpha = if (marker == TargetMarker.PRIMARY) .95f else .78f), GameShapes.Panel)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
@@ -674,13 +684,18 @@ private fun EnemyBattleLabel(
     maxVisualWidth: Dp
 ) {
     val world = LocalWorldVisualTheme.current
-    val hudShadow = remember { Shadow(Color(0xF005070B), Offset(0f, 1.5f), 5f) }
+    val hudShadow = remember { Shadow(Color(0xFF020408), Offset(0f, 1.5f), 6f) }
+    val labelTextStyle = LocalTextStyle.current.copy(
+        shadow = hudShadow,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
     val scrimModifier = Modifier.drawWithCache {
         val center = Offset(size.width * 0.5f, size.height * 0.5f)
-        val radius = maxOf(size.width * 0.62f, size.height * 0.95f).coerceAtLeast(1f)
+        val radius = maxOf(size.width * 0.68f, size.height * 1.05f).coerceAtLeast(1f)
         val wash = Brush.radialGradient(
-            0f to Color(0x8807090E),
-            0.62f to Color(0x5207090E),
+            0f to Color(0xCC05070C),
+            0.58f to Color(0x9905070C),
+            0.86f to Color(0x4505070C),
             1f to Color.Transparent,
             center = center,
             radius = radius
@@ -694,23 +709,23 @@ private fun EnemyBattleLabel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            CombatGlyphIcon(CombatGlyph.DOWN, world.muted.copy(alpha = 0.72f), Modifier.size(10.dp))
+            CombatGlyphIcon(CombatGlyph.DOWN, world.muted.copy(alpha = 0.72f), Modifier.size(12.dp))
             Text(
                 text = "$label ·",
                 color = world.muted.copy(alpha = 0.72f),
                 fontFamily = GameDisplayFont,
                 fontWeight = FontWeight.Medium,
-                fontSize = if (tight) 10.sp else 11.sp,
+                fontSize = if (tight) 11.sp else 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = LocalTextStyle.current.copy(shadow = hudShadow)
+                style = labelTextStyle
             )
             Text(
                 text = "Vencido",
                 color = world.muted.copy(alpha = 0.68f),
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
-                style = LocalTextStyle.current.copy(shadow = hudShadow)
+                style = labelTextStyle
             )
         }
         return
@@ -725,36 +740,36 @@ private fun EnemyBattleLabel(
             horizontalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            WordSafeText(
                 text = label,
                 color = world.text,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = GameDisplayFont,
-                fontSize = if (tight) 10.sp else if (compact) 12.5.sp else 13.5.sp,
-                lineHeight = if (tight) 12.sp else 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (tight) 12.sp else if (compact) 14.5.sp else 15.5.sp,
+                lineHeight = if (tight) 14.sp else if (compact) 16.5.sp else 18.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = LocalTextStyle.current.copy(shadow = hudShadow),
+                style = labelTextStyle.copy(fontFamily = GameDisplayFont),
                 modifier = Modifier.weight(1f)
             )
             if (enemy.guard > 0) {
-                RoleIcon(CardType.GUARD, Modifier.size(if (tight) 9.dp else 10.dp), world.defense)
+                RoleIcon(CardType.GUARD, Modifier.size(if (tight) 11.dp else 13.dp), world.defense)
                 Text(
                     text = "${enemy.guard}",
                     color = world.defense,
-                    fontSize = if (tight) 8.5.sp else 9.5.sp,
+                    fontSize = if (tight) 10.5.sp else 12.sp,
+                    lineHeight = if (tight) 12.5.sp else 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    style = LocalTextStyle.current.copy(shadow = hudShadow)
+                    style = labelTextStyle
                 )
             }
             Text(
                 text = "${enemy.hp}/${enemy.maxHp}",
-                color = world.text.copy(alpha = 0.88f),
-                fontSize = if (tight) 8.5.sp else 10.sp,
-                fontWeight = FontWeight.Medium,
+                color = world.text,
+                fontSize = if (tight) 11.sp else 12.5.sp,
+                lineHeight = if (tight) 13.sp else 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                style = LocalTextStyle.current.copy(shadow = hudShadow)
+                style = labelTextStyle
             )
         }
         val maxHp = enemy.maxHp.coerceAtLeast(1)
@@ -774,7 +789,7 @@ private fun EnemyBattleLabel(
             )
         }
         val rimColor = remember(world.outline) { world.outline.copy(alpha = 0.42f) }
-        Canvas(Modifier.fillMaxWidth().height(4.5.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(5.dp)) {
             val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
             drawRoundRect(Color(0xD90A0D13), cornerRadius = radius)
             if (hpFraction > 0f) {
@@ -810,25 +825,26 @@ private fun EnemyBattleLabel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            if (enemy.scorchStacks > 0) CombatGlyphIcon(CombatGlyph.EMBER, world.attack, Modifier.size(10.dp))
-            if (enemy.hasShatter || frost != null) RoleIcon(CardType.CONTROL, Modifier.size(10.dp), world.control)
-            if (mark != null) CombatGlyphIcon(CombatGlyph.HOURGLASS, world.accent, Modifier.size(10.dp))
-            Text(
-                buildAnnotatedString {
+            val statusIconSize = if (tight) 11.dp else 12.dp
+            if (enemy.scorchStacks > 0) CombatGlyphIcon(CombatGlyph.EMBER, world.attack, Modifier.size(statusIconSize))
+            if (enemy.hasShatter || frost != null) RoleIcon(CardType.CONTROL, Modifier.size(statusIconSize), world.control)
+            if (mark != null) CombatGlyphIcon(CombatGlyph.HOURGLASS, world.accent, Modifier.size(statusIconSize))
+            WordSafeText(
+                text = buildAnnotatedString {
                     append(statuses)
                     if (frost != null) {
                         if (statuses.isNotEmpty()) append(" · ")
-                        withStyle(SpanStyle(color = world.control.copy(alpha = .84f))) { append(frost) }
+                        withStyle(SpanStyle(color = world.control)) { append(frost) }
                     }
                 },
-                fontSize = 9.5.sp,
-                lineHeight = 11.5.sp,
+                fontSize = if (tight) 10.5.sp else 11.5.sp,
+                lineHeight = if (tight) 12.5.sp else 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = world.accent,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = LocalTextStyle.current.copy(shadow = hudShadow),
+                style = labelTextStyle,
                 // One tag per node: the frost's when it shows (its tests read it), else the mark's.
-                modifier = (if (frostTurnsLeft != null) Modifier.testTag("enemy-frost:${enemy.instanceId}")
+                textModifier = (if (frostTurnsLeft != null) Modifier.testTag("enemy-frost:${enemy.instanceId}")
                 else if (mark != null) Modifier.testTag("enemy-delayed-mark:${enemy.instanceId}") else Modifier)
                     .then(if (frostTurnsLeft == null && mark == null) Modifier else Modifier.semantics {
                         contentDescription = listOfNotNull(plainStatuses.joinToString(" · "), mark, frostTurnsLeft?.let(::frostDescriptionPt))

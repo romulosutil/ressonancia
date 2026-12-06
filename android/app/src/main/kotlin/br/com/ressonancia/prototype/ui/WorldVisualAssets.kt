@@ -186,7 +186,7 @@ object SolvarraVisualAssets : WorldVisualAssets {
         CardAbilityId.GEADA_PROTETORA -> R.drawable.art_geada_protetora
         CardAbilityId.BIGORNA_FIRME -> R.drawable.art_bigorna_firme
         CardAbilityId.RUNA_DA_FISSURA -> R.drawable.art_runa_da_fissura
-        CardAbilityId.PONTE_DE_GEADA -> R.drawable.art_ponte_flamejante
+        CardAbilityId.PONTE_DE_GEADA -> R.drawable.art_ponte_de_geada
         // 0.6.0 Etapa 5 (B5.18): provisional art of the técnicas de Voltéria = the art of their alternativeTo, until the Flow art (P10).
         CardAbilityId.CANHAO_DE_FORJA, CardAbilityId.NUCLEO_GIRATORIO -> R.drawable.art_impacto_alvorecer
         CardAbilityId.QUEDA_DA_BIGORNA, CardAbilityId.MARTELO_DO_COLOSSO -> R.drawable.art_investida_rubra
@@ -222,7 +222,6 @@ object SolvarraVisualAssets : WorldVisualAssets {
     }
 
     override fun isProvisionalArt(abilityId: CardAbilityId): Boolean = when (abilityId) {
-        CardAbilityId.PONTE_DE_GEADA -> true
         CardAbilityId.CANHAO_DE_FORJA, CardAbilityId.NUCLEO_GIRATORIO, CardAbilityId.QUEDA_DA_BIGORNA, CardAbilityId.MARTELO_DO_COLOSSO,
         CardAbilityId.FORNALHA_AZUL, CardAbilityId.ULTIMO_COMPASSO, CardAbilityId.GAIOLA_DE_PRISMAS, CardAbilityId.FIO_CONDUTOR,
         CardAbilityId.IGNICAO_COMPARTILHADA, CardAbilityId.COLMEIA_DE_LUZ, CardAbilityId.ESPELHO_REVERSO, CardAbilityId.ALVORADA_DUPLA,

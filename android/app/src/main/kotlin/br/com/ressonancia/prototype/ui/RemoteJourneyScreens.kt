@@ -129,7 +129,24 @@ internal fun RemoteJourneyHost(
         // Remote rooms never play Provas (offline only, the server keeps the 0.3.0 content); a room that somehow reports one just waits.
         JourneyPhase.PUZZLE -> RemoteWaitingStep("Prova", "Esta sala não tem Provas: aguardando a sala seguir para o próximo passo.", room, state, onBack)
         // POST_FIGHT_LOAN_PICK is offline only (Voltéria); a room never reports it.
-        JourneyPhase.SCENE, JourneyPhase.LOAN_PICK, JourneyPhase.POST_FIGHT_LOAN_PICK, JourneyPhase.PERK_PICK, JourneyPhase.COMBAT -> JourneySceneScreen(
+        JourneyPhase.PERK_PICK -> PerkRewardScreen(
+            adventure = adventure,
+            notice = uiState.journeyNotice,
+            onSelectOption = { optionId ->
+                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                vm.send(RemoteCommandKind.VOTE, option = optionId)
+            },
+            onUnlockDuoVotePass = {},
+            onReturnHome = onBack,
+            choicesEnabled = ready && room.ownVote == null,
+            status = "Sala ${room.code} · ${room.hero.displayName} · " + when {
+                !state.connected || room.ownVote != null || state.session?.pendingCommand != null -> RemoteConnectionFeedback.status(state)
+                else -> "Escolham o próximo passo"
+            },
+            narration = narration,
+            onPlaySoundCue = onPlaySoundCue
+        )
+        JourneyPhase.SCENE, JourneyPhase.LOAN_PICK, JourneyPhase.POST_FIGHT_LOAN_PICK, JourneyPhase.COMBAT -> JourneySceneScreen(
             adventure = adventure,
             notice = uiState.journeyNotice,
             onSelectOption = { optionId ->

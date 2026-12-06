@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.replay.ReferenceScenarios
 import br.com.ressonancia.core.rules.GameEngine
+import br.com.ressonancia.prototype.persistence.SaveRepository
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -154,5 +155,211 @@ class BattlePlaybackFlowTest {
         compose.mainClock.advanceTimeByFrame()
         assertTrue(continued)
         assertEquals(result.nextState, CombatPresentation.stateAt(result, frames, index, true))
+    }
+
+    @Test fun normalTurnAutoAdvanceCompletesFromLastFrameWithoutBlankState() {
+        val result = result()
+        assertEquals(CombatPhase.PLANNING, result.nextState.phase)
+        val frames = CombatPresentation.frames(result)
+        val lastFeatured = frames.last { it.isFeatured }
+        var index by mutableIntStateOf(lastFeatured.index)
+        val stepUpdates = mutableListOf<Int>()
+        var continuedCount = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            RessonanciaTheme {
+                BattlePlaybackScreen(
+                    result = result,
+                    activeHeroId = HeroId.RHEN,
+                    activeStepIndex = index,
+                    speedMultiplier = 1,
+                    reducedMotionEnabled = false,
+                    onUpdateStepIndex = { stepUpdates += it; index = it },
+                    onToggleSpeedMultiplier = {},
+                    onSkipToEnd = { index = frames.size },
+                    onPlaySoundCue = {},
+                    onContinue = { continuedCount++ }
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val initialStageBounds = compose.onNodeWithTag("battlefield-stage").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("battle-caption-title", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Pular animação").assertIsDisplayed()
+
+        val lastDuration = (lastFeatured.durationMs * enemyFrameCues(lastFeatured).slowMotion).toLong() + 120L
+        var elapsed = 0L
+        while (elapsed < lastDuration + 200L && continuedCount == 0) {
+            compose.mainClock.advanceTimeBy(32L)
+            elapsed += 32L
+            assertEquals("Stage must keep exact height during last step", initialStageBounds,
+                compose.onNodeWithTag("battlefield-stage").fetchSemanticsNode().boundsInRoot)
+            compose.onNodeWithTag("battle-caption-title", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("Sequência concluída").assertDoesNotExist()
+            compose.onNodeWithText("Pular animação").assertIsDisplayed()
+        }
+        assertEquals(1, continuedCount)
+        assertFalse("Last featured step must advance directly without committing frames.size", frames.size in stepUpdates)
+    }
+
+    @Test fun resumedNormalTurnAtEndOfPlaybackConcludesImmediatelyWithoutLoopOrBlankCaption() {
+        val result = result()
+        assertEquals(CombatPhase.PLANNING, result.nextState.phase)
+        val frames = CombatPresentation.frames(result)
+        var continuedCount = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            RessonanciaTheme {
+                BattlePlaybackScreen(
+                    result = result,
+                    activeHeroId = HeroId.RHEN,
+                    activeStepIndex = frames.size,
+                    speedMultiplier = 1,
+                    reducedMotionEnabled = false,
+                    onUpdateStepIndex = {},
+                    onToggleSpeedMultiplier = {},
+                    onSkipToEnd = {},
+                    onPlaySoundCue = {},
+                    onContinue = { continuedCount++ }
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(1, continuedCount)
+        compose.onNodeWithTag("battle-caption-title", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Sequência concluída").assertDoesNotExist()
+        compose.onNodeWithText("Pular animação").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1000L)
+        assertEquals(1, continuedCount)
+    }
+
+    @Test fun manualPausePhasesStayPausedWhenAutoAdvanceIsEnabled() {
+        val base = ReferenceScenarios.createVisualCombatScenario()
+        val enemy = base.enemies.single()
+        val rhenAttack = PlannedAction(ActionVerb.PLAY, base.rhen.hand.first().primaryPhysicalId, ActionTarget.EnemyTarget(enemy.instanceId))
+
+        val victoryState = base.copy(enemies = listOf(enemy.copy(hp = 1, guard = 0)))
+        val victoryResult = GameEngine.resolveTurn(
+            victoryState,
+            HeroTurnPlan(HeroId.RHEN, paidActions = listOf(rhenAttack)),
+            HeroTurnPlan(HeroId.ILSA),
+            resultId = "manual-pause-victory"
+        )
+        assertEquals(CombatPhase.VICTORY, victoryResult.nextState.phase)
+
+        val defeatState = base.copy(
+            rhen = base.rhen.copy(hp = 1, guard = 0),
+            ilsa = base.ilsa.copy(hp = 1, guard = 0),
+            enemies = listOf(
+                enemy.copy(
+                    currentIntention = enemy.currentIntention.copy(
+                        targetRule = IntentionTargetRule.ALL_STANDING,
+                        damageComponents = listOf(
+                            AnnouncedDamageComponent(HeroId.RHEN, 18),
+                            AnnouncedDamageComponent(HeroId.ILSA, 18)
+                        )
+                    )
+                )
+            )
+        )
+        val defeatResult = GameEngine.resolveTurn(
+            defeatState,
+            HeroTurnPlan(HeroId.RHEN),
+            HeroTurnPlan(HeroId.ILSA),
+            resultId = "manual-pause-defeat"
+        )
+        assertEquals(CombatPhase.DEFEAT, defeatResult.nextState.phase)
+
+        val extraCards = List(4) { idx ->
+            PhysicalCard("extra-$idx", HeroId.RHEN, CardAbilityId.IMPACTO_ALVORECER, CardType.ATTACK)
+        }
+        val excessState = base.copy(rhen = base.rhen.copy(hand = base.rhen.hand + extraCards.map {
+            HandStack(it.abilityId, it.cardType, CardRank.BRONZE, listOf(it))
+        }))
+        val excessResult = GameEngine.resolveTurn(
+            excessState,
+            HeroTurnPlan(HeroId.RHEN),
+            HeroTurnPlan(HeroId.ILSA),
+            resultId = "manual-pause-excess",
+            autoDiscardExcessForHeroes = emptySet()
+        )
+        assertEquals(CombatPhase.AWAITING_EXCESS_DISCARD, excessResult.nextState.phase)
+
+        val scenarios = listOf(
+            victoryResult to "Vitória · Continuar",
+            defeatResult to "Ver resultado",
+            excessResult to "Escolher descarte"
+        )
+        var current by mutableStateOf(victoryResult)
+        var continued = false
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            RessonanciaTheme {
+                BattlePlaybackScreen(
+                    result = current,
+                    activeHeroId = HeroId.RHEN,
+                    activeStepIndex = CombatPresentation.frames(current).size,
+                    speedMultiplier = 1,
+                    reducedMotionEnabled = false,
+                    onUpdateStepIndex = {},
+                    onToggleSpeedMultiplier = {},
+                    onSkipToEnd = {},
+                    onPlaySoundCue = {},
+                    onContinue = { continued = true },
+                    autoAdvanceNormalTurns = true
+                )
+            }
+        }
+        for ((res, buttonLabel) in scenarios) {
+            compose.runOnIdle { current = res; continued = false }
+            compose.mainClock.advanceTimeBy(1000L)
+            assertFalse("Phase ${res.nextState.phase} must remain paused", continued)
+            compose.onNodeWithText(buttonLabel).assertIsDisplayed()
+            if (res.nextState.phase == CombatPhase.VICTORY) {
+                compose.onNodeWithTag("battle-victory-banner").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test fun combatScreenTransitionsFromReplayToNextTurnPlanningWithoutBlankFlash() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(context.cacheDir, "playback-flow-${System.nanoTime()}").apply { mkdirs() }
+        val vm = RessonanciaViewModel(SaveRepository(dir))
+        vm.startReferenceScenario("VISUAL_COMBAT", humanHero = HeroId.RHEN)
+        val firstCard = vm.uiState.value.adventure!!.activeCombat!!.rhen.hand.first().primaryPhysicalId
+        val enemyId = vm.uiState.value.adventure!!.activeCombat!!.enemies.single().instanceId
+        assertTrue(vm.setPlannedActionInSlot(0, PlannedAction(ActionVerb.PLAY, firstCard, ActionTarget.EnemyTarget(enemyId))).isValid)
+        vm.confirmActiveHeroPlan()
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val state by vm.uiState.collectAsState()
+            RessonanciaTheme { CombatScreen(state, vm) }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("battle-playback").assertIsDisplayed()
+        repeat(450) {
+            if (vm.uiState.value.activeTurnResolutionModal == null) return@repeat
+            compose.mainClock.advanceTimeBy(32L)
+            compose.onNodeWithText("Sequência concluída").assertDoesNotExist()
+        }
+        assertNull(vm.uiState.value.activeTurnResolutionModal)
+        assertEquals(2, vm.uiState.value.adventure?.activeCombat?.turnNumber)
+        compose.mainClock.advanceTimeBy(250L)
+        compose.onNodeWithTag("combat-hand").assertIsDisplayed()
+
+        // Turno 2: testar "Pular animação" voltando direto ao Turno 3 sem tela vazia
+        val turn2Card = vm.uiState.value.adventure!!.activeCombat!!.rhen.hand.first().primaryPhysicalId
+        assertTrue(vm.setPlannedActionInSlot(0, PlannedAction(ActionVerb.PLAY, turn2Card, ActionTarget.EnemyTarget(enemyId))).isValid)
+        vm.confirmActiveHeroPlan()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("battle-playback").assertIsDisplayed()
+        compose.onNodeWithText("Pular animação").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        assertNull(vm.uiState.value.activeTurnResolutionModal)
+        assertEquals(3, vm.uiState.value.adventure?.activeCombat?.turnNumber)
+        compose.onNodeWithText("Sequência concluída").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(250L)
+        compose.onNodeWithTag("combat-hand").assertIsDisplayed()
     }
 }

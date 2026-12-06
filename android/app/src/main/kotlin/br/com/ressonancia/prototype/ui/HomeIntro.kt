@@ -22,9 +22,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -168,28 +166,33 @@ private fun HomeIntroWordmark() {
 
 @Composable
 private fun HomeIntroEmblem(progress: () -> Float) {
-    Canvas(Modifier.size(width = 108.dp, height = 34.dp)) {
-        val joined = reveal(progress(), 0f, .28f)
-        val separation = (1f - joined) * 14.dp.toPx()
-        val step = 9.dp.toPx()
-        val line = 1.dp.toPx()
-        val y = center.y
-        for (side in -1..1 step 2) {
-            val x = center.x + side * (step * .55f + separation)
-            val fragment = Path().apply {
-                moveTo(x - step, y)
-                lineTo(x, y - step * 1.35f)
-                lineTo(x + step, y)
-                lineTo(x, y + step * 1.35f)
-                close()
-            }
-            drawPath(fragment, if (side < 0f) IntroGold else IntroIvory, style = Stroke(1.45.dp.toPx()))
-            val inner = Offset(center.x + side * step * 2.5f, y)
-            val outer = Offset(center.x + side * size.width * .5f, y)
-            drawLine(Brush.horizontalGradient(listOf(IntroGold.copy(alpha = .55f), Color.Transparent), inner.x, outer.x),
-                inner, outer, strokeWidth = line, alpha = joined)
-        }
-        drawCircle(IntroIvory, radius = 1.6.dp.toPx(), center = center, alpha = joined)
+    val shown = reveal(progress(), 0f, .28f)
+    Row(
+        modifier = Modifier.width(124.dp).height(34.dp).graphicsLayer {
+            alpha = 0.28f + 0.72f * shown
+            val scale = 0.86f + 0.14f * shown
+            scaleX = scale
+            scaleY = scale
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.weight(1f).height(1.dp).background(
+                Brush.horizontalGradient(listOf(Color.Transparent, IntroGold.copy(alpha = 0.72f)))
+            )
+        )
+        Image(
+            painter = painterResource(br.com.ressonancia.prototype.R.drawable.vfx_blessing_seal),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(32.dp)
+        )
+        Box(
+            Modifier.weight(1f).height(1.dp).background(
+                Brush.horizontalGradient(listOf(IntroGold.copy(alpha = 0.72f), Color.Transparent))
+            )
+        )
     }
 }
 

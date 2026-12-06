@@ -116,11 +116,12 @@ class CardArtAssetsTest {
             ?: error("pasta drawable-nodpi não encontrada (cwd=${File(".").absolutePath})")
 
     @Test
-    fun `Golpe de Forja, Bigorna Firme e Runa da Fissura têm arte final e só Ponte de Geada segue provisória em Solvarra`() {
+    fun `Golpe de Forja, Bigorna Firme, Runa da Fissura e Ponte de Geada têm arte final em Solvarra`() {
         val newlyFinal = listOf(
             CardAbilityId.GOLPE_DE_FORJA,
             CardAbilityId.BIGORNA_FIRME,
-            CardAbilityId.RUNA_DA_FISSURA
+            CardAbilityId.RUNA_DA_FISSURA,
+            CardAbilityId.PONTE_DE_GEADA
         )
         for (card in newlyFinal) {
             assertFalse("$card não é mais provisória", SolvarraVisualAssets.isProvisionalArt(card))
@@ -138,8 +139,6 @@ class CardArtAssetsTest {
             assertEquals(R.drawable.art_golpe_de_forja, SolvarraVisualAssets.cardArtRes(golpe, rank))
         }
         assertTrue(drawableDir().listFiles().orEmpty().none { it.nameWithoutExtension == "art_golpe_de_forja_bronze" })
-
-        assertTrue(SolvarraVisualAssets.isProvisionalArt(CardAbilityId.PONTE_DE_GEADA))
     }
 
     /** Arquivos de arte de nível presentes na pasta de recursos, lidos do disco. */

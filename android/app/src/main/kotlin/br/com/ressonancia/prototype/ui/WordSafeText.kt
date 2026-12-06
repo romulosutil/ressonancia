@@ -3,6 +3,7 @@ package br.com.ressonancia.prototype.ui
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,8 @@ internal fun WordSafeText(
     textAlign: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE,
     minScale: Float = MIN_WORD_SAFE_SCALE,
-    style: TextStyle = LocalTextStyle.current
+    style: TextStyle = LocalTextStyle.current,
+    textModifier: Modifier = Modifier
 ) {
     val merged = style.merge(TextStyle(fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight,
         textAlign = textAlign ?: TextAlign.Unspecified))
@@ -62,6 +64,8 @@ internal fun WordSafeText(
     // Só os máximos importam para caber; os mínimos variam à toa (ex.: largura fixa por intrínseco).
     var limits by remember { mutableStateOf<Constraints?>(null) }
     val composedFor = limits
+    val readyFor = remember { mutableStateOf<Constraints?>(null) }
+    SideEffect { readyFor.value = composedFor }
     val scale = remember(text, merged, composedFor, maxLines, density, minScale) {
         if (composedFor == null) 1f else {
             var s = 1f
@@ -95,11 +99,15 @@ internal fun WordSafeText(
     }
     Layout(
         content = {
-            Text(text, style = merged.scaledBy(scale), color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+            Text(text, modifier = textModifier, style = merged.scaledBy(scale), color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { layout -> if (composedFor != null && limits == composedFor) audit?.invoke(WordSafeTextReport(text.text, scale, layout)) })
         },
         // O quadro medido com restrições novas e escala ainda antiga não é desenhado (no máximo um quadro).
-        modifier = modifier.drawWithContent { if (composedFor != null && limits == composedFor) drawContent() },
+        modifier = modifier.drawWithContent {
+            val currentReady = readyFor.value
+            val currentLimits = limits
+            if (currentReady != null && currentLimits == currentReady) drawContent()
+        },
         measurePolicy = policy
     )
 }
@@ -115,8 +123,9 @@ internal fun WordSafeText(
     textAlign: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE,
     minScale: Float = MIN_WORD_SAFE_SCALE,
-    style: TextStyle = LocalTextStyle.current
-) = WordSafeText(AnnotatedString(text), modifier, color, fontSize, fontWeight, lineHeight, textAlign, maxLines, minScale, style)
+    style: TextStyle = LocalTextStyle.current,
+    textModifier: Modifier = Modifier
+) = WordSafeText(AnnotatedString(text), modifier, color, fontSize, fontWeight, lineHeight, textAlign, maxLines, minScale, style, textModifier)
 
 internal const val MIN_WORD_SAFE_SCALE = 0.5f
 private const val WORD_SAFE_STEP = 0.05f

@@ -36,6 +36,8 @@ class BossStagingVisualTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        Thread.sleep(100)
         val image = compose.onRoot().captureFromDisplay()
         try {
             val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "immersion-evidence").apply { mkdirs() }

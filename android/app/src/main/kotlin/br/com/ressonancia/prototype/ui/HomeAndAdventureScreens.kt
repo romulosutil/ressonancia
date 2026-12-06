@@ -3,7 +3,10 @@ package br.com.ressonancia.prototype.ui
 import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.background
@@ -36,6 +39,7 @@ import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.replay.TelemetryRecorder
 import br.com.ressonancia.prototype.BuildConfig
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
+import br.com.ressonancia.prototype.R
 import br.com.ressonancia.prototype.economy.EconomyReport
 import br.com.ressonancia.prototype.export.ReportExporter
 import br.com.ressonancia.prototype.persistence.CollectionProfile
@@ -81,13 +85,12 @@ internal fun DiamondBalanceChip(
     val balance: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            androidx.compose.foundation.Canvas(Modifier.size(11.dp)) {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(size.width / 2, 0f); lineTo(size.width, size.height / 2)
-                    lineTo(size.width / 2, size.height); lineTo(0f, size.height / 2); close()
-                }
-                drawPath(path, world.bridge)
-            }
+            Image(
+                painter = painterResource(R.drawable.ic_currency_diamond),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(16.dp)
+            )
             Text("$diamonds", color = world.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }

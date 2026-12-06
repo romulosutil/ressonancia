@@ -40,10 +40,11 @@ internal fun FirstMatchTipPrompt(tip: FirstMatchTip?, onAcknowledge: (String) ->
         return
     }
     Row(Modifier.fillMaxWidth().testTag("first-match-tip").semantics { contentDescription = tip.title }
-        .border(1.dp, world.outline.copy(alpha = .5f), GameShapes.Panel)
-        .background(world.background.copy(alpha = .62f), GameShapes.Panel)
+        .border(1.dp, world.outline.copy(alpha = .65f), GameShapes.Panel)
+        .background(world.background.copy(alpha = .80f), GameShapes.Panel)
         .padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("? ${tip.title}", color = world.muted, fontSize = 12.sp, lineHeight = 15.sp,
+        WordSafeText("? ${tip.title}", color = world.text, fontSize = 14.sp, lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium, maxLines = 2,
             modifier = Modifier.weight(1f).clickable { expanded = true }
                 .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
                 .testTag("read-contextual-tip"))
@@ -51,7 +52,7 @@ internal fun FirstMatchTipPrompt(tip: FirstMatchTip?, onAcknowledge: (String) ->
             .semantics { contentDescription = "Entendi a dica" }) { CombatGlyphIcon(CombatGlyph.DOWN, world.accent, Modifier.size(18.dp)) }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(width = 48.dp, height = 48.dp)
-                .semantics { contentDescription = "Opções das dicas" }) { Text("⋮", color = world.muted, fontSize = 20.sp) }
+                .semantics { contentDescription = "Opções das dicas" }) { Text("⋮", color = world.text.copy(alpha = 0.85f), fontSize = 20.sp) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Dispensar dicas") }, onClick = { menu = false; onDismissAll() },
                     modifier = Modifier.testTag("dismiss-all-tips"))

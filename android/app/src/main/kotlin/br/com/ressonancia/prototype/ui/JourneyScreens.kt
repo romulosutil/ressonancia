@@ -55,7 +55,6 @@ import br.com.ressonancia.core.content.JourneyBalance
 import br.com.ressonancia.core.content.JourneyCatalogue
 import br.com.ressonancia.core.content.JourneyDefinition
 import br.com.ressonancia.core.content.JourneyConsequence
-import br.com.ressonancia.core.content.JourneyPerk
 import br.com.ressonancia.core.content.JourneyOption
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.VictoryRewardKind
@@ -420,6 +419,21 @@ internal fun JourneySceneScreen(
 ) {
     val world = LocalWorldVisualTheme.current
     val journey = adventure.journey ?: return
+    if (journey.phase == JourneyPhase.PERK_PICK) {
+        PerkRewardScreen(
+            adventure = adventure,
+            notice = notice,
+            onSelectOption = onSelectOption,
+            onUnlockDuoVotePass = onUnlockDuoVotePass,
+            onReturnHome = onReturnHome,
+            choicesEnabled = choicesEnabled,
+            status = status,
+            narration = narration,
+            testLoanedCards = testLoanedCards,
+            onPlaySoundCue = onPlaySoundCue
+        )
+        return
+    }
     if (adventure.mode == GameMode.LOCAL_DUO && adventure.duoVoteState.awaitingPassDeviceForVote) {
         PassDeviceScreen(adventure.duoVoteState.currentVoter, subtitlePt = "Vez de escolher o caminho.",
             leaderNotePt = "Desempate: ${adventure.narrativeLeader.displayName}", onReadyClick = onUnlockDuoVotePass)
@@ -444,11 +458,9 @@ internal fun JourneySceneScreen(
     val openingCharge = if (isActScene) JourneyDirector.openingChargeLinePt(adventure).trim() else ""
     val narrativeText = when (journey.phase) {
         JourneyPhase.SCENE -> act.narrativePt
-        JourneyPhase.PERK_PICK -> "Escolha uma bênção para o resto da jornada."
         else -> scene.narrativeTextPt
     }
     val title = when (journey.phase) {
-        JourneyPhase.PERK_PICK -> "Bênção da jornada"
         JourneyPhase.LOAN_PICK -> "Carta emprestada"
         else -> act.titlePt
     }
@@ -484,7 +496,6 @@ internal fun JourneySceneScreen(
                 JourneyNarratorCard(narrator, Modifier.fillMaxWidth())
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (journey.phase == JourneyPhase.PERK_PICK && journey.lastLevelUp != null) LevelUpBanner(journey.lastLevelUp!!)
                 if (notice != null) NoticeBanner(notice)
                 if (status != null) NoticeBanner(status, "journey-remote-status")
                 Text(title, color = world.accent, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
@@ -504,11 +515,6 @@ internal fun JourneySceneScreen(
                     Text("${it.narrativeLeader.displayName} desempatou a última escolha.", color = world.muted, fontSize = 11.sp)
                 }
                 scene.options.forEach { option ->
-                    val perk = if (journey.phase == JourneyPhase.PERK_PICK) JourneyBalance.perks.firstOrNull { JourneyDirector.PERK_PREFIX + it.id.code == option.optionId } else null
-                    if (perk != null) {
-                        PerkBlessingCard(option.optionId, perk, selectedId == option.optionId, bridgeName) { selectedId = option.optionId }
-                        return@forEach
-                    }
                     val loanCard = if (journey.phase == JourneyPhase.LOAN_PICK) CardAbilityId.entries.firstOrNull { JourneyDirector.LOAN_PREFIX + it.code == option.optionId } else null
                     val selected = selectedId == option.optionId
                     JourneyChoiceCard(
@@ -558,38 +564,6 @@ internal fun JourneySceneScreen(
         }
     } else if (showMap) {
         JourneyMapDialog(adventure, motionReduced) { showMap = false }
-    }
-}
-
-/** One blessing on offer: the drawn emblem in the affinity colour, the name, the lore line in italic and the rule. */
-@Composable
-/** [bridgeNamePt]: the Ponte da dupla of the journey, named by the Ponte blessings. */
-private fun PerkBlessingCard(tag: String, perk: JourneyPerk, selected: Boolean, bridgeNamePt: String, onSelect: () -> Unit) {
-    val world = LocalWorldVisualTheme.current
-    val color = perkAffinityColor(perk.affinity)
-    GameSurface(
-        color = if (selected) androidx.compose.ui.graphics.lerp(world.background, color, .2f) else world.surface.copy(alpha = .95f), shape = GameShapes.Panel,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) color else color.copy(alpha = .55f)),
-        modifier = Modifier.fillMaxWidth().testTag("scene-option:$tag").semantics { this.selected = selected }.clickable(onClick = onSelect)
-    ) {
-        Row(Modifier.journeyInlay(color, selected).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-            PerkEmblem(perk, 52.dp, Modifier.testTag("perk-emblem:${perk.emblemKey}"))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(perk.namePt, color = color, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 19.sp, fontFamily = GameDisplayFont,
-                        modifier = Modifier.weight(1f))
-                    if (selected) Text("✓", color = color, fontWeight = FontWeight.Bold)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(perkAffinityLabelPt(perk.affinity) + if (perk.trigger) " · age no combate" else "", color = world.muted, fontSize = 10.sp)
-                    if (perk.cooperative) Text("Só em cooperação", color = contentOn(color), fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(color, GameShapes.Button).padding(horizontal = 6.dp, vertical = 2.dp).testTag("scene-option-badge:$tag"))
-                }
-                if (perk.lorePt.isNotBlank()) Text(perk.lorePt, color = world.text.copy(alpha = .82f), fontSize = 12.sp, lineHeight = 15.sp,
-                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-                Text(perk.descriptionFor(bridgeNamePt), color = world.text, fontSize = 12.sp, lineHeight = 15.sp)
-            }
-        }
     }
 }
 
@@ -905,7 +879,26 @@ private fun JourneyPhaseContent(
                 viewModel.navigateTo(AppScreen.HOME)
             }
         )
-        JourneyPhase.SCENE, JourneyPhase.LOAN_PICK, JourneyPhase.PERK_PICK, JourneyPhase.COMBAT -> JourneySceneScreen(
+        JourneyPhase.PERK_PICK -> PerkRewardScreen(
+            adventure = adventure,
+            notice = uiState.journeyNotice,
+            onSelectOption = { optionId ->
+                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                viewModel.selectNarrativeOptionInSoloOrConfirm(optionId)
+            },
+            onUnlockDuoVotePass = {
+                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                viewModel.unlockDuoNarrativeVotePassScreen()
+            },
+            onReturnHome = {
+                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                viewModel.navigateTo(AppScreen.HOME)
+            },
+            narration = narration,
+            testLoanedCards = testLoanedCards,
+            onPlaySoundCue = onPlaySoundCue
+        )
+        JourneyPhase.SCENE, JourneyPhase.LOAN_PICK, JourneyPhase.COMBAT -> JourneySceneScreen(
             adventure = adventure,
             notice = uiState.journeyNotice,
             onSelectOption = { optionId ->

@@ -352,11 +352,12 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                 append(if (lead.isEmpty()) statuses.joinToString(" ") else lead + statuses.joinToString("") { " · $it" })
                 if (frost != null) {
                     if (lead.isNotEmpty() || statuses.isNotEmpty()) append(if (lead.isEmpty()) " " else " · ")
-                    withStyle(SpanStyle(color = world.control.copy(alpha = .8f))) { append(frostLabel) }
+                    withStyle(SpanStyle(color = world.control.copy(alpha = .88f))) { append(frostLabel) }
                 }
             }, color = world.secondary,
-                fontSize = if (tightLarge) 9.sp else 10.sp,
+                fontSize = if (tightLarge) 9.sp else 11.sp,
                 lineHeight = if (tightLarge) 11.sp else 13.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 style = tightTextStyle,
                 modifier = (if (frost == null) Modifier else Modifier.testTag("enemy-frost:${enemy.instanceId}")).then(
@@ -376,14 +377,15 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                 LinearProgressIndicator(progress = { (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f) },
                     color = if (enemy.isPhase2) world.attack else world.secondary, trackColor = world.track,
                     modifier = Modifier.weight(1f).height(if (tightLarge) 5.dp else 6.dp).testTag("boss-life-line"))
-                Text("${enemy.hp}/${enemy.maxHp}", color = world.muted,
-                    fontSize = if (tightLarge) 9.5.sp else 11.sp,
-                    lineHeight = if (tightLarge) 11.5.sp else 13.sp,
+                Text("${enemy.hp}/${enemy.maxHp}", color = world.text,
+                    fontSize = if (tightLarge) 9.5.sp else 12.sp,
+                    lineHeight = if (tightLarge) 11.5.sp else 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1, style = tightTextStyle)
                 if (compact && (statuses.isNotEmpty() || frost != null)) statusLine("", "Geada $frost")
             } else {
                 CombatGlyphIcon(CombatGlyph.DOWN, world.muted, Modifier.size(11.dp))
-                Text("Vencido", color = world.muted, fontSize = if (tightLarge) 9.5.sp else 11.sp, maxLines = 1, style = tightTextStyle)
+                Text("Vencido", color = world.muted, fontSize = if (tightLarge) 9.5.sp else 11.5.sp, maxLines = 1, style = tightTextStyle)
             }
         }
         if (!enemy.isAlive) return@Column
@@ -391,8 +393,9 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
             CombatGlyphIcon(CombatGlyph.CHARGE, world.secondary, Modifier.size(if (tightLarge) 10.dp else 12.dp))
             val carga = "${if (enemy.isPhase2) "II · " else ""}${enemy.charge}/3 Carga"
             if (compact) Text(carga, color = world.secondary,
-                fontSize = if (tightLarge) 9.sp else 10.sp,
-                lineHeight = if (tightLarge) 11.sp else 13.sp,
+                fontSize = if (tightLarge) 9.sp else 11.5.sp,
+                lineHeight = if (tightLarge) 11.sp else 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1, style = tightTextStyle)
             else statusLine(carga, "Geada $frost")
             val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)

@@ -360,6 +360,62 @@ class LargeFontWordSafeLabelsTest {
         }
     }
 
+    private fun perkRewardScreenLabels(fontScale: Float) {
+        reports.clear()
+        val base = br.com.ressonancia.core.adventure.AdventureEngine.createNewJourney(
+            "perk_ws", "sess_ws", 20261019L, br.com.ressonancia.core.model.GameMode.SOLO_BOT, HeroId.RHEN
+        )
+        val adventure = base.copy(journey = base.journey!!.copy(
+            actIndex = 0,
+            level = 2,
+            phase = br.com.ressonancia.core.model.JourneyPhase.PERK_PICK,
+            pendingPerkOffer = listOf(
+                br.com.ressonancia.core.model.JourneyPerkId.DANO_RHEN,
+                br.com.ressonancia.core.model.JourneyPerkId.DUPLA_GELO_E_BRASA,
+                br.com.ressonancia.core.model.JourneyPerkId.LUZ_FATUA
+            ),
+            lastLevelUp = br.com.ressonancia.core.model.LevelUpRecord(2, 10, 8)
+        ))
+        compose.setContent {
+            Phone(fontScale, heightDp = 640) {
+                PerkRewardScreen(
+                    adventure = adventure,
+                    notice = null,
+                    onSelectOption = {},
+                    onUnlockDuoVotePass = {},
+                    onReturnHome = {},
+                    narration = NarrationHooks(reducedMotion = true)
+                )
+            }
+        }
+        compose.onNodeWithTag("scene-option:perk_dano_rhen").performClick()
+        assertAudited("Recompensa de Bênçãos", fontScale, listOf("Escolha sua bênção", "Receber "), strictAt100 = false)
+    }
+
+    private fun postFightLoanScreenLabels(fontScale: Float) {
+        reports.clear()
+        val base = br.com.ressonancia.core.adventure.AdventureEngine.createNewJourney(
+            "loan_ws", "sess_loan_ws", 42L, br.com.ressonancia.core.model.GameMode.SOLO_BOT,
+            definition = br.com.ressonancia.core.content.JourneyCatalogue.volteria
+        )
+        val cards = CollectionCatalogue.collectibleAbilities(HeroId.RHEN)
+            .filter { RulesetCatalogue.cardDefinitionOrNull(it)?.eraId == br.com.ressonancia.core.content.EraCatalogue.FUTURO_VOLTERIA }
+            .take(2)
+        val adventure = base.copy(journey = base.journey!!.copy(
+            phase = br.com.ressonancia.core.model.JourneyPhase.POST_FIGHT_LOAN_PICK,
+            pendingPostFightLoans = listOf(br.com.ressonancia.core.model.PostFightLoanOffer(HeroId.RHEN, cards))
+        ))
+        compose.setContent {
+            Phone(fontScale, heightDp = 640) {
+                RessonanciaTheme(VolteriaVisualTheme) {
+                    JourneyPostFightLoanScreen(adventure, null, {}, {}, reducedMotion = true)
+                }
+            }
+        }
+        compose.onNodeWithTag("post-fight-loan-card:${cards.first().name}").performClick()
+        assertAudited("Empréstimo pós-luta", fontScale, listOf("Prêmio da luta", "Rhen leva "), strictAt100 = false)
+    }
+
     @Test fun j4DeckBuilderSealsAndNamesKeepWholeWordsAtFont100() = j4DeckBuilder(1f)
     @Test fun j4DeckBuilderSealsAndNamesKeepWholeWordsAtFont130() = j4DeckBuilder(1.3f)
     @Test fun j4DeckBuilderSealsAndNamesKeepWholeWordsAtFont150() = j4DeckBuilder(1.5f)
@@ -383,4 +439,9 @@ class LargeFontWordSafeLabelsTest {
     @Test fun combatPlanFreeMoveLabelDoesNotTruncateAtFont150() = compactPlanFreeMoveLabel(1.5f)
 
     @Test fun j4CardDetailThreeTierArtCaptionsStayVisibleAtFont150() = j4CardDetailThreeTierArtCaptions(1.5f)
+
+    @Test fun perkRewardKeepsWholeWordsAtFont100() = perkRewardScreenLabels(1f)
+    @Test fun perkRewardKeepsWholeWordsAtFont150() = perkRewardScreenLabels(1.5f)
+    @Test fun postFightLoanKeepsWholeWordsAtFont100() = postFightLoanScreenLabels(1f)
+    @Test fun postFightLoanKeepsWholeWordsAtFont150() = postFightLoanScreenLabels(1.5f)
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,11 +45,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
@@ -94,7 +100,8 @@ fun CombatScreen(
     val scene = pendingPlayback?.presentationStartState ?: combat
     val backdropRes = world.assets.combatBackdropRes(scene.enemies, journeySceneId)
     val backdropLabel = world.assets.combatScenarioLabel(scene.enemies, journeySceneId)
-    val dioramaPlan = remember(backdropRes, combat.combatId, scene.enemies) {
+    val sceneEnemyKinds = remember(scene.enemies) { scene.enemies.map { it.kind } }
+    val dioramaPlan = remember(backdropRes, combat.combatId, sceneEnemyKinds) {
         DioramaSceneComposer.planFor(backdropRes, scene.enemies, combat.combatId)
     }
     val display = LocalConfiguration.current
@@ -106,7 +113,7 @@ fun CombatScreen(
             world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan) { backdropCamera.value() }
         AnimatedContent(
             targetState = pendingPlayback?.resultId,
-            transitionSpec = { gameSceneTransition(reduced, 200, if (targetState == null) -1 else 1, animateSize = false) },
+            transitionSpec = { combatPlaybackTransition(reduced) },
             label = "planning-replay"
         ) { playbackId ->
             val isCurrent = playbackId == pendingPlayback?.resultId
@@ -144,6 +151,15 @@ fun CombatScreen(
         }
     }
 }
+
+internal fun combatPlaybackTransition(reduced: Boolean): ContentTransform =
+    if (reduced) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+    else ContentTransform(
+        targetContentEnter = fadeIn(tween(180)),
+        initialContentExit = fadeOut(tween(150)),
+        targetContentZIndex = 1f,
+        sizeTransform = null
+    )
 
 @Composable
 private fun CombatPlanningScreen(
@@ -658,10 +674,10 @@ private fun CombatPlanningScreen(
                                 Text(when (val slot = targetSlot) {
                                     -1 -> "Mover grátis · escolha uma carta"
                                     else -> "Ação ${(slot ?: 0) + 1} · escolha uma carta"
-                                }, color = world.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }, color = world.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        if (targetSlot != null) TextButton(onClick = { targetSlot = null }) { Text("Cancelar", fontSize = 12.sp) }
+                        if (targetSlot != null) TextButton(onClick = { targetSlot = null }) { Text("Cancelar", fontSize = 13.sp) }
 
                     }
                 }
@@ -1529,39 +1545,44 @@ private fun BottomCombatActionBar(
     val uReady = activeHero.ultimateState == UltimateState.READY
     val fallen = activeHero.isFallen
 
+    val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         GameOutlinedButton(onClick = onUltimateClick, enabled = !fallen, contentPadding = PaddingValues(6.dp),
             border = if (activeHero.sparks >= rules.sparkMeterMax) BorderStroke(2.dp, world.gold) else null,
-            modifier = Modifier.width(90.dp).heightIn(min = 52.dp)
+            modifier = Modifier.width(96.dp).heightIn(min = 52.dp)
                 .readyGlow(activeHero.sparks >= rules.sparkMeterMax, reducedMotion, world.gold, motionRunning)
                 .semantics {
                     contentDescription = ultimateStatusPt(activeHero, rules) +
                         if (partnerUltimateReady) " A dupla também tem o Supremo pronto." else ""
                 }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (partnerUltimateReady) "Supremos" else "Supremo", color = world.accent,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(when {
+                WordSafeText(if (partnerUltimateReady) "Supremos" else "Supremo", color = world.accent,
+                    fontSize = 12.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, style = compactStyle)
+                WordSafeText(when {
                     uReady && activeHero.ultimateTurnsRemaining == 1 -> "1 turno"
                     uReady -> "${activeHero.ultimateTurnsRemaining} turnos"
                     activeHero.sparks >= rules.sparkMeterMax -> "Próx. turno"
                     else -> "${activeHero.sparks}/${rules.sparkMeterMax}"
-                }, color = world.text, fontSize = 10.sp, textAlign = TextAlign.Center)
+                }, color = world.text, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center, maxLines = 1, style = compactStyle)
             }
         }
-        TextButton(onClick = onReviewClick, enabled = !fallen, modifier = Modifier.semantics { contentDescription = "Revisar plano" }) { Text("Plano", fontSize = 12.sp) }
+        TextButton(onClick = onReviewClick, enabled = !fallen, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Revisar plano" }) {
+            WordSafeText("Plano", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
         GameButton(onClick = onDirectConfirmClick, enabled = !choosingPlacement && interactionEnabled && !fallen, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("combat-confirm"),
             contentPadding = PaddingValues(horizontal = 6.dp),
             shape = GameShapes.Button,
             colors = ButtonDefaults.buttonColors(containerColor = world.accent, contentColor = world.onAccent)) {
-            Text(when {
+            WordSafeText(when {
                 fallen -> waitingLabel ?: "${activeHero.heroId.displayName} caiu"
                 waitingLabel != null -> waitingLabel
                 paidCount == 0 && !hasFreeMove -> "Passar"
                 paidCount == 0 -> "Confirmar"
                 else -> "Lutar"
-            }, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont, fontSize = 16.sp, maxLines = 2,
-                textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
+                textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(fontFamily = GameDisplayFont),
+                modifier = Modifier.weight(1f))
             if (!fallen) {
                 val limit = rules.paidActionsPerTurn
                 val available = (limit - paidCount).coerceIn(0, limit)

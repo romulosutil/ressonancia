@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,9 +53,14 @@ import br.com.ressonancia.core.model.AdventureState
 import br.com.ressonancia.core.model.JourneyPhase
 import br.com.ressonancia.core.model.PlaybackSoundCue
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val TRAVEL_MS = 780
+internal const val JOURNEY_TRAVEL_MS = 1250
+internal const val JOURNEY_TRAVEL_ARRIVAL_HOLD_MS = 550L
+private const val JOURNEY_TRAVEL_FADE_IN_MS = 180
+private const val JOURNEY_TRAVEL_FADE_OUT_MS = 220
 
 /** A UI cursor scoped above the routes, so finishing a fight can lead into the next scene. */
 @Composable
@@ -171,30 +177,48 @@ internal fun JourneyMapTraversal(
     val acts = JourneyDirector.definitionOf(adventure).acts
     val destination = journey.actIndex.coerceIn(acts.indices)
     val progress = remember(destination) { Animatable(0f) }
+    val surfaceAlpha = remember(destination) { Animatable(0f) }
     val eased = remember(progress) { mutableFloatStateOf(0f) }
     val quiet = remember { mutableFloatStateOf(0f) }
     val owner = LocalLifecycleOwner.current
     val finish by rememberUpdatedState(onFinish)
     val cue by rememberUpdatedState(onPlaySoundCue)
     var cued by remember(progress) { mutableStateOf(false) }
+    var finished by remember(destination) { mutableStateOf(false) }
     LaunchedEffect(owner, progress) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (progress.value >= 1f) return@repeatOnLifecycle
-            if (!cued) {
-                cued = true
-                cue(PlaybackSoundCue.DRAW)
+            if (finished) return@repeatOnLifecycle
+            if (surfaceAlpha.value < 1f && progress.value < 1f) {
+                launch { surfaceAlpha.animateTo(1f, tween(JOURNEY_TRAVEL_FADE_IN_MS)) }
             }
-            val remaining = (TRAVEL_MS * (1f - progress.value)).roundToInt().coerceAtLeast(1)
-            progress.animateTo(1f, tween(remaining, easing = LinearEasing)) {
-                eased.floatValue = value * value * (3f - 2f * value)
+            if (progress.value < 1f) {
+                if (!cued) {
+                    cued = true
+                    cue(PlaybackSoundCue.DRAW)
+                }
+                val remaining = (JOURNEY_TRAVEL_MS * (1f - progress.value)).roundToInt().coerceAtLeast(1)
+                progress.animateTo(1f, tween(remaining, easing = LinearEasing)) {
+                    eased.floatValue = value * value * (3f - 2f * value)
+                }
             }
+            delay(JOURNEY_TRAVEL_ARRIVAL_HOLD_MS)
+            surfaceAlpha.animateTo(0f, tween(JOURNEY_TRAVEL_FADE_OUT_MS))
+            finished = true
             finish()
         }
     }
     Dialog(onDismissRequest = onFinish) {
+        GameDialogMotion(reducedMotion = true)
         ExcludeDialogFromScrollCapture()
         GameSurface(
             Modifier.fillMaxWidth().testTag("journey-map-travel")
+                .graphicsLayer {
+                    val a = surfaceAlpha.value
+                    alpha = a
+                    val s = 0.96f + 0.04f * a
+                    scaleX = s
+                    scaleY = s
+                }
                 .clickable(role = Role.Button, onClickLabel = "Pular travessia", onClick = onFinish),
             color = world.background
         ) {
@@ -205,7 +229,7 @@ internal fun JourneyMapTraversal(
                     acts.size, destination, finished = false, compact = false, pulse = quiet,
                     modifier = Modifier.fillMaxWidth().height(124.dp), from = from.coerceIn(0, destination - 1), travel = eased
                 )
-                Text("Toque para seguir", color = world.text, fontSize = 13.sp, modifier = Modifier.align(Alignment.End))
+                Text("Ato ${destination + 1} de ${acts.size} · Toque para pular", color = world.text, fontSize = 13.sp, modifier = Modifier.align(Alignment.End))
             }
         }
     }

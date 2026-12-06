@@ -3,7 +3,10 @@ package br.com.ressonancia.prototype.ui.vfx
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -414,6 +417,22 @@ internal object CachedVfxStrokes {
 
 internal val LocalVfxRenderKit = staticCompositionLocalOf<VfxRenderKit?> { null }
 
+/**
+ * Resolve o [VfxRenderKit] completo de produção, sempre vinculado aos sprites pintados carregados por [rememberVfxSprites].
+ * Telas e overlays de produção devem usar este helper em vez de instanciar `VfxRenderKit(density)` sem sprites.
+ */
+@Composable
+internal fun rememberVfxRenderKit(): VfxRenderKit {
+    LocalVfxRenderKit.current?.let { return it }
+    val density = LocalDensity.current.density
+    val sprites = rememberVfxSprites()
+    return remember(density, sprites) { VfxRenderKit(density, sprites) }
+}
+
+/**
+ * Conjunto de recursos pré-alocados (shaders AGSL, brushes e sprites pintados 2D).
+ * Atenção: [sprites] = null é reservado apenas para testes unitários em software/CPU; em telas reais, use [rememberVfxRenderKit].
+ */
 internal class VfxRenderKit(
     val density: Float,
     val sprites: VfxSprites? = null

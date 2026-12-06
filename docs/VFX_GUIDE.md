@@ -15,7 +15,8 @@
   - trapézios/cones retos de luz em leque ou quadriláteros no céu — usar **raios volumétricos FBM por AGSL** (`VictoryAtmosphereShader`) ou lavagens elípticas rotacionadas (`ArenaHorizonLight`);
   - quadrados (`drawRect`) como partículas de arena (`ArenaParticles` usa motes radiais suaves sem alocação por quadro);
   - grades CAD em perspectiva (`seams`/`grain`) sobre pisos pintados de Solvarra (`STONE`, `DIRT`, `ASH`);
-  - traços uniformes de largura constante ou arcos `drawArc` duros — usar **fitas Bézier afiladas** (`0` nas pontas) e **`ArcaneRingShader`** com FBM periódico sem costura polar.
+  - traços uniformes de largura constante ou arcos `drawArc` duros — usar **fitas Bézier afiladas** (`0` nas pontas) e **`ArcaneRingShader`** com FBM periódico sem costura polar;
+  - selos, medalhões, relicários, explosões e versos de carta sintetizados com círculos concêntricos `drawCircle(..., style = Stroke)` + raios `drawLine` chapados — usar sempre **`rememberVfxRenderKit()`** com os sprites `vfx_*.webp` (`vfx_arcane_aura`, `vfx_ember_burst`, `vfx_hit_sparks`), molduras pintadas (`ui_solvarra_card_frame_approved` / `ic_role_bridge_painted`) ou um asset `512×512` WebP RGBA dedicado com contorno `#2A1A12` (ex.: `vfx_blessing_seal.webp`).
 - Toda faísca, partícula, trilha, anel rúnico e escudo deve apresentar **contraste entre núcleo luminoso e borda saturada**, variação de espessura/escala ao longo do tempo e bordas que esmaecem organicamente até zero.
 - **Controle de estouro aditivo:** reservar `BlendMode.Plus` para núcleos finos com alfa moderado (`<= 0.72`) e usar `BlendMode.Screen` para camadas volumétricas/atmosféricas, evitando discos brancos chapados sobre a arte.
 
@@ -93,11 +94,12 @@ Todo projétil, fita ou trilha que parte das cartas/retratos (parte inferior, pr
 1. **Substituição de geometria sintética por assets pictóricos:** impactos de combate e HUD usam texturas WebP com canal alfa pré-decodificadas via `BattleArtwork` / `rememberVfxSprites()` (`drawable-nodpi/`):
    - `vfx_flame_slash.webp`, `vfx_ember_burst.webp` — golpe e explosão de brasa de Rhen;
    - `vfx_ice_shatter.webp` — estilhaços cristalinos da *Nevasca de Diamantes* (Ilsa);
-   - `vfx_arcane_aura.webp` — vórtice arcano de Ilsa, Guarda, Ponte e convergência de fusão/rank-up;
+   - `vfx_arcane_aura.webp`, `vfx_blessing_seal.webp` — vórtice arcano de Ilsa, Guarda, Ponte e o selo medalhão dourado de Solvarra na revelação de bênçãos e abertura;
    - `vfx_boss_cleave.webp`, `vfx_beast_claw.webp`, `vfx_seismic_impact.webp`, `vfx_hit_sparks.webp` — golpes frontais de chefe, fera, sentinela e faíscas de impacto no retrato;
-   - `ic_role_{attack,defense,control,inspiration,bridge}_painted.webp` — selos de função em relevo metálico/cristalino (512→128 WebP lossless com contorno `#2A1A12`).
+   - `ic_role_{attack,defense,control,inspiration,bridge}_painted.webp` — selos de função em relevo metálico/cristalino (512→128 WebP lossless com contorno `#2A1A12`);
+   - `ic_perk_*.webp` (12 medalhões pintados das bênçãos em `PerkEmblems.kt`) e `ic_currency_diamond.webp` (diamante pintado de Ressonância em `DiamondBalanceChip`).
 2. **Processamento reproduzível:** [`scripts/process_vfx_assets.py`](../scripts/process_vfx_assets.py) extrai transparência sem halos (un-premultiply de fundo preto ou flood-fill de fundo branco em `vfx_seismic_impact`), gera a folha de inspeção e permite troca 1-para-1 em `drawable-nodpi/` por novos exports do Google Flow sem alterar código Kotlin.
-3. **Fallback de software em testes:** `VfxRenderKit(density, sprites = null)` preserva caminhos de fallback suaves para testes unitários/software sem recursos gráficos carregados.
+3. **Carregamento obrigatório em produção e fallback de teste:** telas reais e overlays devem chamar `rememberVfxRenderKit()` (nunca `VfxRenderKit(density)` sem sprites). `VfxRenderKit(density, sprites = null)` é exclusivo para testes unitários/software sem recursos gráficos carregados, garantido pelo teste estático `VfxStyleGuardrailTest`.
 
 ### 3.3 Regras Obrigatórias de 60 fps e Compatibilidade
 1. **Zero Alocação no `DrawScope`:** `Path`, `Stroke`, `Brush` e `RuntimeShader` devem viver em `VfxRenderKit` dentro de `remember(density)` — nunca instanciar dentro da lambda de `Canvas`.

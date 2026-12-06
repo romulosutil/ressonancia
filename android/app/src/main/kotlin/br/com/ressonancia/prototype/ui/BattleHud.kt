@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,41 +159,41 @@ internal fun EnemyIntentionLine(
     }
     val metal = if (role == CardType.GUARD || role == CardType.CONTROL) Color(0xFFC6DEEB) else Color(0xFFF2CD8C)
     val iconSize = when {
-        compactLargeFont -> 10.dp
-        minimal && tight -> 10.dp
-        minimal -> 11.dp
-        tight -> 11.dp
-        else -> 13.dp
+        compactLargeFont -> 13.dp
+        tight -> 13.dp
+        else -> 14.dp
     }
-    val textShadow = if (minimal) Shadow(Color(0xF005070B), Offset(0f, 1.5f), 5f) else Shadow.None
-    val baseStyle = LocalTextStyle.current.copy(shadow = textShadow)
+    val textShadow = if (minimal) Shadow(Color(0xFF020408), Offset(0f, 1.5f), 6f) else Shadow.None
+    val baseStyle = LocalTextStyle.current.copy(
+        shadow = textShadow,
+        platformStyle = if (compactLargeFont || minimal) PlatformTextStyle(includeFontPadding = false) else null
+    )
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (minimal) 3.dp else 4.dp)
     ) {
         RoleIcon(role, Modifier.size(iconSize), metal)
-        Text(
+        WordSafeText(
             text = text,
             color = if (intention.isSpecial) world.accent else world.text,
+            fontWeight = FontWeight.SemiBold,
             fontSize = when {
-                compactLargeFont -> 9.sp
-                minimal && tight -> 9.5.sp
-                minimal -> 10.5.sp
-                tight -> 10.sp
-                else -> 11.sp
+                compactLargeFont -> 10.5.sp
+                tight -> 11.sp
+                minimal -> 12.sp
+                else -> 12.5.sp
             },
             lineHeight = when {
-                compactLargeFont -> 11.sp
-                minimal && tight -> 11.5.sp
-                minimal -> 13.sp
-                tight -> 12.sp
-                else -> 14.sp
+                compactLargeFont -> 12.sp
+                tight -> 13.sp
+                minimal -> 14.sp
+                else -> 15.sp
             },
             maxLines = if (minimal || compactLargeFont) 1 else 2,
-            overflow = TextOverflow.Ellipsis,
-            style = if (compactLargeFont) baseStyle.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)) else baseStyle,
-            modifier = Modifier.weight(1f).testTag("enemy-intent:${enemy.instanceId}")
+            style = baseStyle,
+            modifier = Modifier.weight(1f),
+            textModifier = Modifier.testTag("enemy-intent:${enemy.instanceId}")
         )
     }
 }

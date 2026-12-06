@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,16 +45,18 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
             if (i < index) a else PlannedAction.pass()
         })).simulatedHandAfterPlan }
     }
+    val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
     Row(Modifier.fillMaxWidth().height(48.dp).testTag("plan-queue"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (plan.freeMove != null) GameOutlinedButton(onClick = onClearMove,
             enabled = !hero.hasSootCurrentTurn || plan.freeMove != null,
             shape = GameShapes.Button, contentPadding = PaddingValues(horizontal = 6.dp),
-            modifier = Modifier.width(76.dp).fillMaxHeight().testTag("plan-queue-free-move"),
+            modifier = Modifier.width(84.dp).fillMaxHeight().testTag("plan-queue-free-move"),
             border = BorderStroke(1.dp, theme.bridge.copy(alpha = .55f))) {
             WordSafeText(
                 if (plan.freeMove != null) "Mover\nDesfazer" else if (hero.hasSootCurrentTurn) "Sem\nmovimento" else "Mover\ngrátis",
-                color = theme.bridge, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, textAlign = TextAlign.Center
+                color = theme.bridge, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, textAlign = TextAlign.Center, style = compactStyle
             )
         }
         Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()),
@@ -79,7 +82,7 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
                             settle.animateTo(1f, spring(dampingRatio = .63f, stiffness = 680f))
                         }
                     }
-                    Row(Modifier.width(77.dp).fillMaxHeight().graphicsLayer {
+                    Row(Modifier.width(88.dp).fillMaxHeight().graphicsLayer {
                         scaleX = settle.value
                         scaleY = settle.value
                     }.actionInset(theme.surface, theme.accent)
@@ -90,8 +93,10 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (card != null) GameCardFace(card, Modifier.width(24.dp).height(36.dp), compact = true)
                         Column(Modifier.weight(1f)) {
-                            Text("${index + 1} · ×", color = theme.muted, fontSize = 9.sp, lineHeight = 10.sp)
-                            Text(target, color = theme.text, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${index + 1} · ×", color = theme.text.copy(alpha = 0.82f), fontSize = 11.sp, lineHeight = 12.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, style = compactStyle)
+                            WordSafeText(target, color = theme.text, fontSize = 11.sp, lineHeight = 12.5.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1, style = compactStyle)
                         }
                     }
                 }
@@ -131,6 +136,7 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
     val effectSummary = remember(stack.abilityId, options.rank, options.playConsequencePt, options.enemyTargetPreviews, rules) {
         quickCardEffectSummaryPt(stack, rules, options)
     }
+    val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
     GameSurface(color = theme.surface, shape = GameShapes.Panel,
         border = BorderStroke(1.dp, roleColor.copy(alpha = .6f)),
         // The toolbar has a fixed 56 dp height (the hand must not move): 4 dp padding leaves the 48 dp touch targets whole.
@@ -140,11 +146,11 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
                 RoleIcon(stack.cardType, Modifier.size(20.dp), roleColor)
                 Column(Modifier.weight(1f).padding(start = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(options.cardNamePt, fontSize = 13.sp, color = theme.text,
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        WordSafeText(options.cardNamePt, fontSize = 14.sp, lineHeight = 16.sp, color = theme.text,
+                            fontWeight = FontWeight.Bold, maxLines = 1, style = compactStyle,
                             modifier = Modifier.weight(1f, fill = false))
-                        Text(options.rank.displayName, fontSize = 10.sp, color = rankMetal(options.rank),
-                            fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(options.rank.displayName, fontSize = 11.sp, lineHeight = 13.sp, color = rankMetal(options.rank),
+                            fontWeight = FontWeight.Bold, maxLines = 1, style = compactStyle)
                     }
                     Text(when {
                         stack.inTransit -> "Em trânsito neste turno"
@@ -153,15 +159,18 @@ internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options:
                         !options.canPlay -> options.playInvalidReasonPt ?: "Veja em Ler"
                         pendingPaidSlot != null -> "Ação ${pendingPaidSlot + 1} · $effectSummary"
                         else -> effectSummary
-                    }, fontSize = 11.sp, lineHeight = 13.sp, color = theme.text.copy(alpha = .9f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    }, fontSize = 12.5.sp, lineHeight = 14.5.sp, color = theme.text.copy(alpha = .94f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = compactStyle,
                         modifier = if (pendingPaidSlot != null) Modifier.testTag("pending-action-target:$pendingPaidSlot") else Modifier)
                 }
                 contextualTip?.invoke()
                 if (onMove != null && !placementActive) TextButton(onClick = onMove, contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("drop-slot:-1").onGloballyPositioned { onMoveBounds(it.boundsInRoot()) }) { Text("Mover", fontSize = 11.sp) }
-                GameOutlinedButton(onClick = onDetails, contentPadding = PaddingValues(4.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("drop-slot:-1").onGloballyPositioned { onMoveBounds(it.boundsInRoot()) }) {
+                    WordSafeText("Mover", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                GameOutlinedButton(onClick = onDetails, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.height(48.dp).semantics { contentDescription = "Ler carta e opções" }) {
-                    Text("Ler", fontSize = 11.sp)
+                    WordSafeText("Ler", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 IconButton(onClick = onCancel, modifier = Modifier.size(48.dp).semantics { contentDescription = "Cancelar seleção" }) { Text("×", fontSize = 20.sp, color = theme.text) }
             }

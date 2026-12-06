@@ -51,10 +51,7 @@ internal fun VfxCanvasOverlay(
     flash: () -> Float,
     modifier: Modifier = Modifier
 ) {
-    val sharedKit = LocalVfxRenderKit.current
-    val density = LocalDensity.current.density
-    val sprites = if (sharedKit != null) null else rememberVfxSprites()
-    val kit = sharedKit ?: remember(density, sprites) { VfxRenderKit(density, sprites) }
+    val kit = rememberVfxRenderKit()
     Canvas(modifier = modifier) {
         drawVfxCue(cue.copy(progress = progress(), flashStrength = flash()), kit)
     }
@@ -225,10 +222,7 @@ internal fun VfxCompletionOverlay(
         }
     }
     if (!victory && !reducedMotion && finished) return
-    val sharedKit = LocalVfxRenderKit.current
-    val density = LocalDensity.current.density
-    val sprites = if (sharedKit != null) null else rememberVfxSprites()
-    val kit = sharedKit ?: remember(density, sprites) { VfxRenderKit(density, sprites) }
+    val kit = rememberVfxRenderKit()
     Canvas(modifier = modifier) {
         val groundY = size.height * floorYFraction
         val center = Offset(size.width * 0.5f, groundY * .57f)

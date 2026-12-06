@@ -14,6 +14,8 @@ Construir o APK 0.1 do contrato: Android offline, Kotlin e Compose, motor puro, 
 
 Preserve IDs físicos e donos das cartas na Ponte, determinismo, efeitos confirmados uma única vez e separação do motor/UI. Não implemente outra regra de dano na prévia ou no bot. Use números de um catálogo central. Testes devem cobrir regras e retomada relevantes, conforme contrato.
 
+Em qualquer tela de recompensa, cena ou efeito visual, siga `direcao_de_arte.md` e `docs/VFX_GUIDE.md`: é proibido sintetizar selos, medalhões, explosões ou versos de carta com geometria vetorial chapada (`drawCircle(Stroke)` + `drawLine`). Sempre use `rememberVfxRenderKit()` / sprites `vfx_*.webp` e molduras pintadas (`ui_solvarra_*`), mantendo `VfxStyleGuardrailTest` verde e inspecionando visualmente as capturas geradas antes de encerrar.
+
 Reporte com precisão o que foi compilado, instalado e jogado. Não chame verificação documental de teste em aparelho. Atualize README e o registro de validação quando o app passar a existir. Não publicar em loja nem criar cobranças nesta etapa.
 
 ## Roadmap e mapa

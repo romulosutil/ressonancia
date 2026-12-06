@@ -345,7 +345,7 @@ private fun FittedCardTitle(title: String, large: Boolean) {
         val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
-        val preferred = if (large) 16 else 10
+        val preferred = if (large) 16 else 12
         val size = (preferred downTo 3).firstOrNull { value ->
             !measurer.measure(title, base.copy(fontSize = value.sp, lineHeight = (value * 1.12f).sp),
                 maxLines = 1, softWrap = false, constraints = bounds).hasVisualOverflow
