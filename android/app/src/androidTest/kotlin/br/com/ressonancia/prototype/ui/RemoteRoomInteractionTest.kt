@@ -61,7 +61,7 @@ class RemoteRoomInteractionTest {
         settled(vm) { vm.state.value.room?.partnerJoined == true }
         val option = br.com.ressonancia.core.content.JourneyCatalogue.world1.act(0).options.first().optionId
         compose.onNodeWithTag("journey-scene").assertExists()
-        compose.onNodeWithTag("scene-option:$option").performClick()
+        compose.onNodeWithTag("scene-option:$option").performScrollTo().performClick()
         compose.onNodeWithTag("journey-confirm:$option").performClick()
         settled(vm) { vm.state.value.room?.ownVote != null }
         assertTrue(other.view(code).partnerVoted)
@@ -95,15 +95,26 @@ class RemoteRoomInteractionTest {
         val target = if (otherCard.cardType == CardType.GUARD) ActionTarget.HeroTarget(HeroId.RHEN) else ActionTarget.EnemyTarget(enemy.instanceId)
         issue(other, code, RemoteCommandKind.CONFIRM, HeroTurnPlan(HeroId.ILSA, paidActions = listOf(
             PlannedAction(ActionVerb.PLAY, otherCard.primaryPhysicalId, target), PlannedAction.pass(), PlannedAction.pass())))
-        main { vm.reconnect() }
-        settled(vm) { vm.state.value.room?.playback != null && vm.state.value.room?.awaitingResultAck == true }
-        val result = vm.state.value.room!!.playback!!
-        assertTrue(result.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>().sumOf { it.hpLost } > 0)
-        assertEquals(1, vm.state.value.room!!.history.size)
-        compose.onNodeWithTag("battle-playback").assertExists()
-        capture("real-confirmed-playback")
-        if (compose.onAllNodesWithText("Pular animação").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNodeWithText("Pular animação").performClick()
+        val result = try {
+            compose.mainClock.autoAdvance = false
+            main { vm.reconnect() }
+            compose.waitUntil(25000) {
+                compose.mainClock.advanceTimeByFrame()
+                !vm.state.value.busy && vm.state.value.room?.playback != null && vm.state.value.room?.awaitingResultAck == true
+            }
+            val turnPlayback = vm.state.value.room!!.playback!!
+            assertTrue(turnPlayback.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>().sumOf { it.hpLost } > 0)
+            assertEquals(1, vm.state.value.room!!.history.size)
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithTag("battle-playback").assertExists()
+            capture("real-confirmed-playback")
+            if (compose.onAllNodesWithText("Pular animação").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("Pular animação").performClick()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            turnPlayback
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
         settled(vm) { (vm.state.value.session?.playbackStepIndex ?: 0) >= result.steps.size }
         val manualBtn = hasText("Próximo turno") or hasText("Vitória · Continuar") or hasText("Escolher descarte")
@@ -235,12 +246,21 @@ class RemoteRoomInteractionTest {
         issue(other, session.code!!, RemoteCommandKind.CONFIRM, HeroTurnPlan(HeroId.RHEN, paidActions = listOf(
             PlannedAction(ActionVerb.PLAY, attack.primaryPhysicalId, ActionTarget.EnemyTarget(rhen.enemies.first().instanceId)),
             PlannedAction.pass(), PlannedAction.pass())))
-        main { vm.reconnect() }
-        settled(vm) { vm.state.value.room?.playback != null }
-        val playback = vm.state.value.room!!.playback!!
-        assertTrue(playback.events.filterIsInstance<CombatDomainEvent.ActionExecuted>().any {
-            it.heroId == HeroId.ILSA && it.verb == ActionVerb.PLAY && it.abilityId == card.abilityId })
-        compose.onNodeWithTag("battle-playback").assertExists()
+        try {
+            compose.mainClock.autoAdvance = false
+            main { vm.reconnect() }
+            compose.waitUntil(25000) {
+                compose.mainClock.advanceTimeByFrame()
+                !vm.state.value.busy && vm.state.value.room?.playback != null
+            }
+            val playback = vm.state.value.room!!.playback!!
+            assertTrue(playback.events.filterIsInstance<CombatDomainEvent.ActionExecuted>().any {
+                it.heroId == HeroId.ILSA && it.verb == ActionVerb.PLAY && it.abilityId == card.abilityId })
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithTag("battle-playback").assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         assertEquals(session.token, repo.load()!!.token)
         assertFalse(own.view(session.code!!).history.isEmpty())
     }

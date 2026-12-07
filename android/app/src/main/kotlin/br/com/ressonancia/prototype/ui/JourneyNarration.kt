@@ -302,7 +302,7 @@ internal fun JourneyNarratorControls(narrator: JourneyNarrator, compactVoice: Bo
     val hooks = narrator.hooks
     IconButton(onClick = { if (hooks.enabled) hooks.onNarrate(narrator.sceneKey, narrator.clip.resource, false) else hooks.onToggle(true) },
         modifier = Modifier.size(48.dp).testTag("narrator-play").semantics { contentDescription = if (narrator.playing) "Pausar mestre" else "Ouvir mestre" }) {
-        CombatGlyphIcon(if (narrator.playing) CombatGlyph.PAUSE else CombatGlyph.NEXT, world.accent, Modifier.size(16.dp))
+        UiGlyphIcon(if (narrator.playing) UiGlyph.PAUSE else UiGlyph.PLAY, world.accent, Modifier.size(15.dp))
     }
     TextButton(onClick = { hooks.onToggle(!hooks.enabled) },
         contentPadding = if (compactVoice) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding,

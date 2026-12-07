@@ -68,7 +68,7 @@ class JourneySceneTest {
         compose.onNodeWithTag("journey-story-toggle").assertDoesNotExist()
         compose.onNodeWithTag("journey-narration").assertIsDisplayed()
         compose.onNodeWithTag("journey-confirm:opt_j1_vila").assertDoesNotExist()
-        compose.onNodeWithTag("scene-option:opt_j1_vila").performClick()
+        compose.onNodeWithTag("scene-option:opt_j1_vila").performScrollTo().performClick()
         compose.onNodeWithText("O que muda:", substring = true).assertIsDisplayed()
         assertEquals(emptyList<String>(), picked)
         compose.onNodeWithTag("journey-confirm:opt_j1_vila").performClick()

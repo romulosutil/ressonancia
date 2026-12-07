@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -380,33 +381,34 @@ internal fun BattlePlaybackScreen(
                 // Reserve the same reading area for attacks and support so the arena cannot jump
                 // when the next event adds a summary or wraps its title.
                 val largeText = LocalDensity.current.fontScale > 1.2f
-                val captionHeight = if (largeText) 58.dp else 44.dp
+                val captionHeight = if (largeText) 60.dp else 46.dp
                 if (!isVictoryComplete) {
-                    GameSurface(color = world.surface, shape = GameShapes.Panel,
+                    GameSurface(color = world.surface, shape = GameShapes.Panel, contentPadding = 4.dp,
                         modifier = Modifier.fillMaxWidth().testTag("battle-caption-surface").then(
                             if (displayFrame == null && !autoAdvance) Modifier.heightIn(min = captionHeight) else Modifier.height(captionHeight)
                         )) {
                         AnimatedContent(displayFrame, transitionSpec = { gameSceneTransition(reduced, 145, animateSize = false) }, label = "battle-caption") { visibleFrame ->
-                            Column(Modifier.departingScene(visibleFrame == displayFrame).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val noFontPad = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                            Column(Modifier.departingScene(visibleFrame == displayFrame).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 if (visibleFrame != null || !autoAdvance) {
-                                    Text(visibleFrame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 15.sp, color = world.accent,
+                                    Text(visibleFrame?.titleFor(activeHeroId) ?: "Sequência concluída", fontSize = 14.sp, lineHeight = 16.sp, style = noFontPad, color = world.accent,
                                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("battle-caption-title").semantics { liveRegion = LiveRegionMode.Polite })
                                 }
                                 val failure = visibleFrame?.event as? CombatDomainEvent.ActionFailed
                                 if (failure != null) {
                                     Text(failure.reason.explanationPt + if (failure.costSpent) " · Ação consumida" else "",
-                                        color = world.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        color = world.text, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 } else if (visibleFrame != null && visibleFrame.summaryPt != null) {
-                                    Text(visibleFrame.summaryPt!!, color = world.muted, fontSize = 11.sp, maxLines = 1,
+                                    Text(visibleFrame.summaryPt!!, color = world.muted, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis)
                                 }
                                 if (visibleFrame == null && !autoAdvance) {
                                     Text("${enemyDamage.sumOf { it.hpLost }} em Vida · ${enemyDamage.sumOf { it.absorbedByGuard }} na Guarda · ${enemyDamage.sumOf { it.overkillDamage }} excesso",
-                                        color = world.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        color = world.text, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     confirmedClimaxSummaryPt(result)?.let { outcome ->
-                                        Text(outcome, color = world.accent, fontSize = 11.sp, maxLines = 1,
+                                        Text(outcome, color = world.accent, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 1,
                                             overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("climax-outcome"))
                                     }
                                 }

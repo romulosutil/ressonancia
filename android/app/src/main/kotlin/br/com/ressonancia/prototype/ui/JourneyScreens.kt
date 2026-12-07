@@ -358,7 +358,7 @@ private fun JourneyChoiceCard(
     tag: String,
     title: String,
     description: String,
-    painter: Painter,
+    painter: Painter? = null,
     selected: Boolean,
     badge: String?,
     caption: String?,
@@ -372,7 +372,9 @@ private fun JourneyChoiceCard(
     ) {
         Column(Modifier.journeyInlay(world.accent, selected).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Image(painter, null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(GameShapes.Card))
+                if (painter != null) {
+                    Image(painter, null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(GameShapes.Card))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(title, fontFamily = GameDisplayFont, color = if (selected) world.accent else world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 19.sp)
                     if (caption != null) Text(caption, color = world.muted, fontSize = 11.sp, lineHeight = 13.sp)
@@ -380,9 +382,16 @@ private fun JourneyChoiceCard(
                 if (badge != null) Text(badge, color = world.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.background(world.accent, GameShapes.Button).padding(horizontal = 6.dp, vertical = 2.dp)
                         .testTag("scene-option-badge:$tag"))
-                if (selected) Text("✓", color = world.accent, fontWeight = FontWeight.Bold)
+                if (selected) UiGlyphIcon(UiGlyph.CHECK, world.accent, Modifier.size(16.dp))
             }
-            if (description.isNotBlank()) Text(description, color = world.text, fontSize = 12.sp, lineHeight = 15.sp)
+            if (description.isNotBlank()) Text(
+                description,
+                color = world.text,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = if (selected) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -520,8 +529,8 @@ internal fun JourneySceneScreen(
                     JourneyChoiceCard(
                         tag = option.optionId,
                         title = option.labelPt,
-                        description = if (!isActScene || selected) option.narrativeDescriptionPt else "",
-                        painter = optionPainter(adventure, option, bridge),
+                        description = option.narrativeDescriptionPt,
+                        painter = if (isActScene) null else optionPainter(adventure, option, bridge),
                         selected = selected,
                         badge = if (loanCard != null) "emprestada" else null,
                         caption = loanCard?.let { CollectionCatalogue.ownerOf(it)?.displayName?.let { hero -> "Carta de $hero · até o fim da jornada" } },
@@ -593,7 +602,7 @@ internal fun LevelUpBanner(record: LevelUpRecord) {
     GameSurface(color = world.accentSurface, border = BorderStroke(1.5.dp, world.accent),
         modifier = Modifier.fillMaxWidth().testTag("level-up-banner").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("▲", color = world.accent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            UiGlyphIcon(UiGlyph.LEVEL_UP_ARROW, world.accent, Modifier.size(15.dp))
             Text(levelUpBannerPt(record), color = world.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }

@@ -14,7 +14,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -142,27 +144,37 @@ fun RemoteRoomScreen(
 
 @Composable
 private fun RemoteLobby(state: RemoteUiState, vm: RemoteViewModel, onBack: () -> Unit) {
+    val world = LocalWorldVisualTheme.current
     val emulator = android.os.Build.FINGERPRINT.startsWith("generic") || android.os.Build.HARDWARE in listOf("ranchu", "goldfish")
     var server by rememberSaveable { mutableStateOf(if (emulator) "http://10.0.2.2:18080" else "") }
     var code by rememberSaveable { mutableStateOf("") }
     var hero by rememberSaveable { mutableStateOf(HeroId.RHEN) }
     val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Dupla online", style = MaterialTheme.typography.headlineMedium)
+        Text("Dupla online", color = world.accent, fontFamily = GameDisplayFont, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         GameOutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar ao início") }
-        state.message?.let { Text(it, color = LocalWorldVisualTheme.current.accent, modifier = Modifier.testTag("remote-message")) }
+        state.message?.let { Text(it, color = world.accent, modifier = Modifier.testTag("remote-message")) }
         RemoteConnectionFeedback.notice(state)?.let { Text(it.title); Text(it.detail) }
         if (state.session == null) {
             Text("Endereço do servidor")
             OutlinedTextField(server, { server = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("remote-server"))
             Text("Nos celulares, use o IP do computador na rede Wi-Fi. 10.0.2.2 funciona apenas no emulador.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { HeroId.entries.forEach { id -> FilterChip(hero == id, { hero = id }, label = { Text(id.displayName) }) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroId.entries.forEach { id ->
+                    GameFilterChip(
+                        selected = hero == id,
+                        onClick = { hero = id },
+                        label = { Text(id.displayName, fontWeight = FontWeight.SemiBold) },
+                        modifier = Modifier.widthIn(min = 84.dp)
+                    )
+                }
+            }
             GameButton(onClick = { vm.register(server, null, hero) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("remote-create")) { Text("Criar sala · Jornada como ${hero.displayName}") }
             Text("Código de oito caracteres")
             OutlinedTextField(code, { code = it.uppercase().take(8) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("remote-code"))
             GameOutlinedButton(onClick = { vm.register(server, code, hero) }, enabled = !state.busy && code.length == 8,
                 modifier = Modifier.fillMaxWidth().testTag("remote-join")) { Text("Entrar na sala") }
-            Text("A sala é uma Jornada de 5 atos para dois aparelhos na mesma rede. Quem entra assume o outro herói. O jogo começa quando a dupla estiver conectada. Os dois aparelhos e o servidor precisam estar na versão 0.3.0.")
+            Text("A sala é uma Jornada de 5 atos para dois aparelhos na mesma rede. Quem entra assume o outro herói. O jogo começa quando a dupla estiver conectada. Os dois aparelhos e o servidor precisam usar versões compatíveis (protocolo ${RemoteProtocol.VERSION}).")
         } else {
             Text(state.session.baseUrl)
             val room = state.room

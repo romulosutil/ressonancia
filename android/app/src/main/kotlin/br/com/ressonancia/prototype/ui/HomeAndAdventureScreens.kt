@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -209,8 +210,13 @@ private fun HelpIconButton(description: String, tag: String, onClick: () -> Unit
             .semantics { contentDescription = description }.testTag(tag),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(28.dp).border(1.dp, world.accent, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-            Text("?", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Box(
+            Modifier.size(32.dp)
+                .background(world.accentSurface.copy(alpha = .45f), androidx.compose.foundation.shape.CircleShape)
+                .border(1.2.dp, world.accent.copy(alpha = .85f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            UiGlyphIcon(UiGlyph.HELP_QUESTION, world.accent, Modifier.size(16.dp))
         }
     }
 }
@@ -325,101 +331,112 @@ fun ModeAndHeroSetupScreen(
         )
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(world.background).statusBarsPadding().navigationBarsPadding().testTag("mode-setup-screen")
     ) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("mode-setup-scroll")
-                .padding(horizontal = 16.dp).selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ScreenHeader(if (volteria) VOLTERIA_PILOT_LABEL_PT else "Nova jornada", onBack)
-            if (testRules) Text("Regras de teste ativas (Mais › Regras de teste)", color = world.muted, fontSize = 11.sp,
-                modifier = Modifier.testTag("setup-playtest-note"))
-            if (showDebugTools && j4Rules) Text("Conjunto 5.0-J.4 ativo (Mais › Para sessões de teste)", color = world.muted, fontSize = 11.sp,
-                modifier = Modifier.testTag("setup-j4-note"))
-            if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
+        val tallScreen = maxHeight >= 720.dp && LocalDensity.current.fontScale <= 1.15f
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("mode-setup-scroll")
+                    .padding(horizontal = 16.dp).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(if (tallScreen) 10.dp else 6.dp)
+            ) {
+                ScreenHeader(if (volteria) VOLTERIA_PILOT_LABEL_PT else "Nova jornada", onBack)
+                if (testRules) Text("Regras de teste ativas (Mais › Regras de teste)", color = world.muted, fontSize = 11.sp,
+                    modifier = Modifier.testTag("setup-playtest-note"))
+                if (showDebugTools && j4Rules) Text("Conjunto 5.0-J.4 ativo (Mais › Para sessões de teste)", color = world.muted, fontSize = 11.sp,
+                    modifier = Modifier.testTag("setup-j4-note"))
+                if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Como vocês vão jogar?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    fontFamily = GameDisplayFont, modifier = Modifier.weight(1f))
-                HelpIconButton("Como funcionam os modos", "setup-help-modes-button") { help = "modes" }
-            }
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (mode in GameMode.entries) {
-                    val isSelected = selectedMode == mode
-                    val hint = if (mode == GameMode.SOLO_BOT) "Você e um bot parceiro" else "Duas pessoas, um aparelho"
-                    GamePanel(
-                        colors = CardDefaults.cardColors(containerColor = if (isSelected) world.accentSurface else world.surface),
-                        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) world.accent else world.muted.copy(alpha = .4f)),
-                        fillHeight = true,
-                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("mode-choice:${mode.name}")
-                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = {
-                                onPlaySoundCue(PlaybackSoundCue.SELECT)
-                                selectedMode = mode
-                            })
-                    ) {
-                        Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalArrangement = Arrangement.Center) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(mode.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                                    lineHeight = 18.sp, modifier = Modifier.weight(1f))
-                                Text(if (isSelected) "✓" else "○", color = if (isSelected) world.accent else world.muted, modifier = Modifier.padding(start = 4.dp))
-                            }
-                            Text(hint, color = world.muted, fontSize = 12.sp, lineHeight = 15.sp)
-                        }
-                    }
-                }
-            }
-
-            if (selectedMode == GameMode.SOLO_BOT) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quem você vai ser?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    Text("Como vocês vão jogar?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                         fontFamily = GameDisplayFont, modifier = Modifier.weight(1f))
-                    HelpIconButton("Ver habilidades dos heróis", "setup-help-heroes-button") { help = "heroes" }
+                    HelpIconButton("Como funcionam os modos", "setup-help-modes-button") { help = "modes" }
                 }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (hero in HeroId.entries) {
-                        HeroSelectionCard(hero, newAdventureRules, selectedHero == hero, null, Modifier.weight(1f).fillMaxHeight(),
-                            portraitHeight = 106.dp, compact = true) {
-                            onPlaySoundCue(PlaybackSoundCue.SELECT)
-                            selectedHero = hero
+                    for (mode in GameMode.entries) {
+                        val isSelected = selectedMode == mode
+                        val hint = if (mode == GameMode.SOLO_BOT) "Você e um bot parceiro" else "Duas pessoas, um aparelho"
+                        GamePanel(
+                            colors = CardDefaults.cardColors(containerColor = if (isSelected) world.accentSurface else world.surface),
+                            border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) world.accent else world.muted.copy(alpha = .4f)),
+                            fillHeight = true,
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("mode-choice:${mode.name}")
+                                .selectable(selected = isSelected, role = Role.RadioButton, onClick = {
+                                    onPlaySoundCue(PlaybackSoundCue.SELECT)
+                                    selectedMode = mode
+                                })
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 10.dp, vertical = if (tallScreen) 12.dp else 8.dp)
+                                    .heightIn(min = if (tallScreen) 72.dp else 56.dp),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(mode.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                        lineHeight = 18.sp, modifier = Modifier.weight(1f))
+                                    UiGlyphIcon(
+                                        glyph = if (isSelected) UiGlyph.CHECK else UiGlyph.RADIO_UNSELECTED,
+                                        tint = if (isSelected) world.accent else world.muted,
+                                        modifier = Modifier.padding(start = 6.dp).size(16.dp)
+                                    )
+                                }
+                                Text(hint, color = world.muted, fontSize = 12.sp, lineHeight = 15.sp)
+                            }
                         }
                     }
                 }
-            } else {
-                GamePanel(
-                    colors = CardDefaults.cardColors(containerColor = world.surfaceRaised),
-                    border = BorderStroke(1.dp, world.gold), modifier = Modifier.fillMaxWidth().testTag("duo-summary")
-                ) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Cada um tem sua vez. O plano é dos dois.", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("Uma pessoa cuida de Rhen, a outra de Ilsa. Passem o aparelho quando a tela pedir; Ilsa começa.",
-                                color = world.text, fontSize = 13.sp)
-                        }
-                        HelpIconButton("Como funciona a dupla local", "setup-help-duo-button") { help = "duo" }
+
+                if (selectedMode == GameMode.SOLO_BOT) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Quem você vai ser?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                            fontFamily = GameDisplayFont, modifier = Modifier.weight(1f))
+                        HelpIconButton("Ver habilidades dos heróis", "setup-help-heroes-button") { help = "heroes" }
                     }
-                }
-            }
-            if (onReplayPrologue != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = {
-                            onPlaySoundCue(PlaybackSoundCue.SELECT)
-                            onReplayPrologue()
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("setup-replay-prologue")
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (hero in HeroId.entries) {
+                            HeroSelectionCard(hero, newAdventureRules, selectedHero == hero, null, Modifier.weight(1f).fillMaxHeight(),
+                                portraitHeight = if (tallScreen) 140.dp else 106.dp, compact = !tallScreen) {
+                                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                                selectedHero = hero
+                            }
+                        }
+                    }
+                } else {
+                    GamePanel(
+                        colors = CardDefaults.cardColors(containerColor = world.surfaceRaised),
+                        border = BorderStroke(1.dp, world.gold), modifier = Modifier.fillMaxWidth().testTag("duo-summary")
                     ) {
-                        Text("Rever prólogo", fontSize = 13.sp, color = world.accent, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Cada um tem sua vez. O plano é dos dois.", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Uma pessoa cuida de Rhen, a outra de Ilsa. Passem o aparelho quando a tela pedir; Ilsa começa.",
+                                    color = world.text, fontSize = 13.sp)
+                            }
+                            HelpIconButton("Como funciona a dupla local", "setup-help-duo-button") { help = "duo" }
+                        }
+                    }
+                }
+                if (onReplayPrologue != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            onClick = {
+                                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                                onReplayPrologue()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("setup-replay-prologue")
+                        ) {
+                            Text("Rever prólogo", fontSize = 13.sp, color = world.accent, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            GameButton(
-                onClick = { if (hasValidSave) confirmReplaceSave = true else startAdventure() },
-                modifier = Modifier.fillMaxWidth().testTag("setup-start")
-            ) { Text(if (volteria) "Entrar em Voltéria" else "Entrar na Taverna do Elo", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                GameButton(
+                    onClick = { if (hasValidSave) confirmReplaceSave = true else startAdventure() },
+                    modifier = Modifier.fillMaxWidth().testTag("setup-start")
+                ) { Text(if (volteria) "Entrar em Voltéria" else "Entrar na Taverna do Elo", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            }
         }
     }
 }
@@ -460,99 +477,102 @@ fun MoreScreen(
         onDismiss = { showGuide = false }
     )
     if (showAboutPrivacy) AboutAndPrivacyDialog(onDismiss = { showAboutPrivacy = false })
-    Column(Modifier.fillMaxSize().background(world.background).statusBarsPadding().navigationBarsPadding().testTag("more-screen")) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            ScreenHeader(
-                title = "Mais",
-                onBack = onBack,
-                backTag = "more-back",
-                trailingAction = {
-                    TextButton(
+    BoxWithConstraints(Modifier.fillMaxSize().background(world.background).statusBarsPadding().navigationBarsPadding().testTag("more-screen")) {
+        val spacious = maxHeight >= 720.dp
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                ScreenHeader(
+                    title = "Mais",
+                    onBack = onBack,
+                    backTag = "more-back",
+                    trailingAction = {
+                        TextButton(
+                            onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showAboutPrivacy = true },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = "Sobre e privacidade" }
+                                .testTag("more-about-privacy")
+                        ) {
+                            Text("Sobre", color = world.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                )
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("more-scroll")
+                    .padding(horizontal = 16.dp, vertical = if (spacious) 8.dp else if (showDebugTools) 0.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(if (spacious) 8.dp else if (showDebugTools) 2.dp else 6.dp)
+            ) {
+                GameOutlinedButton(onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showGuide = true },
+                    modifier = Modifier.fillMaxWidth().testTag("more-guide")) { Text("Como jogar", fontWeight = FontWeight.SemiBold) }
+                GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
+                    Text("Treinar combos · Cenários de teste", fontWeight = FontWeight.SemiBold)
+                }
+                GameOutlinedButton(onClick = onReportAndSettingsClick, modifier = Modifier.fillMaxWidth().testTag("more-report")) {
+                    Text("Opções · Exportar relatório de feedback", fontWeight = FontWeight.SemiBold)
+                }
+                if (!showDebugTools) {
+                    GameOutlinedButton(
                         onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showAboutPrivacy = true },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Sobre e privacidade" }
-                            .testTag("more-about-privacy")
+                        modifier = Modifier.fillMaxWidth().testTag("more-about-privacy-card")
                     ) {
-                        Text("Sobre", color = world.accent, fontWeight = FontWeight.SemiBold)
+                        Text("Sobre e privacidade · v${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold)
                     }
                 }
-            )
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("more-scroll")
-                .padding(horizontal = 16.dp, vertical = if (showDebugTools) 0.dp else 4.dp),
-            verticalArrangement = Arrangement.spacedBy(if (showDebugTools) 2.dp else 6.dp)
-        ) {
-            GameOutlinedButton(onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showGuide = true },
-                modifier = Modifier.fillMaxWidth().testTag("more-guide")) { Text("Como jogar", fontWeight = FontWeight.SemiBold) }
-            GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
-                Text("Treinar combos · Cenários de teste", fontWeight = FontWeight.SemiBold)
-            }
-            GameOutlinedButton(onClick = onReportAndSettingsClick, modifier = Modifier.fillMaxWidth().testTag("more-report")) {
-                Text("Opções · Exportar relatório de feedback", fontWeight = FontWeight.SemiBold)
-            }
-            if (!showDebugTools) {
-                GameOutlinedButton(
-                    onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showAboutPrivacy = true },
-                    modifier = Modifier.fillMaxWidth().testTag("more-about-privacy-card")
-                ) {
-                    Text("Sobre e privacidade · v${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold)
+                if (showRemoteMultiplayer) {
+                    GameOutlinedButton(onClick = onRemoteClick, modifier = Modifier.fillMaxWidth().testTag("home-remote")) {
+                        Text("Dupla online · teste local", fontWeight = FontWeight.SemiBold)
+                    }
                 }
-            }
-            if (showRemoteMultiplayer) {
-                GameOutlinedButton(onClick = onRemoteClick, modifier = Modifier.fillMaxWidth().testTag("home-remote")) {
-                    Text("Dupla online · teste local", fontWeight = FontWeight.SemiBold)
+                if (showDebugTools) {
+                    EloDivider(Modifier.fillMaxWidth().height(if (spacious) 12.dp else 6.dp))
+                    Text("Para sessões de teste", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = GameDisplayFont)
+                    // Local test option (solo and pair on one device): remembered, never affects an adventure in progress.
+                    SettingToggleRow(
+                        label = PlaytestRules.TOGGLE_LABEL,
+                        detail = null,
+                        checked = playtestRulesEnabled,
+                        onCheckedChange = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onPlaytestRulesChange(it)
+                        },
+                        tag = PlaytestRules.TOGGLE_TAG,
+                        minHeight = 48.dp
+                    )
+                    SettingToggleRow(
+                        label = PlaytestRules.J4_TOGGLE_LABEL,
+                        detail = null,
+                        checked = j4TechniquesEnabled,
+                        onCheckedChange = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onJ4TechniquesChange(it)
+                        },
+                        tag = PlaytestRules.J4_TOGGLE_TAG,
+                        minHeight = 48.dp
+                    )
+                    SettingToggleRow(
+                        label = PlaytestRules.J4_LOAN_TOGGLE_LABEL,
+                        detail = null,
+                        checked = j4UnlockAllTechniquesForTest,
+                        onCheckedChange = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onJ4UnlockAllTechniquesChange(it)
+                        },
+                        tag = PlaytestRules.J4_LOAN_TOGGLE_TAG,
+                        minHeight = 48.dp
+                    )
+                    // Caption instead of OutlinedTextField(label=): the label lerps bodySmall (sp line height) with bodyLarge (1.25.em in
+                    // RessonanciaTheme) and Compose throws "Cannot perform operation for Em and Sp" on open.
+                    Text("Código de teste (seed) · vazio para sortear", color = world.muted, fontSize = 11.sp, lineHeight = 13.sp)
+                    OutlinedTextField(
+                        value = seedText,
+                        onValueChange = { onSeedChange(it.filter { ch -> ch.isDigit() || ch == '-' }) },
+                        placeholder = { Text("Aleatória", color = world.muted) },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().testTag("more-seed")
+                    )
                 }
-            }
-            if (showDebugTools) {
-                EloDivider(Modifier.fillMaxWidth().height(6.dp))
-                Text("Para sessões de teste", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = GameDisplayFont)
-                // Local test option (solo and pair on one device): remembered, never affects an adventure in progress.
-                SettingToggleRow(
-                    label = PlaytestRules.TOGGLE_LABEL,
-                    detail = null,
-                    checked = playtestRulesEnabled,
-                    onCheckedChange = {
-                        onPlaySoundCue(PlaybackSoundCue.SELECT)
-                        onPlaytestRulesChange(it)
-                    },
-                    tag = PlaytestRules.TOGGLE_TAG,
-                    minHeight = 48.dp
-                )
-                SettingToggleRow(
-                    label = PlaytestRules.J4_TOGGLE_LABEL,
-                    detail = null,
-                    checked = j4TechniquesEnabled,
-                    onCheckedChange = {
-                        onPlaySoundCue(PlaybackSoundCue.SELECT)
-                        onJ4TechniquesChange(it)
-                    },
-                    tag = PlaytestRules.J4_TOGGLE_TAG,
-                    minHeight = 48.dp
-                )
-                SettingToggleRow(
-                    label = PlaytestRules.J4_LOAN_TOGGLE_LABEL,
-                    detail = null,
-                    checked = j4UnlockAllTechniquesForTest,
-                    onCheckedChange = {
-                        onPlaySoundCue(PlaybackSoundCue.SELECT)
-                        onJ4UnlockAllTechniquesChange(it)
-                    },
-                    tag = PlaytestRules.J4_LOAN_TOGGLE_TAG,
-                    minHeight = 48.dp
-                )
-                // Caption instead of OutlinedTextField(label=): the label lerps bodySmall (sp line height) with bodyLarge (1.25.em in
-                // RessonanciaTheme) and Compose throws "Cannot perform operation for Em and Sp" on open.
-                Text("Código de teste (seed) · vazio para sortear", color = world.muted, fontSize = 11.sp, lineHeight = 13.sp)
-                OutlinedTextField(
-                    value = seedText,
-                    onValueChange = { onSeedChange(it.filter { ch -> ch.isDigit() || ch == '-' }) },
-                    placeholder = { Text("Aleatória", color = world.muted) },
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("more-seed")
-                )
             }
         }
     }
@@ -704,10 +724,11 @@ fun ReferenceScenariosScreen(
             Text(
                 text = "Treinar combos",
                 color = world.accent,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameDisplayFont
             )
-            TextButton(onClick = onBack) {
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Voltar", color = world.text)
             }
         }
@@ -787,7 +808,8 @@ fun ReferenceScenariosScreen(
                         text = title,
                         color = world.accent,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        fontSize = 16.sp,
+                        fontFamily = GameDisplayFont
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -861,10 +883,11 @@ fun ReportAndSettingsScreen(
             Text(
                 text = "Opções e relatório",
                 color = world.accent,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameDisplayFont
             )
-            TextButton(onClick = onBack) {
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Voltar", color = world.text)
             }
         }
@@ -880,7 +903,8 @@ fun ReportAndSettingsScreen(
                     text = "Do seu jeito",
                     color = world.accent,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 16.sp,
+                    fontFamily = GameDisplayFont
                 )
                 TextButton(onClick = onRestartTips) { Text("Reiniciar dicas da primeira partida") }
                 TextButton(onClick = { showSettingsDetails = !showSettingsDetails }) {
@@ -929,12 +953,14 @@ fun ReportAndSettingsScreen(
                         GameFilterChip(
                             selected = uiState.playbackSpeedMultiplier == 1,
                             onClick = { onChangePlaybackSpeed(1) },
-                            label = { Text("1x") }
+                            label = { Text("1x") },
+                            modifier = Modifier.widthIn(min = 56.dp)
                         )
                         GameFilterChip(
                             selected = uiState.playbackSpeedMultiplier == 2,
                             onClick = { onChangePlaybackSpeed(2) },
-                            label = { Text("2x") }
+                            label = { Text("2x") },
+                            modifier = Modifier.widthIn(min = 56.dp)
                         )
                     }
                 }
@@ -968,7 +994,8 @@ fun ReportAndSettingsScreen(
                     text = "Exportar relatório de feedback",
                     color = world.accent,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontSize = 16.sp,
+                    fontFamily = GameDisplayFont
                 )
                 TextButton(onClick = { showReportDetails = !showReportDetails }) {
                     Text(if (showReportDetails) "Ocultar conteúdo do relatório" else "O que consta no relatório?", color = world.accent)

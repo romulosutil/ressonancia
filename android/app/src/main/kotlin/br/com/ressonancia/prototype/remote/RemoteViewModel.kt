@@ -151,8 +151,17 @@ class RemoteViewModel(private val repository: RemoteSessionRepository) : ViewMod
         persist(session.copy(firstMatchTips = session.firstMatchTips.copy(dismissed = true)))
     }
     fun finishPlayback() = work {
-        val result = mutable.value.room?.result ?: return@work
-        persist(mutable.value.session!!.copy(readResultId = result.resultId))
+        val room = mutable.value.room ?: return@work
+        val result = room.result ?: return@work
+        val playback = room.playback
+        val session = mutable.value.session!!
+        persist(
+            session.copy(
+                readResultId = result.resultId,
+                playbackResultId = playback?.resultId ?: session.playbackResultId,
+                playbackStepIndex = playback?.steps?.size ?: session.playbackStepIndex
+            )
+        )
         sendInternal(RemoteCommandKind.ACK_RESULT)
     }
     fun forget() = work {

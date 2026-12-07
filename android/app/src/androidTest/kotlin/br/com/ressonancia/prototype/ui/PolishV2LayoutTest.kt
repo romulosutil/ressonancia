@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -104,7 +105,7 @@ class PolishV2LayoutTest {
         compose.setContent { Screen { JourneySceneScreen(adventure, null, { picked += it }, {}, {}) } }
         capture("j01-scene")
         val last = adventure.let { AdventureEngine.currentValidatedScene(it).options.last().optionId }
-        compose.onNodeWithTag("scene-option:$last").performClick()
+        compose.onNodeWithTag("scene-option:$last").performScrollTo().performClick()
         compose.onNodeWithTag("journey-confirm:$last").assertIsDisplayed()
         val root = compose.onNodeWithTag("narrated-scene").fetchSemanticsNode().boundsInRoot
         val button = compose.onNodeWithTag("journey-confirm:$last").fetchSemanticsNode().boundsInRoot

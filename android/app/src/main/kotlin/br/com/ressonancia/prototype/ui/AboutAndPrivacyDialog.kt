@@ -113,12 +113,6 @@ internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
-                    GameButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Entendi", fontWeight = FontWeight.Bold)
-                    }
                 }
                 GameOutlinedButton(
                     onClick = {

@@ -272,7 +272,8 @@ internal fun ProvaScreen(
     }
     val shakeDp = if (shake.value in 0.001f..0.999f) sin(shake.value * PI.toFloat() * 9f) * 7f * (1f - shake.value) else 0f
 
-    Box(Modifier.fillMaxSize().background(world.background).testTag("prova-screen").graphicsLayer { translationX = shakeDp.dp.toPx() }) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(world.background).testTag("prova-screen").graphicsLayer { translationX = shakeDp.dp.toPx() }) {
+        val spacious = maxHeight >= 720.dp && LocalDensity.current.fontScale <= 1.15f
         Image(backdropPainter(world.assets.journeySceneBackgroundRes(act.sceneId)), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
             world.background.copy(alpha = .70f), world.background.copy(alpha = .80f), world.background.copy(alpha = .95f)))))
@@ -302,7 +303,7 @@ internal fun ProvaScreen(
             when (snapshot.kind) {
                 PuzzleKind.PANTANO -> SwampProvaContent(snapshot, adventure.mode == GameMode.LOCAL_DUO, reduced, onMove, onUndo, onReset, finish, onHint,
                     onPlaySoundCue, volteriaLook)
-                PuzzleKind.SELOS -> SealsProvaContent(snapshot, reduced, onMove, finish, onHint, onPlaySoundCue, volteriaLook)
+                PuzzleKind.SELOS -> SealsProvaContent(snapshot, reduced, onMove, finish, onHint, onPlaySoundCue, volteriaLook, spacious)
             }
         }
         if (opening && !reduced) {
@@ -584,15 +585,22 @@ private fun PowerButton(
 }
 
 @Composable
-private fun ProvaToolButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, maxLines: Int = 1, onClick: () -> Unit) {
+private fun ProvaToolButton(
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    minHeight: Dp = 48.dp,
+    onClick: () -> Unit
+) {
     val world = LocalWorldVisualTheme.current
     val fontSize = if (LocalDensity.current.fontScale >= 1.25f) 11.sp else 13.sp
     val metal = remember(world.outline, world.background, enabled) {
-        Brush.verticalGradient(listOf(lerp(world.background, world.outline, if (enabled) .27f else .12f), world.background))
+        Brush.verticalGradient(listOf(lerp(world.background, world.outline, if (enabled) .30f else .12f), world.background))
     }
-    Box(modifier.heightIn(min = 48.dp)
+    Box(modifier.heightIn(min = minHeight)
         .background(metal, GameShapes.Button)
-        .border(1.dp, if (enabled) world.outline else world.outline.copy(alpha = .4f), GameShapes.Button)
+        .border(1.dp, if (enabled) world.accent.copy(alpha = .45f) else world.outline.copy(alpha = .35f), GameShapes.Button)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         WordSafeText(label, color = if (enabled) world.text else world.muted, fontSize = fontSize, lineHeight = 15.sp,
@@ -697,10 +705,12 @@ internal fun ColumnScope.SealsProvaContent(
     onHint: () -> PuzzleHint?,
     onPlaySoundCue: (PlaybackSoundCue) -> Unit = {},
     /** Voltéria's antenna look (B4.9) instead of the carved stone. */
-    volteriaLook: Boolean = false
+    volteriaLook: Boolean = false,
+    spacious: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val sfx = LocalEnemySfx.current
+    val rowMinHeight = if (spacious) 52.dp else 48.dp
     var hint by remember(snapshot.turnsUsed) { mutableStateOf<PuzzleHint?>(null) }
     var confirmGiveUp by remember { mutableStateOf(false) }
     var lastTurns by remember { mutableIntStateOf(snapshot.turnsUsed) }
@@ -720,18 +730,18 @@ internal fun ColumnScope.SealsProvaContent(
         val offset = snapshot.ringOffsets.getOrElse(ring) { 0 }
         val hinted = hint?.move?.takeIf { it.kind == PuzzleMoveKind.ROTATE && it.ring == ring }
         RingControlRow(ring, snapshot.ringNamesPt.getOrElse(ring) { RingShortNames[ring] }, offset, canTurn, hinted?.direction, snapshot.terms.sealPt,
-            provaPathGlow(volteriaLook)) { dir ->
+            provaPathGlow(volteriaLook), spacious = spacious) { dir ->
             onMove(PuzzleMove.rotate(ring, dir))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProvaToolButton("Pedir dica", snapshot.outcome == null, Modifier.weight(.8f).testTag("prova-hint")) { onPlaySoundCue(PlaybackSoundCue.SELECT); hint = onHint() }
-        if (!snapshot.mustGiveUp && !snapshot.sealsAligned) ProvaToolButton("Desistir", true, Modifier.weight(.7f).testTag("prova-give-up")) { confirmGiveUp = true }
+        ProvaToolButton("Pedir dica", snapshot.outcome == null, Modifier.weight(.8f).testTag("prova-hint"), minHeight = rowMinHeight) { onPlaySoundCue(PlaybackSoundCue.SELECT); hint = onHint() }
+        if (!snapshot.mustGiveUp && !snapshot.sealsAligned) ProvaToolButton("Desistir", true, Modifier.weight(.7f).testTag("prova-give-up"), minHeight = rowMinHeight) { confirmGiveUp = true }
         GameButton(
             onClick = { onPlaySoundCue(PlaybackSoundCue.CONFIRM); onFinish(snapshot.mustGiveUp) },
             enabled = snapshot.canFinish || snapshot.mustGiveUp,
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-            modifier = Modifier.weight(1.3f).testTag("prova-finish")
+            modifier = Modifier.weight(1.3f).heightIn(min = rowMinHeight).testTag("prova-finish")
         ) {
             WordSafeText(if (snapshot.mustGiveUp) snapshot.giveUpLabelPt else snapshot.finishLabelPt,
                 fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 15.sp, maxLines = 2, textAlign = TextAlign.Center)
@@ -741,16 +751,29 @@ internal fun ColumnScope.SealsProvaContent(
 }
 
 @Composable
-private fun RingControlRow(ring: Int, namePt: String, offset: Int, enabled: Boolean, hintedDirection: Int?, seal: String = PuzzleTerms.PRESENTE.sealPt,
-    topGlow: Color = PathGlow, onRotate: (Int) -> Unit) {
+private fun RingControlRow(
+    ring: Int,
+    namePt: String,
+    offset: Int,
+    enabled: Boolean,
+    hintedDirection: Int?,
+    seal: String = PuzzleTerms.PRESENTE.sealPt,
+    topGlow: Color = PathGlow,
+    spacious: Boolean = false,
+    onRotate: (Int) -> Unit
+) {
     val world = LocalWorldVisualTheme.current
     val color = RingColors[ring]
     val density = LocalDensity.current.density
     val kit = remember(density) { Prova25DRenderKit(density) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(world.background.copy(alpha = .8f), GameShapes.Button)
-        .border(1.dp, color.copy(alpha = .5f), GameShapes.Button).testTag("seal-ring-row:$ring"),
+    val rowMinHeight = if (spacious) 52.dp else 48.dp
+    val rowBg = remember(world.background, color) {
+        Brush.horizontalGradient(listOf(lerp(world.background, color, .14f), world.background.copy(alpha = .88f), lerp(world.background, color, .14f)))
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = rowMinHeight).background(rowBg, GameShapes.Button)
+        .border(1.2.dp, color.copy(alpha = .65f), GameShapes.Button).testTag("seal-ring-row:$ring"),
         verticalAlignment = Alignment.CenterVertically) {
-        RotateButton(-1, "Girar o $namePt no sentido anti-horário", enabled, hintedDirection == -1, color, "seal-rotate:$ring:-1") { onRotate(-1) }
+        RotateButton(-1, "Girar o $namePt no sentido anti-horário", enabled, hintedDirection == -1, color, "seal-rotate:$ring:-1", spacious) { onRotate(-1) }
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${namePt.replaceFirstChar { it.uppercase() }}: ${sealPositionPt(offset, seal)}" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Canvas(Modifier.size(22.dp)) { drawSealRune(kit, ring * 2, center, size.minDimension * .45f, color) }
@@ -766,18 +789,29 @@ private fun RingControlRow(ring: Int, namePt: String, offset: Int, enabled: Bool
                 }
             }
         }
-        RotateButton(1, "Girar o $namePt no sentido horário", enabled, hintedDirection == 1, color, "seal-rotate:$ring:1") { onRotate(1) }
+        RotateButton(1, "Girar o $namePt no sentido horário", enabled, hintedDirection == 1, color, "seal-rotate:$ring:1", spacious) { onRotate(1) }
     }
 }
 
 @Composable
-private fun RotateButton(direction: Int, description: String, enabled: Boolean, hinted: Boolean, color: Color, tag: String, onClick: () -> Unit) {
+private fun RotateButton(
+    direction: Int,
+    description: String,
+    enabled: Boolean,
+    hinted: Boolean,
+    color: Color,
+    tag: String,
+    spacious: Boolean = false,
+    onClick: () -> Unit
+) {
+    val world = LocalWorldVisualTheme.current
     val density = LocalDensity.current.density
     val kit = remember(density) { Prova25DRenderKit(density) }
-    Box(Modifier.size(52.dp, 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    val rowMinHeight = if (spacious) 52.dp else 48.dp
+    Box(Modifier.size(if (spacious) 54.dp else 52.dp, rowMinHeight).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = description }.testTag(tag), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(40.dp).background(if (hinted) PathGlow.copy(alpha = .35f) else Color(0x22FFFFFF), CircleShape)
-            .border(if (hinted) 2.dp else 1.dp, if (hinted) PathGlow else color.copy(alpha = if (enabled) .8f else .3f), CircleShape),
+        Box(Modifier.size(40.dp).background(if (hinted) PathGlow.copy(alpha = .35f) else lerp(world.background, color, if (enabled) .18f else .06f), CircleShape)
+            .border(if (hinted) 2.dp else 1.2.dp, if (hinted) PathGlow else color.copy(alpha = if (enabled) .85f else .30f), CircleShape),
             contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(29.dp)) { drawProvaTurnArrow(direction, if (enabled) color else color.copy(alpha = .35f), kit) }
         }

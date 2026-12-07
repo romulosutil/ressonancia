@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -101,11 +102,23 @@ internal fun JourneyMapStrip(
                 })
             }
         }
-        Text(
-            "Mapa ›", color = world.text, fontSize = 11.sp, lineHeight = 13.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).background(world.background.copy(alpha = .72f), GameShapes.Button).padding(horizontal = 5.dp, vertical = 2.dp)
-        )
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
+                .background(world.background.copy(alpha = .72f), GameShapes.Button)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                "Mapa",
+                color = world.text,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            UiGlyphIcon(UiGlyph.CHEVRON_RIGHT, world.text, Modifier.size(11.dp), strokeWidthDp = 1.6.dp)
+        }
     }
 }
 

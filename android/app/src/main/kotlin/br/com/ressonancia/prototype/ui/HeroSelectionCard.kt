@@ -40,10 +40,28 @@ internal fun HeroSelectionCard(hero: HeroId, rules: RulesetConfig, selected: Boo
                     alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize().testTag("hero-portrait:${hero.name}"))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                     androidx.compose.ui.graphics.Color.Transparent, world.background.copy(alpha = .08f), world.background))))
-                Text(if (selected) "✓ Seu herói" else "Escolher", color = if (selected) world.onAccent else world.text,
-                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .background(if (selected) world.accent else world.background, GameShapes.Button).padding(horizontal = 8.dp, vertical = 5.dp))
+                if (selected) {
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .background(world.accent, GameShapes.Button)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        UiGlyphIcon(UiGlyph.CHECK, world.onAccent, Modifier.size(11.dp), strokeWidthDp = 1.6.dp)
+                        Text("Seu herói", color = world.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text(
+                        "Escolher",
+                        color = world.text,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .background(world.background, GameShapes.Button)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
             }
             Text(name, style = nameStyle,
                 modifier = Modifier.heightIn(min = nameHeight).testTag("hero-name:${hero.name}"))
