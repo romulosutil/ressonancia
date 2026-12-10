@@ -73,7 +73,13 @@ object UtilityBotPlanner {
         botHeroId: HeroId,
         publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
         config: RulesetConfig = RulesetCatalogue.configFor(state)
-    ): HeroTurnPlan = planDetailed(state, botHeroId, publicPartnerState, config).plan
+    ): HeroTurnPlan {
+        if (state.hero(botHeroId).isFallen) {
+            return HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = POLICY_VERSION)
+        }
+        val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
+        return Search(root, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE).runPlan()
+    }
 
     fun planDetailed(
         state: CombatState,
@@ -156,7 +162,11 @@ object UtilityBotPlanner {
         var capped = false
         val evaluated = mutableListOf<Node>()
 
-        fun run(): Result {
+        fun run(): Result = buildResult(runSearch())
+
+        fun runPlan(): HeroTurnPlan = buildPlan(runSearch())
+
+        private fun runSearch(): Node {
             val rootEnd = GameEngine.simulateBotTurnEndUntilDetonation(opening.stateAfterFreeMove, config)
             simulations++
             val rootNode = Node(
@@ -173,15 +183,28 @@ object UtilityBotPlanner {
                 for (node in beam) children += expand(node, slot)
                 if (children.isEmpty()) break
                 leaves = children
-                beam = children.sortedWith(rankComparator)
-                    .distinctBy { beamEquivalenceKey(it) }
-                    .take(BotUtilityCatalogue.BEAM_WIDTH)
-                if (capped) break
+                if (capped || slot == lastSlot) break
+                beam = pruneBeam(children)
             }
             // Without the teto the plan is a full one (the fixed coordination of later slots is never dropped); with it, any evaluated plan.
             val pool = if (capped || leaves.any { it.depth < paid }) evaluated else leaves
-            val chosen = selectWithHysteresis(pool)
-            return buildResult(chosen)
+            return selectWithHysteresis(pool)
+        }
+
+        private fun pruneBeam(children: List<Node>): List<Node> {
+            val sorted = children.sortedWith(rankComparator)
+            val width = BotUtilityCatalogue.BEAM_WIDTH
+            val kept = ArrayList<Node>(width)
+            val seen = ArrayList<BeamKey>(width)
+            for (child in sorted) {
+                val key = beamEquivalenceKey(child)
+                if (key !in seen) {
+                    seen.add(key)
+                    kept.add(child)
+                    if (kept.size == width) break
+                }
+            }
+            return kept
         }
 
         // ---- B8.14: the cards of the partner's public promotion request and its action number, or null (no request, invalid, Caído).
@@ -325,9 +348,47 @@ object UtilityBotPlanner {
             return child
         }
 
+        private data class HandStackKey(
+            val primaryPhysicalId: String,
+            val rank: CardRank,
+            val inspired: Boolean,
+            val inTransit: Boolean,
+            val memberCount: Int
+        )
+
+        private data class HeroKey(
+            val hp: Int,
+            val guard: Int,
+            val sparks: Int,
+            val sparksGainedThisTurn: Int,
+            val ultimateState: UltimateState,
+            val usedUltimateThisTurn: Boolean,
+            val hasProvoke: Boolean,
+            val postureDamageReductionPct: Int,
+            val postureCounterAttack: Int,
+            val postureDebuffImmunity: Boolean,
+            val veilReflection: Int,
+            val veilDebuffProtection: Boolean,
+            val nextAttackBonusFixed: Int,
+            val weakenAmount: Int,
+            val hand: List<HandStackKey>
+        )
+
+        private data class EnemyKey(
+            val instanceId: String,
+            val hp: Int,
+            val guard: Int,
+            val hasShatter: Boolean,
+            val scorchStacks: Int,
+            val scorchTurnsRemaining: Int,
+            val charge: Int,
+            val isControlledThisTurn: Boolean,
+            val delayedStrikesCount: Int
+        )
+
         /** P15: assinatura de equivalência para deduplicar permutações comutativas no feixe sem ler dados ocultos do parceiro. */
         private data class BeamKey(
-            val sortedActions: List<String>,
+            val sortedActions: List<PlannedAction>,
             val bridgeSent: Boolean,
             val sendOwed: String?,
             val promotionOwedSince: Int?,
@@ -341,20 +402,36 @@ object UtilityBotPlanner {
             val resonanceTriggeredThisCombat: Boolean,
             val overloadAttackBonusSpentBy: List<HeroId>,
             val selfNextAttackBonusFixed: Map<HeroId, Int>,
-            val heroes: List<Any>,
-            val enemies: List<Any>
+            val rhen: HeroKey,
+            val ilsa: HeroKey,
+            val enemies: List<EnemyKey>
+        )
+
+        private val actionComparator: Comparator<PlannedAction> = Comparator { x, y -> compareActions(x, y) }
+
+        private fun heroKey(h: HeroCombatState): HeroKey = HeroKey(
+            hp = h.hp,
+            guard = h.guard,
+            sparks = h.sparks,
+            sparksGainedThisTurn = h.sparksGainedThisTurn,
+            ultimateState = h.ultimateState,
+            usedUltimateThisTurn = h.usedUltimateThisTurn,
+            hasProvoke = h.hasProvoke,
+            postureDamageReductionPct = h.postureDamageReductionPct,
+            postureCounterAttack = h.postureCounterAttack,
+            postureDebuffImmunity = h.postureDebuffImmunity,
+            veilReflection = h.veilReflection,
+            veilDebuffProtection = h.veilDebuffProtection,
+            nextAttackBonusFixed = h.nextAttackBonusFixed,
+            weakenAmount = h.weakenAmount,
+            hand = h.hand.map { HandStackKey(it.primaryPhysicalId, it.rank, it.inspired, it.inTransit, it.members.size) }
         )
 
         private fun beamEquivalenceKey(node: Node): BeamKey {
             val st = node.state
-            fun heroKey(h: HeroCombatState): List<Any> = listOf(
-                h.hp, h.guard, h.sparks, h.sparksGainedThisTurn, h.ultimateState, h.usedUltimateThisTurn,
-                h.hasProvoke, h.postureDamageReductionPct, h.postureCounterAttack, h.postureDebuffImmunity,
-                h.veilReflection, h.veilDebuffProtection, h.nextAttackBonusFixed, h.weakenAmount,
-                h.hand.map { listOf(it.primaryPhysicalId, it.rank, it.inspired, it.inTransit, it.members.size) }
-            )
+            val sortedActions = if (node.actions.size <= 1) node.actions else node.actions.sortedWith(actionComparator)
             return BeamKey(
-                sortedActions = node.actions.map { "${it.verb.name}|${it.originPhysicalCardId}|${it.target}" }.sorted(),
+                sortedActions = sortedActions,
                 bridgeSent = node.bridgeSent,
                 sendOwed = node.sendOwed,
                 promotionOwedSince = node.promotionOwedSince,
@@ -368,11 +445,19 @@ object UtilityBotPlanner {
                 resonanceTriggeredThisCombat = st.resonanceTriggeredThisCombat,
                 overloadAttackBonusSpentBy = st.overloadAttackBonusSpentBy,
                 selfNextAttackBonusFixed = st.selfNextAttackBonusFixed,
-                heroes = listOf(heroKey(st.rhen), heroKey(st.ilsa)),
+                rhen = heroKey(st.rhen),
+                ilsa = heroKey(st.ilsa),
                 enemies = st.enemies.map {
-                    listOf(
-                        it.instanceId, it.hp, it.guard, it.hasShatter, it.scorchStacks, it.scorchTurnsRemaining,
-                        it.charge, it.isControlledThisTurn, it.delayedStrikes.size
+                    EnemyKey(
+                        instanceId = it.instanceId,
+                        hp = it.hp,
+                        guard = it.guard,
+                        hasShatter = it.hasShatter,
+                        scorchStacks = it.scorchStacks,
+                        scorchTurnsRemaining = it.scorchTurnsRemaining,
+                        charge = it.charge,
+                        isControlledThisTurn = it.isControlledThisTurn,
+                        delayedStrikesCount = it.delayedStrikes.size
                     )
                 }
             )
@@ -382,11 +467,10 @@ object UtilityBotPlanner {
         fun marksAfter(node: Node, before: CombatState, after: CombatState, slot: Int, action: PlannedAction, stack: HandStack?): PlanMarks {
             var marks = node.marks
             val partnerId = bot.partner()
-            val publicNow = before.publicPartnerStateFor(bot)
             // (e') a bonus on the partner counts only if he stands, shows an Attack (not in transit) and still acts after this slot.
             val bonusRise = after.hero(partnerId).nextAttackBonusFixed - before.hero(partnerId).nextAttackBonusFixed
             if (bonusRise > 0 && !partner.isFallen && partnerActsAfter(before, slot) &&
-                publicNow.handView.any { !it.inTransit && it.cardType == CardType.ATTACK }
+                before.publicPartnerStateFor(bot).handView.any { !it.inTransit && it.cardType == CardType.ATTACK }
             ) {
                 marks = marks.copy(usefulPartnerBonus = marks.usefulPartnerBonus + bonusRise)
             }
@@ -420,13 +504,19 @@ object UtilityBotPlanner {
 
         // ---- ordering
 
-        val rankComparator: Comparator<Node> = compareBy<Node> { it.breakdown.falls }
-            .thenBy { it.coordinationMissing }
-            .thenBy { it.promotionDelay }
-            .thenByDescending { it.utility }
-            .thenComparator { a, b -> comparePlans(padded(a), padded(b)) }
+        val rankComparator: Comparator<Node> = Comparator { a, b ->
+            var c = a.breakdown.falls.compareTo(b.breakdown.falls)
+            if (c != 0) return@Comparator c
+            c = a.coordinationMissing.compareTo(b.coordinationMissing)
+            if (c != 0) return@Comparator c
+            c = a.promotionDelay.compareTo(b.promotionDelay)
+            if (c != 0) return@Comparator c
+            c = b.utility.compareTo(a.utility)
+            if (c != 0) return@Comparator c
+            comparePaddedPlans(a.actions, b.actions)
+        }
 
-        fun padded(n: Node): List<PlannedAction> = n.actions + List(paid - n.actions.size) { PlannedAction.pass() }
+        fun padded(n: Node): List<PlannedAction> = n.actions + List(paid - n.actions.size) { PASS_ACTION }
 
         /** The class of a plan (B8.2): falls, then coordination not placed, then promotion delay; the utility only orders inside it. */
         val selectionClass: Comparator<Node> = compareBy<Node> { it.breakdown.falls }.thenBy { it.coordinationMissing }.thenBy { it.promotionDelay }
@@ -437,10 +527,26 @@ object UtilityBotPlanner {
             val top = inClass.maxOf { it.utility }
             val nearTie = inClass.filter { top - it.utility <= weights.hysteresisMargin }
             return nearTie.minWith(
-                compareByDescending<Node> { focusCount(padded(it)) }
-                    .thenBy { focusPosition(padded(it)) }
-                    .thenComparator { a, b -> comparePlans(padded(a), padded(b)) }
+                compareByDescending<Node> { focusCount(it.actions) }
+                    .thenBy { focusPosition(it.actions) }
+                    .thenComparator { a, b -> comparePaddedPlans(a.actions, b.actions) }
             )
+        }
+
+        fun comparePaddedPlans(a: List<PlannedAction>, b: List<PlannedAction>): Int {
+            var countA = 0
+            for (i in a.indices) if (a[i].verb != ActionVerb.PASS) countA++
+            var countB = 0
+            for (i in b.indices) if (b[i].verb != ActionVerb.PASS) countB++
+            val count = countA.compareTo(countB)
+            if (count != 0) return count
+            for (i in 0 until paid) {
+                val ax = if (i < a.size) a[i] else PASS_ACTION
+                val bx = if (i < b.size) b[i] else PASS_ACTION
+                val c = compareActions(ax, bx)
+                if (c != 0) return c
+            }
+            return 0
         }
 
         /** Most actions of the plan on one same enemy. */
@@ -520,12 +626,11 @@ object UtilityBotPlanner {
             promotionDelay = n.promotionDelay, utility = n.utility, values = n.breakdown.values.toList()
         )
 
-        fun buildResult(chosen: Node): Result {
-            val path = generateSequence(chosen) { it.parent }.toList().reversed() // root first
+        fun buildPlan(chosen: Node): HeroTurnPlan {
             val paidActions = padded(chosen)
             val playedStacks = chosen.playedStacks + List(paid - chosen.playedStacks.size) { null }
             val initialBot = root.hero(bot)
-            val plan = HeroTurnPlan(
+            return HeroTurnPlan(
                 heroId = bot,
                 freeMove = opening.freeMove,
                 paidActions = paidActions,
@@ -535,6 +640,11 @@ object UtilityBotPlanner {
                 isConfirmed = true,
                 botPolicyVersion = POLICY_VERSION
             )
+        }
+
+        fun buildResult(chosen: Node): Result {
+            val path = generateSequence(chosen) { it.parent }.toList().reversed() // root first
+            val plan = buildPlan(chosen)
             // B8.12 (Implementação 04/11): the margin compares with the best plan of the chosen plan's class that does not make the action
             // in any slot (a reordering of the same actions is not an alternative); no PASS line. Explanation only: nothing here feeds back.
             val sameClass = evaluated.filter { selectionClass.compare(it, chosen) == 0 }
@@ -579,6 +689,7 @@ object UtilityBotPlanner {
         }
     }
 
+    private val PASS_ACTION = PlannedAction.pass()
     /** Order of the verbs in the total order: a send first (earliest send on a tie), passing last. */
     private val VERB_ORDER = listOf(ActionVerb.BRIDGE, ActionVerb.ULTIMATE, ActionVerb.PLAY, ActionVerb.PAID_MOVE, ActionVerb.FREE_MOVE, ActionVerb.PASS)
     /** Ranks of the kind of target in the total order ([Search.targetKind]): structural codes of a tie-break, not tuning numbers. */

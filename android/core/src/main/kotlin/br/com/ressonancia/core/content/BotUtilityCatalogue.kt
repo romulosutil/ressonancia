@@ -147,20 +147,28 @@ object BotUtilityCatalogue {
  * Abaixo do primeiro x vale o primeiro y; acima do último, o último.
  */
 class ResponseCurve(val points: List<Pair<Int, Int>>) {
+    private val xs: IntArray
+    private val ys: IntArray
+
     init {
         require(points.size >= 2) { "curva com menos de 2 pontos" }
-        require(points.zipWithNext().all { (a, b) -> a.first < b.first }) { "x da curva não é crescente" }
+        xs = IntArray(points.size) { points[it].first }
+        ys = IntArray(points.size) { points[it].second }
+        for (i in 1 until xs.size) {
+            require(xs[i - 1] < xs[i]) { "x da curva não é crescente" }
+        }
     }
 
     fun at(x: Long): Long {
-        val first = points.first()
-        if (x <= first.first) return first.second.toLong()
-        for ((a, b) in points.zipWithNext()) {
-            if (x <= b.first) {
-                val dx = (b.first - a.first).toLong()
-                return a.second + (b.second - a.second).toLong() * (x - a.first) / dx
+        if (x <= xs[0]) return ys[0].toLong()
+        for (i in 1 until xs.size) {
+            if (x <= xs[i]) {
+                val x0 = xs[i - 1]
+                val y0 = ys[i - 1]
+                val dx = (xs[i] - x0).toLong()
+                return y0 + (ys[i] - y0).toLong() * (x - x0) / dx
             }
         }
-        return points.last().second.toLong()
+        return ys[ys.lastIndex].toLong()
     }
 }
