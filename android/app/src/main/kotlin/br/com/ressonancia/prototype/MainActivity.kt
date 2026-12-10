@@ -1,6 +1,8 @@
 package br.com.ressonancia.prototype
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import br.com.ressonancia.core.content.EraCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import androidx.activity.ComponentActivity
@@ -28,6 +30,7 @@ import br.com.ressonancia.core.model.PlaybackSoundCue
 import br.com.ressonancia.prototype.audio.SoundEffectsManager
 import br.com.ressonancia.prototype.audio.musicSceneFor
 import br.com.ressonancia.prototype.audio.NarrationPlaybackState
+import br.com.ressonancia.prototype.persistence.BackgroundPersistenceLane
 import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.ui.*
@@ -48,7 +51,15 @@ class MainActivity : ComponentActivity() {
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
                         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                            return RessonanciaViewModel(saveRepository, collectionRepository) as T
+                            val mainHandler = Handler(Looper.getMainLooper())
+                            val persistenceLane = BackgroundPersistenceLane(
+                                mainExecutor = { command -> mainHandler.post(command) }
+                            )
+                            return RessonanciaViewModel(
+                                saveRepository = saveRepository,
+                                collectionRepository = collectionRepository,
+                                persistenceLane = persistenceLane
+                            ) as T
                         }
                     }
                 )
@@ -127,11 +138,14 @@ fun RessonanciaAppRoot(
         )
     }
 
-    DisposableEffect(lifecycleOwner, soundManager) {
+    DisposableEffect(lifecycleOwner, soundManager, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> soundManager.onAppForegrounded()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> soundManager.onAppBackgrounded()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    viewModel.flushPendingPersistence()
+                    soundManager.onAppBackgrounded()
+                }
                 Lifecycle.Event.ON_DESTROY -> soundManager.release()
                 else -> Unit
             }

@@ -234,7 +234,11 @@ class PersistenceAndContinuityTest {
 
         // Mutate the rulesetVersion on disk to simulate an older incompatible save
         val originalJson = saveFile.readText(Charsets.UTF_8)
-        val mutatedJson = originalJson.replace("\"rulesetVersion\": \"${br.com.ressonancia.core.content.RulesetCatalogue.defaultRuleset.rulesetVersion}\"", "\"rulesetVersion\": \"5.0-B.1\"")
+        val currentRuleset = br.com.ressonancia.core.content.RulesetCatalogue.defaultRuleset.rulesetVersion
+        val mutatedJson = originalJson.replace(
+            Regex("\"rulesetVersion\"\\s*:\\s*\"${Regex.escape(currentRuleset)}\""),
+            "\"rulesetVersion\":\"5.0-B.1\""
+        )
         saveFile.writeText(mutatedJson, Charsets.UTF_8)
 
         val outcome = repo.load()

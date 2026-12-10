@@ -8,6 +8,10 @@ import br.com.ressonancia.prototype.persistence.SaveLoadOutcome
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.persistence.SaveSnapshot
 import br.com.ressonancia.prototype.ui.RessonanciaViewModel
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +30,8 @@ class RulesetSaveContinuityTest {
             sessionId = "sess_t1", adventureId = "adv_t1", adventureSeed = 20261019L, mode = GameMode.SOLO_BOT, humanHero = HeroId.RHEN)
         assertTrue(SaveRepository(dir).saveAtomic(SaveSnapshot(rulesetVersion = "5.0-T.1", contentVersion = "0.2.0",
             lastCommitId = "new_adventure_adv_t1", savedAtEpochMs = 1L, adventure = adventure, playtestReport = report)).isSuccess)
-        assertTrue(File(dir, "ressonancia_save_v1.json").readText().contains("\"schemaVersion\": 1"))
+        val savedJson = Json.parseToJsonElement(File(dir, "ressonancia_save_v1.json").readText()).jsonObject
+        assertEquals(1, savedJson["schemaVersion"]?.jsonPrimitive?.int)
     }
 
     @Test fun `a T1 save loads and its next combat resolves with T1 numbers`() {
@@ -76,7 +81,7 @@ class RulesetSaveContinuityTest {
     @Test fun `unknown or inconsistent rulesets are refused and the file is kept`() {
         for (mutate in listOf<(String) -> String>(
             { it.replace("\"5.0-T.1\"", "\"5.0-T.9\"") }, // unknown everywhere
-            { it.replaceFirst("\"rulesetVersion\": \"5.0-T.1\"", "\"rulesetVersion\": \"5.0-T.2\"") } // header != adventure
+            { it.replaceFirst(Regex("\"rulesetVersion\"\\s*:\\s*\"5\\.0-T\\.1\""), "\"rulesetVersion\":\"5.0-T.2\"") } // header != adventure
         )) {
             val dir = temp.newFolder()
             writeT1SaveAsIn023(dir)

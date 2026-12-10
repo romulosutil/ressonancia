@@ -84,8 +84,10 @@ open class SaveRepository(
     @Volatile
     var simulateWriteFailure: Boolean = false
 
+    private var lastSavedReport: PlaytestReport? = null
+
     private val json = Json {
-        prettyPrint = true
+        prettyPrint = false
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
@@ -156,11 +158,18 @@ open class SaveRepository(
                 throw IOException("Não foi possível criar o diretório de salvamento: $storageDir")
             }
             val payloadBytes = json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)
-            val reportBytes = json.encodeToString(snapshot.playtestReport).toByteArray(Charsets.UTF_8)
+            val shouldWriteReport = snapshot.playtestReport != lastSavedReport || !reportFile.exists()
+            val reportBytes = if (shouldWriteReport) {
+                json.encodeToString(snapshot.playtestReport).toByteArray(Charsets.UTF_8)
+            } else {
+                null
+            }
 
-            // 1. Write and fsync both temporary files before touching any target file
+            // 1. Write and fsync temporary file(s) before touching any target file
             writeAndSyncTempFile(tempFile, payloadBytes)
-            writeAndSyncTempFile(reportTempFile, reportBytes)
+            if (reportBytes != null) {
+                writeAndSyncTempFile(reportTempFile, reportBytes)
+            }
 
             // 2. Check fault injection after temp files are written so we also verify temp cleanup + intact main save
             if (simulateWriteFailure) {
@@ -168,9 +177,12 @@ open class SaveRepository(
             }
             writeFailureInjector?.invoke()?.let { throw it }
 
-            // 3. Atomically replace the main save file and standalone report file without copyTo fallback
+            // 3. Atomically replace the main save file and (if changed) standalone report file without copyTo fallback
             replaceFileAtomically(tempFile, saveFile)
-            replaceFileAtomically(reportTempFile, reportFile)
+            if (reportBytes != null) {
+                replaceFileAtomically(reportTempFile, reportFile)
+                lastSavedReport = snapshot.playtestReport
+            }
         }.onFailure {
             if (tempFile.isFile) {
                 runCatching { tempFile.delete() }
@@ -188,8 +200,12 @@ open class SaveRepository(
         FileOutputStream(targetTempFile).use { fos ->
             fos.write(bytes)
             fos.flush()
-            fos.fd.sync()
+            syncFileDescriptor(fos)
         }
+    }
+
+    protected open fun syncFileDescriptor(fos: FileOutputStream) {
+        fos.fd.sync()
     }
 
     protected open fun replaceFileAtomically(sourceTempFile: File, targetFile: File) {

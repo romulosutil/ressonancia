@@ -78,6 +78,7 @@ class ProfileEconomy(
     /** Which eras pay Diamantes: the catalogue's ([EraCatalogue.payability]); a test injects Voltéria as paying (B5.13). */
     private val payability: EraPayability = EraCatalogue.payability
 ) {
+    @Volatile
     var profile: CollectionProfile = initial
         private set
 
@@ -87,6 +88,7 @@ class ProfileEconomy(
     val isReadOnly: Boolean get() = repository?.isReadOnly == true
 
     /** Writes first; [profile] changes only when the write succeeded (a read-only repository always fails, touching no file). */
+    @Synchronized
     private fun commit(candidate: CollectionProfile): Boolean {
         if (repository != null && repository.saveAtomic(candidate).isFailure) return false
         profile = candidate
@@ -101,6 +103,7 @@ class ProfileEconomy(
      * [br.com.ressonancia.core.collection.PurchaseRecord] e a linha `shop:{purchaseId}` do livro-razão (inalterada desde a 0.3.0: origem
      * SHOP, `-charged`, motivo `carta:{code}`).
      */
+    @Synchronized
     fun purchase(cardId: CardAbilityId, purchaseId: String): PurchaseResult {
         val before = collection
         val outcome = ShopPricing.purchase(before, cardId, purchaseId)
@@ -125,6 +128,7 @@ class ProfileEconomy(
      * paid now gets one ledger line `LedgerEntry(key, GAME, amount, "{kind}·{victoryId}")` (the victory that discovered it; see
      * [DiscoveryView]). One write for the whole batch; replaying the same events (or another journey of the same route) pays 0.
      */
+    @Synchronized
     fun applyRewardEvents(events: List<JourneyRewardEvent>, definition: JourneyDefinition): RewardResult {
         val batch = collection.applyRewardEvents(events, definition, payability)
         if (batch.paid.isEmpty()) return RewardResult(0, true)
@@ -145,6 +149,7 @@ class ProfileEconomy(
      * line. Idempotent: the second call finds every key redeemed. [RewardResult.saved] false when a credit was due and the write failed;
      * nothing changed then and the next call retries (the keys stay in the codex).
      */
+    @Synchronized
     fun creditCodexKeys(): RewardResult {
         val batch = collection.redeemKeys(profile.codexSeen, payability)
         if (batch.lines.isEmpty()) return RewardResult(0, true)
@@ -156,6 +161,7 @@ class ProfileEconomy(
     }
 
     /** Hook for the one-off achievements (use the [ShopPricing] ids). Paid once per [achievementId]; repeated calls are no-ops. */
+    @Synchronized
     fun grantAchievement(achievementId: String, amount: Int = CollectionCatalogue.ACHIEVEMENT_BONUS): RewardResult {
         val entryId = AchievementCatalogue.ONEOFF_PREFIX + achievementId
         if (profile.ledger.any { it.entryId == entryId } || amount <= 0) return RewardResult(0, true)
@@ -173,6 +179,7 @@ class ProfileEconomy(
      * change was due and the write failed (read-only included): the profile stays as it was and the next call retries (the writes
      * are derived from the journey state, nothing is lost). Remote journeys never call it.
      */
+    @Synchronized
     fun recordChronicle(writes: List<PivotWrite>): Boolean {
         val next = profile.chronicle.recordAll(writes)
         if (next == profile.chronicle) return true
@@ -186,6 +193,7 @@ class ProfileEconomy(
      * free. False only when a change was due and the write failed (read-only included); the next call retries (the keys are derived from
      * the journey state, nothing is lost).
      */
+    @Synchronized
     fun recordCodexSeen(keys: Collection<String>): Boolean {
         val next = profile.withCodexSeen(keys)
         if (next == profile) return true
@@ -197,6 +205,7 @@ class ProfileEconomy(
      * decks, redeemed discoveries and the ledger stay exactly as they are. A journey that already wrote does not write again when
      * resumed (its writes are kept). True when there was nothing to rewrite or the write succeeded.
      */
+    @Synchronized
     fun rewriteChronicle(): Boolean {
         val next = profile.chronicle.rewritten()
         if (next == profile.chronicle) return true
@@ -204,6 +213,7 @@ class ProfileEconomy(
     }
 
     /** Remembers the deck the hero played with. False when the deck is invalid for this collection or the write failed. */
+    @Synchronized
     fun saveLastDeck(
         heroId: HeroId,
         abilities: List<CardAbilityId>,
@@ -220,6 +230,7 @@ class ProfileEconomy(
      * loaned card) or a Ponte it has not unlocked is left as it was, and the rest is written. False when nothing valid was given or the
      * write failed.
      */
+    @Synchronized
     fun saveDeckChoice(
         decks: Map<HeroId, List<CardAbilityId>>,
         bridge: CardAbilityId?,

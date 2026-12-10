@@ -38,6 +38,8 @@ import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.LedgerEntry
 import br.com.ressonancia.prototype.persistence.FirstMatchTipsProgress
 import br.com.ressonancia.prototype.persistence.AppPreferencesSnapshot
+import br.com.ressonancia.prototype.persistence.DirectPersistenceLane
+import br.com.ressonancia.prototype.persistence.PersistenceLane
 import br.com.ressonancia.prototype.persistence.SaveLoadOutcome
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.persistence.SaveSnapshot
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class AppScreen {
     HOME,
@@ -220,12 +223,16 @@ class RessonanciaViewModel(
     private val seedGenerator: () -> Long = ::defaultRandomSeed,
     /** Em release (`false`), trava o app no recorte do Teste Fechado #1; em debug (`true`), permite alternar regras e seeds. */
     private val debugToolsEnabled: Boolean = BuildConfig.DEBUG,
+    /** Serialized persistence lane: synchronous by default for JVM unit tests; background single-threaded IO lane in production. */
+    private val persistenceLane: PersistenceLane = DirectPersistenceLane,
     /** Last, so the tests' trailing lambda (`RessonanciaViewModel(repo) { clock }`) stays the clock. */
     private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RessonanciaUiState())
     val uiState: StateFlow<RessonanciaUiState> = _uiState.asStateFlow()
+
+    private val authoritativeSaveInFlight = AtomicBoolean(false)
 
     private var planningStartMonotonicMs: Long = monotonicClockMs()
     private var rhenLastPlanningDurationMs: Long = 0L
@@ -241,6 +248,16 @@ class RessonanciaViewModel(
 
     init {
         reloadFromDisk()
+    }
+
+    /** Drains pending coalesced transient writes and waits for in-flight FIFO persistence tasks (called on ON_PAUSE / ON_STOP). */
+    fun flushPendingPersistence() {
+        persistenceLane.flushPending()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        persistenceLane.shutdown()
     }
 
     /** Re-reads the adventure save and preferences; the collection profile is kept as it is in memory (already on disk). */
@@ -678,6 +695,7 @@ class RessonanciaViewModel(
     }
 
     fun updateTurnPlaybackStepIndex(stepIndex: Int) {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val modal = current.activeTurnResolutionModal ?: return
         val maxIdx = maxOf(0, modal.causeAndEffectSteps.size)
@@ -687,7 +705,7 @@ class RessonanciaViewModel(
             activeTurnPlaybackStepIndex = clamped,
             statusToastMessage = null
         )
-        persistAndCommitUiState(
+        commitTransientAndPersistCoalesced(
             commitId = "${modal.resultId}_step_$clamped",
             candidateState = candidate,
             failureMessagePt = "Falha ao salvar o progresso da apresentação."
@@ -731,14 +749,18 @@ class RessonanciaViewModel(
             restored
         }
         if (current.playtestRulesEnabled == enabled && current.j4TechniquesEnabled == nextJ4) return
-        val result = saveRepository.savePreferencesAtomic(
-            preferencesSnapshotOf(current).copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4)
+        val prefs = preferencesSnapshotOf(current).copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4)
+        persistenceLane.submitAuthoritative(
+            supersedePendingTransient = false,
+            write = { saveRepository.savePreferencesAtomic(prefs) },
+            onComplete = { result ->
+                _uiState.value = if (result.isSuccess) {
+                    _uiState.value.copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4, statusToastMessage = null)
+                } else {
+                    _uiState.value.copy(statusToastMessage = "Falha ao salvar a preferência de regras de teste.")
+                }
+            }
         )
-        _uiState.value = if (result.isSuccess) {
-            current.copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4, statusToastMessage = null)
-        } else {
-            current.copy(statusToastMessage = "Falha ao salvar a preferência de regras de teste.")
-        }
     }
 
     /** Liga/desliga "Conjunto 5.0-J.4" para novas jornadas locais em debug; mutuamente exclusiva com T.3. */
@@ -748,14 +770,18 @@ class RessonanciaViewModel(
         val current = _uiState.value
         val nextT3 = if (enabled) false else current.playtestRulesEnabled
         if (current.j4TechniquesEnabled == enabled && current.playtestRulesEnabled == nextT3) return
-        val result = saveRepository.savePreferencesAtomic(
-            preferencesSnapshotOf(current).copy(j4TechniquesEnabled = enabled, playtestRulesEnabled = nextT3)
+        val prefs = preferencesSnapshotOf(current).copy(j4TechniquesEnabled = enabled, playtestRulesEnabled = nextT3)
+        persistenceLane.submitAuthoritative(
+            supersedePendingTransient = false,
+            write = { saveRepository.savePreferencesAtomic(prefs) },
+            onComplete = { result ->
+                _uiState.value = if (result.isSuccess) {
+                    _uiState.value.copy(j4TechniquesEnabled = enabled, playtestRulesEnabled = nextT3, statusToastMessage = null)
+                } else {
+                    _uiState.value.copy(statusToastMessage = "Falha ao salvar a preferência do conjunto J.4.")
+                }
+            }
         )
-        _uiState.value = if (result.isSuccess) {
-            current.copy(j4TechniquesEnabled = enabled, playtestRulesEnabled = nextT3, statusToastMessage = null)
-        } else {
-            current.copy(statusToastMessage = "Falha ao salvar a preferência do conjunto J.4.")
-        }
     }
 
     /** Liga/desliga no debug o empréstimo temporário de todas as cartas e Pontes válidas na jornada. */
@@ -763,14 +789,18 @@ class RessonanciaViewModel(
         if (!debugToolsEnabled) return
         val current = _uiState.value
         if (current.j4UnlockAllTechniquesForTest == enabled) return
-        val result = saveRepository.savePreferencesAtomic(
-            preferencesSnapshotOf(current).copy(j4UnlockAllTechniquesForTest = enabled)
+        val prefs = preferencesSnapshotOf(current).copy(j4UnlockAllTechniquesForTest = enabled)
+        persistenceLane.submitAuthoritative(
+            supersedePendingTransient = false,
+            write = { saveRepository.savePreferencesAtomic(prefs) },
+            onComplete = { result ->
+                _uiState.value = if (result.isSuccess) {
+                    _uiState.value.copy(j4UnlockAllTechniquesForTest = enabled, statusToastMessage = null)
+                } else {
+                    _uiState.value.copy(statusToastMessage = "Falha ao salvar a opção de liberar cartas para teste.")
+                }
+            }
         )
-        _uiState.value = if (result.isSuccess) {
-            current.copy(j4UnlockAllTechniquesForTest = enabled, statusToastMessage = null)
-        } else {
-            current.copy(statusToastMessage = "Falha ao salvar a opção de liberar cartas para teste.")
-        }
     }
 
     /** Empréstimo em memória para jornadas locais, conforme o catálogo do save. Em release fica sempre ligado. */
@@ -795,6 +825,7 @@ class RessonanciaViewModel(
         customSeed: Long? = null,
         config: RulesetConfig? = null
     ) {
+        if (authoritativeSaveInFlight.get()) return
         val seed = customSeed ?: seedGenerator()
         val sessionId = "sess_${UUID.randomUUID().toString().take(8)}"
         val adventureId = "adv_${UUID.randomUUID().toString().take(8)}"
@@ -846,6 +877,7 @@ class RessonanciaViewModel(
         humanHero: HeroId = HeroId.RHEN,
         seed: Long = REFERENCE_SCENARIO_DEFAULT_SEED
     ) {
+        if (authoritativeSaveInFlight.get()) return
         // A reference scenario is a new, isolated combat: it uses the creation ruleset and carries its version from there.
         val scenarioRules = RulesetCatalogue.defaultRuleset
         val combatState = when (scenarioType) {
@@ -962,24 +994,15 @@ class RessonanciaViewModel(
             seenVolteriaPrologue = current.seenVolteriaPrologue || era == EraCatalogue.FUTURO_VOLTERIA
         )
         _uiState.value = next
-        saveRepository.savePreferencesAtomic(preferencesSnapshotOf(next))
+        val prefs = preferencesSnapshotOf(next)
+        persistenceLane.submitAuthoritative(
+            supersedePendingTransient = false,
+            write = { saveRepository.savePreferencesAtomic(prefs) },
+            onComplete = {}
+        )
     }
 
-    fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null) {
-        val current = _uiState.value
-        val definition = current.setupJourney
-        val effectiveSeed = if (debugToolsEnabled) customSeed else null
-        when {
-            definition.id == JourneyCatalogue.VOLTERIA_ID -> {
-                if (current.volteriaUnlocked) startNewJourney(mode, humanHero, effectiveSeed, definition)
-                else _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = JourneyCatalogue.WORLD1_ID,
-                    setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
-            }
-            debugToolsEnabled && current.playtestRulesEnabled -> startNewAdventure(mode, humanHero, effectiveSeed)
-            !debugToolsEnabled || current.j4TechniquesEnabled ->
-                startNewJourney(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset)
-            else -> startNewJourney(mode, humanHero, effectiveSeed, definition)
-        }
+    private fun showPrologueIfNeeded() {
         val after = _uiState.value
         val launchedEra = after.adventure?.takeIf { it.journey != null }?.journeyEraId() ?: return
         val showPrologue = when (launchedEra) {
@@ -994,7 +1017,30 @@ class RessonanciaViewModel(
                 seenVolteriaPrologue = after.seenVolteriaPrologue || launchedEra == EraCatalogue.FUTURO_VOLTERIA
             )
             _uiState.value = withPrologue
-            saveRepository.savePreferencesAtomic(preferencesSnapshotOf(withPrologue))
+            val prefs = preferencesSnapshotOf(withPrologue)
+            persistenceLane.submitAuthoritative(
+                supersedePendingTransient = false,
+                write = { saveRepository.savePreferencesAtomic(prefs) },
+                onComplete = {}
+            )
+        }
+    }
+
+    fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null) {
+        if (authoritativeSaveInFlight.get()) return
+        val current = _uiState.value
+        val definition = current.setupJourney
+        val effectiveSeed = if (debugToolsEnabled) customSeed else null
+        when {
+            definition.id == JourneyCatalogue.VOLTERIA_ID -> {
+                if (current.volteriaUnlocked) startNewJourneyInternal(mode, humanHero, effectiveSeed, definition, onCommitted = ::showPrologueIfNeeded)
+                else _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = JourneyCatalogue.WORLD1_ID,
+                    setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
+            }
+            debugToolsEnabled && current.playtestRulesEnabled -> startNewAdventure(mode, humanHero, effectiveSeed)
+            !debugToolsEnabled || current.j4TechniquesEnabled ->
+                startNewJourneyInternal(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset, onCommitted = ::showPrologueIfNeeded)
+            else -> startNewJourneyInternal(mode, humanHero, effectiveSeed, definition, onCommitted = ::showPrologueIfNeeded)
         }
     }
 
@@ -1010,6 +1056,18 @@ class RessonanciaViewModel(
         definition: JourneyDefinition = JourneyCatalogue.world1,
         config: RulesetConfig = RulesetCatalogue.localJourneyRuleset
     ) {
+        startNewJourneyInternal(mode, humanHero, customSeed, definition, config)
+    }
+
+    private fun startNewJourneyInternal(
+        mode: GameMode,
+        humanHero: HeroId,
+        customSeed: Long? = null,
+        definition: JourneyDefinition = JourneyCatalogue.world1,
+        config: RulesetConfig = RulesetCatalogue.localJourneyRuleset,
+        onCommitted: () -> Unit = {}
+    ) {
+        if (authoritativeSaveInFlight.get()) return
         val seed = customSeed ?: seedGenerator()
         val sessionId = "sess_${UUID.randomUUID().toString().take(8)}"
         val adventureId = "adv_${UUID.randomUUID().toString().take(8)}"
@@ -1056,7 +1114,8 @@ class RessonanciaViewModel(
         persistAndCommitUiState(
             commitId = "new_journey_$adventureId",
             candidateState = candidate,
-            failureMessagePt = "Falha ao salvar a nova jornada localmente. Tente novamente."
+            failureMessagePt = "Falha ao salvar a nova jornada localmente. Tente novamente.",
+            onPostCommitUi = onCommitted
         )
     }
 
@@ -1066,6 +1125,7 @@ class RessonanciaViewModel(
      * journey offered more than one) are remembered in the profile, in one write, only after the journey was saved.
      */
     fun confirmJourneyDeck(decks: Map<HeroId, List<CardAbilityId>>, bridge: CardAbilityId? = null) {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val journey = adv.journey ?: return
@@ -1098,14 +1158,17 @@ class RessonanciaViewModel(
             statusToastMessage = null,
             journeyNotice = null
         )
-        val saved = persistAndCommitUiState(
+        persistAndCommitUiState(
             commitId = "deck_confirm_$stamp",
             candidateState = candidate,
-            failureMessagePt = "Falha ao salvar os decks localmente. Tente confirmar novamente."
+            failureMessagePt = "Falha ao salvar os decks localmente. Tente confirmar novamente.",
+            postSaveProfileWork = {
+                economy.saveDeckChoice(decks, bridgeChoice, config)
+                BackgroundProfileOutcome()
+            }
         ) {
             planningStartMonotonicMs = monotonicClockMs()
         }
-        if (saved) saveDeckChoice(decks, bridgeChoice, config)
     }
 
     // --- Provas (0.5.0): one save per step, like every other journey step -------------------------------------------------------
@@ -1147,6 +1210,7 @@ class RessonanciaViewModel(
         commandId: String? = null,
         step: (AdventureState, String) -> AdventureState
     ): Boolean {
+        if (authoritativeSaveInFlight.get()) return false
         val current = _uiState.value
         val adv = current.adventure ?: return false
         val journey = adv.journey ?: return false
@@ -1176,6 +1240,7 @@ class RessonanciaViewModel(
      * `choice_` ids of the scene votes. Saved before it shows; a failed save changes nothing.
      */
     fun confirmPostFightLoan(card: CardAbilityId) {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure?.let(::withProfileCards) ?: return
         val journey = adv.journey ?: return
@@ -1278,6 +1343,7 @@ class RessonanciaViewModel(
     // --- Adventure Narrative Choices & Duo Voting ---
 
     fun selectNarrativeOptionInSoloOrConfirm(optionId: String) {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         // B5.9: a post-fight loan option (`postloan_{code}`) goes through its own command, whose ids never collide with the votes' `choice_` ids.
         if (current.adventure?.journey?.phase == JourneyPhase.POST_FIGHT_LOAN_PICK) {
@@ -1347,6 +1413,7 @@ class RessonanciaViewModel(
     }
 
     fun unlockDuoNarrativeVotePassScreen() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         if (current.currentScreen != AppScreen.ADVENTURE_SCENE ||
@@ -1367,6 +1434,7 @@ class RessonanciaViewModel(
     // --- Combat Planning Commands ---
 
     fun unlockDuoCombatPassScreen() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val combat = adv.activeCombat ?: return
@@ -1386,6 +1454,7 @@ class RessonanciaViewModel(
     }
 
     fun updateActiveHeroPlan(transform: (HeroTurnPlan) -> HeroTurnPlan): Boolean {
+        if (authoritativeSaveInFlight.get()) return false
         val current = _uiState.value
         val adv = current.adventure ?: return false
         val combat = adv.activeCombat ?: return false
@@ -1402,7 +1471,7 @@ class RessonanciaViewModel(
             adventure = adv.copy(activeCombat = updatedCombat),
             statusToastMessage = null
         )
-        return persistAndCommitUiState(
+        return commitTransientAndPersistCoalesced(
             commitId = "draft_plan_${combat.combatId}_t${combat.turnNumber}_${heroId.name}",
             candidateState = candidate,
             failureMessagePt = "Falha ao salvar o plano localmente. Tente novamente."
@@ -1663,6 +1732,7 @@ class RessonanciaViewModel(
      *   (or resolves immediately if the second hero is Fallen).
      */
     fun confirmActiveHeroPlan() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         if (current.activeTurnResolutionModal != null) return
         val adv = current.adventure ?: return
@@ -1744,6 +1814,7 @@ class RessonanciaViewModel(
      * When the human hero is Fallen in SOLO_BOT mode, allows advancing the turn so the Bot can act.
      */
     fun passTurnWhenHumanFallenInSolo() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val combat = adv.activeCombat ?: return
@@ -1839,6 +1910,7 @@ class RessonanciaViewModel(
     }
 
     fun dismissTurnResolutionModal() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val lastRes = current.activeTurnResolutionModal ?: return
         val candidate = current.copy(
@@ -1856,6 +1928,7 @@ class RessonanciaViewModel(
     }
 
     fun chooseMandatoryExcessDiscard(physicalCardId: String) {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val combat = adv.activeCombat ?: return
@@ -1899,6 +1972,7 @@ class RessonanciaViewModel(
     // --- Victory, Defeat, Retry & Restart (§10) ---
 
     fun confirmVictoryAndContinueAdventure() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val combat = adv.activeCombat ?: return
@@ -1926,28 +2000,39 @@ class RessonanciaViewModel(
             playtestReport = updatedReport,
             statusToastMessage = null
         )
-        val saved = persistAndCommitUiState(
-            commitId = commitId,
-            candidateState = candidate,
-            failureMessagePt = "Falha ao salvar o avanço da aventura localmente. Tente novamente."
-        )
         // Journey only: the first Ressonância Dupla that won a fight pays the one-off achievement, only in an era that pays (B4.3).
         val paysHere = nextAdv.journey?.let { JourneyCatalogue.definitionOrNull(it.definitionId) }?.let { AchievementCatalogue.paysIn(it) } == true
-        if (saved && paysHere && combat.resonanceTriggeredThisCombat) {
-            val result = grantAchievement(ShopPricing.ACHIEVEMENT_FIRST_UNISON)
-            val unison = result.granted
-            if (unison > 0) addJourneyNotice("Conquista: primeira vez em uníssono +$unison ◆")
-            // This hook is not replayed later (unlike victories): a failed write only gets an honest notice.
-            else if (!result.saved && unsavedRewardsAnnounced.add(AchievementCatalogue.ONEOFF_PREFIX + ShopPricing.ACHIEVEMENT_FIRST_UNISON)) {
-                addJourneyNotice(
-                    if (economy.isReadOnly) "Conquista em uníssono não creditada: a coleção está em somente leitura."
-                    else "Não foi possível gravar a conquista em uníssono agora."
-                )
+        val unisonTriggered = paysHere && combat.resonanceTriggeredThisCombat
+        persistAndCommitUiState(
+            commitId = commitId,
+            candidateState = candidate,
+            failureMessagePt = "Falha ao salvar o avanço da aventura localmente. Tente novamente.",
+            postSaveProfileWork = if (unisonTriggered) {
+                {
+                    val result = economy.grantAchievement(ShopPricing.ACHIEVEMENT_FIRST_UNISON)
+                    val unison = result.granted
+                    when {
+                        unison > 0 -> BackgroundProfileOutcome(
+                            paidNotices = listOf("Conquista: primeira vez em uníssono +$unison ◆")
+                        )
+                        !result.saved -> BackgroundProfileOutcome(
+                            unsavedUnisonKey = AchievementCatalogue.ONEOFF_PREFIX + ShopPricing.ACHIEVEMENT_FIRST_UNISON,
+                            unsavedUnisonNotice = if (economy.isReadOnly)
+                                "Conquista em uníssono não creditada: a coleção está em somente leitura."
+                            else
+                                "Não foi possível gravar a conquista em uníssono agora."
+                        )
+                        else -> BackgroundProfileOutcome()
+                    }
+                }
+            } else {
+                null
             }
-        }
+        )
     }
 
     fun retryCurrentFightWithFullHp() {
+        if (authoritativeSaveInFlight.get()) return
         val current = _uiState.value
         val adv = current.adventure ?: return
         val combat = adv.activeCombat ?: return
@@ -2015,23 +2100,30 @@ class RessonanciaViewModel(
         seenVolteriaPrologue = state.seenVolteriaPrologue
     )
 
-    private fun persistAndCommitUiState(
+    private data class BackgroundProfileOutcome(
+        val paidNotices: List<String> = emptyList(),
+        val unsavedRewardKeys: Set<String> = emptySet(),
+        val unsavedUnisonKey: String? = null,
+        val unsavedUnisonNotice: String? = null
+    ) {
+        operator fun plus(other: BackgroundProfileOutcome): BackgroundProfileOutcome = BackgroundProfileOutcome(
+            paidNotices = paidNotices + other.paidNotices,
+            unsavedRewardKeys = unsavedRewardKeys + other.unsavedRewardKeys,
+            unsavedUnisonKey = other.unsavedUnisonKey ?: unsavedUnisonKey,
+            unsavedUnisonNotice = other.unsavedUnisonNotice ?: unsavedUnisonNotice
+        )
+    }
+
+    private data class AuthoritativePersistOutcome(
+        val saved: Boolean,
+        val profileOutcome: BackgroundProfileOutcome = BackgroundProfileOutcome()
+    )
+
+    private fun buildNormalizedCandidateAndSnapshot(
         commitId: String,
         candidateState: RessonanciaUiState,
-        failureMessagePt: String,
-        onSuccessSideEffects: () -> Unit = {}
-    ): Boolean {
-        val adv = candidateState.adventure
-        if (adv == null) {
-            val preferenceSave = saveRepository.savePreferencesAtomic(preferencesSnapshotOf(candidateState))
-            if (preferenceSave.isFailure) {
-                _uiState.value = _uiState.value.copy(statusToastMessage = failureMessagePt)
-                return false
-            }
-            onSuccessSideEffects()
-            _uiState.value = candidateState
-            return true
-        }
+        adv: AdventureState
+    ): Pair<RessonanciaUiState, SaveSnapshot> {
         val report = candidateState.playtestReport ?: PlaytestReport(
             appVersion = BuildConfig.VERSION_NAME,
             rulesetVersion = adv.rulesetVersion,
@@ -2069,26 +2161,174 @@ class RessonanciaViewModel(
             firstMatchTips = normalizedCandidate.firstMatchTips,
             victoryProgress = normalizedCandidate.victoryProgress
         )
-        // Etapa 7 (regra de ouro 4): o estado vai para o disco ANTES de a tela recebê-lo. O passo que entra num ato ou abre a oferta de
-        // bênçãos leva a decisão que o motor gravou na mesma transição; assim a cena nunca mostra uma decisão que não está salva.
-        val saveOutcome = saveRepository.saveAtomic(snapshot)
-        if (saveOutcome.isFailure) {
-            _uiState.value = _uiState.value.copy(
-                statusToastMessage = failureMessagePt
-            )
-            return false
+        return normalizedCandidate to snapshot
+    }
+
+    private fun runJourneyProfileSyncOnIo(adventure: AdventureState): BackgroundProfileOutcome {
+        val journey = adventure.journey ?: return BackgroundProfileOutcome()
+        val notices = mutableListOf<String>()
+        val unsaved = mutableSetOf<String>()
+        val definition = JourneyCatalogue.definitionOrNull(journey.definitionId)
+        if (definition != null) {
+            val events = JourneyDirector.rewardEvents(adventure)
+            val reward = economy.applyRewardEvents(events, definition)
+            val paid = reward.granted
+            val kaelResult = if (AchievementCatalogue.paysIn(definition) && events.any { it.kind == VictoryRewardKind.BOSS }) {
+                economy.grantAchievement(ShopPricing.ACHIEVEMENT_FIRST_KAEL_VICTORY)
+            } else {
+                null
+            }
+            val kael = kaelResult?.granted ?: 0
+            if (paid > 0) notices += "+$paid ◆ por descoberta nova"
+            if (kael > 0) notices += "Conquista: primeira vitória sobre Kael +$kael ◆"
+            if (!reward.saved) {
+                events.mapNotNull { economy.collection.discoveryOf(it, definition).takeIf { d -> d.payable > 0 }?.achievement?.key }
+                    .forEach(unsaved::add)
+            }
+            if (kaelResult?.saved == false) {
+                unsaved += AchievementCatalogue.ONEOFF_PREFIX + ShopPricing.ACHIEVEMENT_FIRST_KAEL_VICTORY
+            }
         }
-        onSuccessSideEffects()
+        economy.recordChronicle(ChronicleRules.confirmedPivots(adventure))
+        economy.recordCodexSeen(CodexRules.seenKeys(adventure))
+        if (journey.phase == JourneyPhase.FINISHED) {
+            val codexResult = economy.creditCodexKeys()
+            if (codexResult.granted > 0) {
+                notices += "+${codexResult.granted} ◆ pelo Códex"
+            }
+        }
+        return BackgroundProfileOutcome(paidNotices = notices, unsavedRewardKeys = unsaved)
+    }
+
+    private fun applyBackgroundProfileOutcomeOnMain(outcome: BackgroundProfileOutcome) {
+        publishProfile()
+        val freshUnsaved = outcome.unsavedRewardKeys - unsavedRewardsAnnounced
+        unsavedRewardsAnnounced += freshUnsaved
+        val parts = buildList {
+            addAll(outcome.paidNotices)
+            if (freshUnsaved.isNotEmpty()) add(unsavedVictoryRewardNoticePt(remote = false))
+            if (outcome.unsavedUnisonKey != null &&
+                outcome.unsavedUnisonNotice != null &&
+                unsavedRewardsAnnounced.add(outcome.unsavedUnisonKey)
+            ) {
+                add(outcome.unsavedUnisonNotice)
+            }
+        }
+        if (parts.isNotEmpty()) addJourneyNotice(parts.joinToString(" · "))
+    }
+
+    private fun commitTransientAndPersistCoalesced(
+        commitId: String,
+        candidateState: RessonanciaUiState,
+        failureMessagePt: String
+    ): Boolean {
+        if (authoritativeSaveInFlight.get()) return false
+        val adv = candidateState.adventure ?: return false
+        val (normalizedCandidate, snapshot) = buildNormalizedCandidateAndSnapshot(commitId, candidateState, adv)
+        if (persistenceLane.isDirect) {
+            var saved = false
+            persistenceLane.submitCoalesced {
+                saved = saveRepository.saveAtomic(snapshot).isSuccess
+            }
+            if (!saved) {
+                _uiState.value = _uiState.value.copy(statusToastMessage = failureMessagePt)
+                return false
+            }
+            _uiState.value = normalizedCandidate
+            return true
+        }
         _uiState.value = normalizedCandidate
-        if (adv.journey != null) {
-            // Only after the step is on disk: what the profile receives (Diamantes, Crônica) is derived from a saved journey.
-            syncJourneyProfile(adv)
-            recordJourneyChronicle(adv)
-            recordJourneyCodex(adv)
-            // B5.13: at the end of each journey, the codex keys of an era that pays now are credited once (a no-op in the pilot).
-            if (adv.journey?.phase == JourneyPhase.FINISHED) creditCodexKeys(announce = true)
+        persistenceLane.submitCoalesced {
+            saveRepository.saveAtomic(snapshot)
         }
         return true
+    }
+
+    private fun persistAndCommitUiState(
+        commitId: String,
+        candidateState: RessonanciaUiState,
+        failureMessagePt: String,
+        postSaveProfileWork: (() -> BackgroundProfileOutcome)? = null,
+        onPostCommitUi: () -> Unit = {},
+        onSuccessSideEffects: () -> Unit = {}
+    ): Boolean {
+        if (!authoritativeSaveInFlight.compareAndSet(false, true)) return false
+        val adv = candidateState.adventure
+        if (adv == null) {
+            val prefs = preferencesSnapshotOf(candidateState)
+            var directResult = true
+            try {
+                persistenceLane.submitAuthoritative(
+                    supersedePendingTransient = false,
+                    write = { saveRepository.savePreferencesAtomic(prefs).isSuccess },
+                    onComplete = { saved ->
+                        try {
+                            directResult = saved
+                            if (!saved) {
+                                _uiState.value = _uiState.value.copy(statusToastMessage = failureMessagePt)
+                            } else {
+                                onSuccessSideEffects()
+                                _uiState.value = candidateState
+                                onPostCommitUi()
+                            }
+                        } finally {
+                            authoritativeSaveInFlight.set(false)
+                        }
+                    }
+                )
+            } catch (t: Throwable) {
+                authoritativeSaveInFlight.set(false)
+                throw t
+            }
+            return directResult
+        }
+
+        val (normalizedCandidate, snapshot) = buildNormalizedCandidateAndSnapshot(commitId, candidateState, adv)
+        var directResult = true
+        try {
+            // Etapa 7 (regra de ouro 4): o estado vai para o disco ANTES de a tela recebê-lo. O passo que entra num ato ou abre a oferta de
+            // bênçãos leva a decisão que o motor gravou na mesma transição; assim a cena nunca mostra uma decisão que não está salva.
+            persistenceLane.submitAuthoritative(
+                supersedePendingTransient = true,
+                write = {
+                    val saveOutcome = saveRepository.saveAtomic(snapshot)
+                    if (saveOutcome.isFailure) {
+                        AuthoritativePersistOutcome(saved = false)
+                    } else {
+                        var profileOutcome = if (adv.journey != null) {
+                            runJourneyProfileSyncOnIo(adv)
+                        } else {
+                            BackgroundProfileOutcome()
+                        }
+                        if (postSaveProfileWork != null) {
+                            profileOutcome += postSaveProfileWork()
+                        }
+                        AuthoritativePersistOutcome(saved = true, profileOutcome = profileOutcome)
+                    }
+                },
+                onComplete = { outcome ->
+                    try {
+                        directResult = outcome.saved
+                        if (!outcome.saved) {
+                            _uiState.value = _uiState.value.copy(statusToastMessage = failureMessagePt)
+                        } else {
+                            onSuccessSideEffects()
+                            _uiState.value = normalizedCandidate
+                            if (adv.journey != null || postSaveProfileWork != null) {
+                                applyBackgroundProfileOutcomeOnMain(outcome.profileOutcome)
+                            }
+                            onPostCommitUi()
+                        }
+                    } finally {
+                        authoritativeSaveInFlight.set(false)
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            authoritativeSaveInFlight.set(false)
+            throw t
+        }
+        return directResult
     }
 
     internal fun consumeEnemyEntrance(attemptId: String) {
