@@ -45,8 +45,9 @@ class UtilityReadPointTest {
     fun turnBonusesAreStillThereAtTheReadingPoint() {
         val scene = UtilityScene()
         val fornalha = scene.stack(HeroId.RHEN, CardAbilityId.FORNALHA_AZUL, CardRank.BRONZE)
+        val corte = scene.stack(HeroId.RHEN, CardAbilityId.CORTE_SOLAR, CardRank.BRONZE)
         val state = scene.state(
-            rhenHand = listOf(fornalha),
+            rhenHand = listOf(fornalha, corte),
             ilsaHand = listOf(scene.stack(HeroId.ILSA, CardAbilityId.VEU_ESPELHADO, CardRank.BRONZE)),
             foes = listOf(UtilityScene.Foe(EnemyKind.SENTINELA_LASCA, hp = 60, intention = scene.hit(HeroId.RHEN, 8)))
         )
@@ -55,6 +56,8 @@ class UtilityReadPointTest {
         val end = GameEngine.simulateBotTurnEndUntilDetonation(played.state, scene.config)
         assertTrue("o bônus próprio da Fornalha ainda está pendente no ponto de leitura", (end.state.selfNextAttackBonusFixed[HeroId.RHEN] ?: 0) > 0)
         assertTrue("a Postura ainda está ativa", end.state.rhen.postureDamageReductionPct > 0)
-        assertTrue("os eventos do passo vêm com ele", played.events.any { it is CombatDomainEvent.ActionExecuted })
+        val attacked = GameEngine.simulateOwnActionWithEventsForBot(state, HeroId.RHEN, "1",
+            PlannedAction(ActionVerb.PLAY, corte.primaryPhysicalId, ActionTarget.EnemyTarget(state.enemies.first().instanceId)), scene.config)
+        assertTrue("os eventos de jogo do passo vêm com ele", attacked.events.any { it is CombatDomainEvent.DamageDealtToEnemy })
     }
 }

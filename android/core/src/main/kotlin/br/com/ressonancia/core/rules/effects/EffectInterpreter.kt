@@ -39,11 +39,12 @@ object EffectInterpreter {
         target: ActionTarget,
         cardNamePt: String,
         rank: CardRank,
-        playMotion: CardMotion,
+        playMotion: CardMotion?,
         abilityId: CardAbilityId?,
         ops: List<EffectOp>,
         eventsOut: MutableList<CombatDomainEvent>,
-        config: RulesetConfig
+        config: RulesetConfig,
+        emitPresentationEvents: Boolean = true
     ): CombatState {
         var currentState = state
         var primaryTargetId: String? = null
@@ -124,6 +125,7 @@ object EffectInterpreter {
                 }
 
                 is EffectOp.Announce -> {
+                    if (!emitPresentationEvents) continue
                     val summary = when (op.style) {
                         is AnnouncementStyle.Played ->
                             "${heroId.displayName} jogou $cardNamePt (${rank.displayName})."

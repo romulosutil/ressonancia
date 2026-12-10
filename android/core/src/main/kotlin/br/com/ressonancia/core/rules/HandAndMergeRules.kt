@@ -141,13 +141,33 @@ object HandAndMergeRules {
      * Ranks, Inspired, and In-Transit states are discarded upon leaving the hand.
      */
     fun returnStackToOwnersDiscard(state: CombatState, stack: HandStack): CombatState {
-        var currentState = state
-        for (member in stack.members) {
-            currentState = currentState.updateHero(member.owner) { ownerState ->
-                ownerState.copy(discardPile = ownerState.discardPile + member)
+        val members = stack.members
+        if (members.isEmpty()) return state
+        val firstOwner = members[0].owner
+        var singleOwner = true
+        for (i in 1 until members.size) {
+            if (members[i].owner != firstOwner) {
+                singleOwner = false
+                break
             }
         }
-        return currentState
+        if (singleOwner) {
+            return state.updateHero(firstOwner) { ownerState ->
+                ownerState.copy(discardPile = ownerState.discardPile + members)
+            }
+        }
+        val rhenMembers = ArrayList<PhysicalCard>(members.size)
+        val ilsaMembers = ArrayList<PhysicalCard>(members.size)
+        for (member in members) {
+            when (member.owner) {
+                HeroId.RHEN -> rhenMembers.add(member)
+                HeroId.ILSA -> ilsaMembers.add(member)
+            }
+        }
+        return state.copy(
+            rhen = if (rhenMembers.isEmpty()) state.rhen else state.rhen.copy(discardPile = state.rhen.discardPile + rhenMembers),
+            ilsa = if (ilsaMembers.isEmpty()) state.ilsa else state.ilsa.copy(discardPile = state.ilsa.discardPile + ilsaMembers)
+        )
     }
 
     /**

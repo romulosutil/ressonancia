@@ -770,11 +770,31 @@ object GameEngine {
         val dummyEvents = mutableListOf<CombatDomainEvent>()
         val freeMove = ownPlan.freeMove
         if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
-            sim = executeSingleAction(sim, ownPlan.heroId, "M", freeMove, dummyEvents, config, isPreviewSimulation = true)
+            sim = executeSingleAction(
+                sim,
+                ownPlan.heroId,
+                "M",
+                freeMove,
+                dummyEvents,
+                config,
+                isPreviewSimulation = true,
+                emitPresentationEvents = false,
+                skipDiscardPileUpdates = true
+            )
         }
         val paid = ownPlan.normalizedPaidActions()
         for (i in 0 until minOf(stopBeforePaidSlot, paid.size)) {
-            sim = executeSingleAction(sim, ownPlan.heroId, (i + 1).toString(), paid[i], dummyEvents, config, isPreviewSimulation = true)
+            sim = executeSingleAction(
+                sim,
+                ownPlan.heroId,
+                (i + 1).toString(),
+                paid[i],
+                dummyEvents,
+                config,
+                isPreviewSimulation = true,
+                emitPresentationEvents = false,
+                skipDiscardPileUpdates = true
+            )
         }
         return sim
     }
@@ -979,7 +999,16 @@ object GameEngine {
     internal fun simulateOwnActionForBot(
         state: CombatState, heroId: HeroId, slotLabel: String,
         action: PlannedAction, config: RulesetConfig
-    ): CombatState = executeSingleAction(state, heroId, slotLabel, action, mutableListOf(), config, isPreviewSimulation = true)
+    ): CombatState = executeSingleAction(
+        state,
+        heroId,
+        slotLabel,
+        action,
+        mutableListOf(),
+        config,
+        isPreviewSimulation = true,
+        emitPresentationEvents = false
+    )
 
     /**
      * 0.6.0 Etapa 8 (B8.4): [simulateOwnActionForBot] that also returns the domain events of the step (excess damage, counter-attack,
@@ -990,7 +1019,17 @@ object GameEngine {
         action: PlannedAction, config: RulesetConfig
     ): BotSimulationStep {
         val events = mutableListOf<CombatDomainEvent>()
-        val next = executeSingleAction(state, heroId, slotLabel, action, events, config, isPreviewSimulation = true)
+        val next = executeSingleAction(
+            state,
+            heroId,
+            slotLabel,
+            action,
+            events,
+            config,
+            isPreviewSimulation = true,
+            emitPresentationEvents = false,
+            skipDiscardPileUpdates = true
+        )
         return BotSimulationStep(next, events)
     }
 
@@ -1016,7 +1055,9 @@ object GameEngine {
         action: PlannedAction,
         eventsOut: MutableList<CombatDomainEvent>,
         config: RulesetConfig,
-        isPreviewSimulation: Boolean
+        isPreviewSimulation: Boolean,
+        emitPresentationEvents: Boolean = true,
+        skipDiscardPileUpdates: Boolean = false
     ): CombatState {
         var currentState = state
         val hero = currentState.hero(heroId)
@@ -1053,7 +1094,16 @@ object GameEngine {
 
             ActionVerb.ULTIMATE -> executeUltimateAction(currentState, heroId, slotLabel, action, eventsOut, config)
 
-            ActionVerb.PLAY -> executePlayAction(currentState, heroId, slotLabel, action, eventsOut, config)
+            ActionVerb.PLAY -> executePlayAction(
+                currentState,
+                heroId,
+                slotLabel,
+                action,
+                eventsOut,
+                config,
+                emitPresentationEvents = emitPresentationEvents,
+                skipDiscardPileUpdates = skipDiscardPileUpdates
+            )
 
             ActionVerb.PASS -> currentState
         }
@@ -1586,7 +1636,9 @@ object GameEngine {
         slotLabel: String,
         action: PlannedAction,
         eventsOut: MutableList<CombatDomainEvent>,
-        config: RulesetConfig
+        config: RulesetConfig,
+        emitPresentationEvents: Boolean = true,
+        skipDiscardPileUpdates: Boolean = false
     ): CombatState {
         var currentState = state
         val hero = currentState.hero(heroId)
@@ -1650,7 +1702,9 @@ object GameEngine {
 
         // Check 1 Elo/Inspiration per turn limit (§5; 1 per hero in J.4 R1)
         if (compiledOps.usesInspirationLimit() && inspirationSpentBy(currentState, heroId, config)) {
-            currentState = HandAndMergeRules.returnStackToOwnersDiscard(currentState, playedStack)
+            if (!skipDiscardPileUpdates) {
+                currentState = HandAndMergeRules.returnStackToOwnersDiscard(currentState, playedStack)
+            }
             val outcomeEventsStart = eventsOut.size
             val (stabilized, merges) = HandAndMergeRules.stabilizeMerges(
                 heroId = heroId,
@@ -1680,24 +1734,26 @@ object GameEngine {
                     precedingOutcomeEventsCount = precedingOutcomeEventsCount
                 )
             )
-            eventsOut.add(
-                CombatDomainEvent.PlayedStackDiscarded(
-                    heroId = heroId,
-                    slotLabel = slotLabel,
-                    abilityId = playedStack.abilityId,
-                    memberIds = playedStack.members.map { it.id },
-                    cardMotion = CardMotion(
-                        physicalCardIds = playedStack.members.map { it.id },
-                        from = CardMotionEndpoint(CardMotionZone.HAND, heroId, handIndex = originIdx),
-                        to = CardMotionEndpoint(
-                            CardMotionZone.DISCARD_PILE,
-                            heroId = playedStack.members.map { it.owner }.distinct().singleOrNull()
+            if (emitPresentationEvents) {
+                eventsOut.add(
+                    CombatDomainEvent.PlayedStackDiscarded(
+                        heroId = heroId,
+                        slotLabel = slotLabel,
+                        abilityId = playedStack.abilityId,
+                        memberIds = playedStack.members.map { it.id },
+                        cardMotion = CardMotion(
+                            physicalCardIds = playedStack.members.map { it.id },
+                            from = CardMotionEndpoint(CardMotionZone.HAND, heroId, handIndex = originIdx),
+                            to = CardMotionEndpoint(
+                                CardMotionZone.DISCARD_PILE,
+                                heroId = playedStack.members.map { it.owner }.distinct().singleOrNull()
+                            ),
+                            destinationOwnerByPhysicalCardId = playedStack.members.associate { it.id to it.owner }
                         ),
-                        destinationOwnerByPhysicalCardId = playedStack.members.associate { it.id to it.owner }
-                    ),
-                    precedingOutcomeEventsCount = precedingOutcomeEventsCount
+                        precedingOutcomeEventsCount = precedingOutcomeEventsCount
+                    )
                 )
-            )
+            }
             return currentState
         }
 
@@ -1712,7 +1768,8 @@ object GameEngine {
             ops = compiledOps,
             target = action.target,
             eventsOut = eventsOut,
-            config = config
+            config = config,
+            emitPresentationEvents = emitPresentationEvents
         )
 
         // Move played stack to exile (Elo Gold) or back to owners' discard piles as Bronze
@@ -1722,24 +1779,30 @@ object GameEngine {
                 sourceHeroId = heroId, sourceSlotLabel = slotLabel
             )
         } else {
-            val discarded = HandAndMergeRules.returnStackToOwnersDiscard(currentState, playedStack)
-            eventsOut.add(
-                CombatDomainEvent.PlayedStackDiscarded(
-                    heroId = heroId,
-                    slotLabel = slotLabel,
-                    abilityId = playedStack.abilityId,
-                    memberIds = playedStack.members.map { it.id },
-                    cardMotion = CardMotion(
-                        physicalCardIds = playedStack.members.map { it.id },
-                        from = CardMotionEndpoint(CardMotionZone.ACTION_SLOT, heroId, slotLabel = slotLabel),
-                        to = CardMotionEndpoint(
-                            CardMotionZone.DISCARD_PILE,
-                            heroId = playedStack.members.map { it.owner }.distinct().singleOrNull()
-                        ),
-                        destinationOwnerByPhysicalCardId = playedStack.members.associate { it.id to it.owner }
+            val discarded = if (skipDiscardPileUpdates) {
+                currentState
+            } else {
+                HandAndMergeRules.returnStackToOwnersDiscard(currentState, playedStack)
+            }
+            if (emitPresentationEvents) {
+                eventsOut.add(
+                    CombatDomainEvent.PlayedStackDiscarded(
+                        heroId = heroId,
+                        slotLabel = slotLabel,
+                        abilityId = playedStack.abilityId,
+                        memberIds = playedStack.members.map { it.id },
+                        cardMotion = CardMotion(
+                            physicalCardIds = playedStack.members.map { it.id },
+                            from = CardMotionEndpoint(CardMotionZone.ACTION_SLOT, heroId, slotLabel = slotLabel),
+                            to = CardMotionEndpoint(
+                                CardMotionZone.DISCARD_PILE,
+                                heroId = playedStack.members.map { it.owner }.distinct().singleOrNull()
+                            ),
+                            destinationOwnerByPhysicalCardId = playedStack.members.associate { it.id to it.owner }
+                        )
                     )
                 )
-            )
+            }
             discarded
         }
 
@@ -1776,13 +1839,18 @@ object GameEngine {
         ops: List<EffectOp>,
         target: ActionTarget,
         eventsOut: MutableList<CombatDomainEvent>,
-        config: RulesetConfig
+        config: RulesetConfig,
+        emitPresentationEvents: Boolean = true
     ): CombatState {
-        val playMotion = CardMotion(
-            physicalCardIds = playedStack.members.map { it.id },
-            from = CardMotionEndpoint(CardMotionZone.HAND, heroId, handIndex = originHandIndex),
-            to = CardMotionEndpoint(CardMotionZone.ACTION_SLOT, heroId, slotLabel = slotLabel)
-        )
+        val playMotion = if (emitPresentationEvents) {
+            CardMotion(
+                physicalCardIds = playedStack.members.map { it.id },
+                from = CardMotionEndpoint(CardMotionZone.HAND, heroId, handIndex = originHandIndex),
+                to = CardMotionEndpoint(CardMotionZone.ACTION_SLOT, heroId, slotLabel = slotLabel)
+            )
+        } else {
+            null
+        }
         return EffectInterpreter.interpret(
             state = state,
             heroId = heroId,
@@ -1796,7 +1864,8 @@ object GameEngine {
             abilityId = playedStack.abilityId,
             ops = ops,
             eventsOut = eventsOut,
-            config = config
+            config = config,
+            emitPresentationEvents = emitPresentationEvents
         )
     }
 

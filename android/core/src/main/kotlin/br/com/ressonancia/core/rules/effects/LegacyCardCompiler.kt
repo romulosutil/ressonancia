@@ -8,6 +8,7 @@ import br.com.ressonancia.core.model.ActionFailureReason
 import br.com.ressonancia.core.model.CardAbilityId
 import br.com.ressonancia.core.model.CardRank
 import br.com.ressonancia.core.model.CardType
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Pure compiler that transforms a [CardDefinition] and [CardRank] from the active ruleset
@@ -16,7 +17,43 @@ import br.com.ressonancia.core.model.CardType
  * Decides primarily by [CardType] and [CardRankSpec] fields rather than card identity.
  */
 object LegacyCardCompiler {
+    private const val MAX_CACHE_ENTRIES = 1024
+
+    private class CompileCacheKey(
+        val cardDef: CardDefinition,
+        val rank: CardRank,
+        val compilerJ4Extensions: Boolean,
+        val multiHitSumsPerTarget: Boolean
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is CompileCacheKey) return false
+            return cardDef === other.cardDef &&
+                rank == other.rank &&
+                compilerJ4Extensions == other.compilerJ4Extensions &&
+                multiHitSumsPerTarget == other.multiHitSumsPerTarget
+        }
+
+        override fun hashCode(): Int {
+            var result = System.identityHashCode(cardDef)
+            result = 31 * result + rank.ordinal
+            result = 31 * result + if (compilerJ4Extensions) 1 else 0
+            result = 31 * result + if (multiHitSumsPerTarget) 1 else 0
+            return result
+        }
+    }
+
+    private val compileCache = ConcurrentHashMap<CompileCacheKey, List<EffectOp>>()
+
     fun compile(cardDef: CardDefinition, rank: CardRank, config: RulesetConfig? = null): List<EffectOp> {
+        val cacheKey = CompileCacheKey(
+            cardDef = cardDef,
+            rank = rank,
+            compilerJ4Extensions = config?.compilerJ4Extensions == true,
+            multiHitSumsPerTarget = config?.multiHitSumsPerTarget == true
+        )
+        compileCache[cacheKey]?.let { return it }
+
         val spec = cardDef.spec(rank)
         validateNoIgnoredFields(cardDef, spec, config)
 
@@ -313,7 +350,10 @@ object LegacyCardCompiler {
         // Disposition marker, read by the caller (never by the interpreter): last, for every card whose spec asks for it.
         val ops = if (spec.exilesEntireStackOnPlay) effects + EffectOp.ExileStackOnPlay else effects
         checkAnnouncement(cardDef, rank, ops)
-        return ops
+        if (compileCache.size >= MAX_CACHE_ENTRIES) {
+            compileCache.clear()
+        }
+        return compileCache.putIfAbsent(cacheKey, ops) ?: ops
     }
 
     /** Ops of [abilityId] at [rank] in [config]; the form for callers that hold a hand stack, not its [CardDefinition]. */
