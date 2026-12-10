@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import br.com.ressonancia.prototype.ui.vfx.BoundedColorCache
+import br.com.ressonancia.prototype.ui.vfx.VFX_COLOR_CACHE_CAPACITY
 import br.com.ressonancia.prototype.ui.vfx.VfxSprites
 import br.com.ressonancia.prototype.ui.vfx.drawVfxSprite
 import kotlin.math.cos
@@ -25,7 +27,24 @@ internal class BattleImpactInk(density: Float, val sprites: VfxSprites? = null) 
     val glow = Stroke(6f * density, cap = StrokeCap.Round)
     val elemental = ElementalInk()
     val slash = TaperedSlashInk()
+    private val groundWaveBrushes = BoundedColorCache<Brush>(VFX_COLOR_CACHE_CAPACITY)
+
+    internal fun groundWaveBrush(tint: Color): Brush =
+        groundWaveBrushes[tint] ?: groundWaveBrushes.put(tint, createGroundWaveBrush(tint))
+
+    internal val groundWaveBrushCacheSize: Int
+        get() = groundWaveBrushes.size
 }
+
+internal fun createGroundWaveBrush(tint: Color): Brush = Brush.radialGradient(
+    0.00f to tint.copy(alpha = .14f),
+    0.55f to tint.copy(alpha = .08f),
+    0.78f to tint.copy(alpha = .42f),
+    0.92f to tint.copy(alpha = .16f),
+    1.00f to Color.Transparent,
+    center = Offset.Zero,
+    radius = 1f
+)
 
 internal fun DrawScope.drawBattleImpact(
     signature: BattleSignature,
@@ -169,19 +188,11 @@ private fun DrawScope.drawDebris(
 }
 
 private fun DrawScope.drawGroundWave(ink: BattleImpactInk, point: Offset, radius: Float, tint: Color, pulse: Float, count: Int) {
+    val ringBrush = ink.groundWaveBrush(tint)
+    val cy = point.y + radius * .48f
     for (index in 0 until count) {
         val w = radius * (.75f + (1f - pulse) * 1.4f + .33f * index)
         val h = w * .24f
-        val cy = point.y + radius * .48f
-        val ringBrush = Brush.radialGradient(
-            0.00f to tint.copy(alpha = .14f),
-            0.55f to tint.copy(alpha = .08f),
-            0.78f to tint.copy(alpha = .42f),
-            0.92f to tint.copy(alpha = .16f),
-            1.00f to Color.Transparent,
-            center = Offset.Zero,
-            radius = 1f
-        )
         translate(point.x, cy) {
             scale(w, h, Offset.Zero) {
                 drawCircle(ringBrush, 1f, Offset.Zero, alpha = pulse * (.84f - .22f * index), blendMode = BlendMode.Screen)

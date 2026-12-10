@@ -2,6 +2,7 @@ package br.com.ressonancia.prototype.ui.vfx
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalTextStyle
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,7 +55,7 @@ internal fun VfxCanvasOverlay(
 ) {
     val kit = rememberVfxRenderKit()
     Canvas(modifier = modifier) {
-        drawVfxCue(cue.copy(progress = progress(), flashStrength = flash()), kit)
+        drawVfxCue(cue, kit, progress = progress(), flashStrength = flash())
     }
 }
 
@@ -223,19 +225,23 @@ internal fun VfxCompletionOverlay(
     }
     if (!victory && !reducedMotion && finished) return
     val kit = rememberVfxRenderKit()
-    Canvas(modifier = modifier) {
-        val groundY = size.height * floorYFraction
-        val center = Offset(size.width * 0.5f, groundY * .57f)
-        val cue = VfxCue(
-            kind = if (victory) VfxEffectKind.VICTORY_CELEBRATION else VfxEffectKind.SEQUENCE_COMPLETE,
-            origin = center,
-            target = center,
-            groundOriginY = groundY,
-            groundTargetY = groundY,
-            progress = clockState.floatValue,
-            reducedMotion = reducedMotion,
-            seed = if (victory) 777 else 333
-        )
-        drawVfxCue(cue, kit)
-    }
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val groundY = size.height * floorYFraction
+            val center = Offset(size.width * 0.5f, groundY * .57f)
+            val cue = VfxCue(
+                kind = if (victory) VfxEffectKind.VICTORY_CELEBRATION else VfxEffectKind.SEQUENCE_COMPLETE,
+                origin = center,
+                target = center,
+                groundOriginY = groundY,
+                groundTargetY = groundY,
+                progress = 0f,
+                reducedMotion = reducedMotion,
+                seed = if (victory) 777 else 333
+            )
+            onDrawBehind {
+                drawVfxCue(cue, kit, progress = clockState.floatValue)
+            }
+        }
+    )
 }

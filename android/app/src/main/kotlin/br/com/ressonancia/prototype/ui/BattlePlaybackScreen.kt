@@ -583,45 +583,64 @@ private fun BattleVictoryCrest(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (largeText) 6.dp else 8.dp)
     ) {
-        Canvas(Modifier.size(width = 148.dp, height = 16.dp)) {
-            val shimmerAlpha = shimmerState.value
-            val cy = size.height * 0.5f
-            val cx = size.width * 0.5f
-            val gemR = 4.2.dp.toPx()
-            val wingGap = 13.dp.toPx()
-            val lineStroke = 1.dp.toPx()
-            drawLine(
-                brush = Brush.horizontalGradient(listOf(Color.Transparent, world.gold.copy(alpha = 0.82f * shimmerAlpha))),
-                start = Offset(0f, cy),
-                end = Offset(cx - wingGap, cy),
-                strokeWidth = lineStroke
-            )
-            drawLine(
-                brush = Brush.horizontalGradient(listOf(world.gold.copy(alpha = 0.82f * shimmerAlpha), Color.Transparent)),
-                start = Offset(cx + wingGap, cy),
-                end = Offset(size.width, cy),
-                strokeWidth = lineStroke
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0f to Color(0xFFFFF5D8).copy(alpha = 0.72f * shimmerAlpha),
-                    0.45f to world.gold.copy(alpha = 0.28f * shimmerAlpha),
-                    1f to Color.Transparent,
-                    center = Offset(cx, cy),
-                    radius = gemR * 3.0f
-                ),
-                radius = gemR * 3.0f,
-                center = Offset(cx, cy)
-            )
-            val diamond = Path().apply {
-                moveTo(cx, cy - gemR)
-                lineTo(cx + gemR * 0.78f, cy)
-                lineTo(cx, cy + gemR)
-                lineTo(cx - gemR * 0.78f, cy)
-                close()
-            }
-            drawPath(diamond, Brush.verticalGradient(listOf(Color(0xFFFFF6DC), world.gold, Color(0xFFB37D2E))), alpha = 0.94f * shimmerAlpha)
-        }
+        Spacer(
+            Modifier
+                .size(width = 148.dp, height = 16.dp)
+                .drawWithCache {
+                    val cy = size.height * 0.5f
+                    val cx = size.width * 0.5f
+                    val gemR = 4.2.dp.toPx()
+                    val wingGap = 13.dp.toPx()
+                    val lineStroke = 1.dp.toPx()
+                    val leftWingBrush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, world.gold.copy(alpha = 0.82f))
+                    )
+                    val rightWingBrush = Brush.horizontalGradient(
+                        listOf(world.gold.copy(alpha = 0.82f), Color.Transparent)
+                    )
+                    val gemGlowBrush = Brush.radialGradient(
+                        0f to Color(0xFFFFF5D8).copy(alpha = 0.72f),
+                        0.45f to world.gold.copy(alpha = 0.28f),
+                        1f to Color.Transparent,
+                        center = Offset(cx, cy),
+                        radius = gemR * 3.0f
+                    )
+                    val diamond = Path().apply {
+                        moveTo(cx, cy - gemR)
+                        lineTo(cx + gemR * 0.78f, cy)
+                        lineTo(cx, cy + gemR)
+                        lineTo(cx - gemR * 0.78f, cy)
+                        close()
+                    }
+                    val diamondBrush = Brush.verticalGradient(
+                        listOf(Color(0xFFFFF6DC), world.gold, Color(0xFFB37D2E))
+                    )
+                    onDrawBehind {
+                        val shimmerAlpha = shimmerState.value
+                        drawLine(
+                            brush = leftWingBrush,
+                            start = Offset(0f, cy),
+                            end = Offset(cx - wingGap, cy),
+                            strokeWidth = lineStroke,
+                            alpha = shimmerAlpha
+                        )
+                        drawLine(
+                            brush = rightWingBrush,
+                            start = Offset(cx + wingGap, cy),
+                            end = Offset(size.width, cy),
+                            strokeWidth = lineStroke,
+                            alpha = shimmerAlpha
+                        )
+                        drawCircle(
+                            brush = gemGlowBrush,
+                            radius = gemR * 3.0f,
+                            center = Offset(cx, cy),
+                            alpha = shimmerAlpha
+                        )
+                        drawPath(diamond, diamondBrush, alpha = 0.94f * shimmerAlpha)
+                    }
+                }
+        )
         Text(
             text = "VITÓRIA!",
             fontFamily = GameDisplayFont,

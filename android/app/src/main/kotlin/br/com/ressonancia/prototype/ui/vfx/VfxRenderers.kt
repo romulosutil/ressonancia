@@ -92,20 +92,25 @@ internal fun Modifier.vfxActiveCardGoldPulse(
 }
 
 /** Desenha qualquer [VfxCue] na camada de sobreposição do palco. */
-internal fun DrawScope.drawVfxCue(cue: VfxCue, kit: VfxRenderKit) {
+internal fun DrawScope.drawVfxCue(
+    cue: VfxCue,
+    kit: VfxRenderKit,
+    progress: Float = cue.progress,
+    flashStrength: Float = cue.flashStrength
+) {
     when (cue.kind) {
-        VfxEffectKind.RHEN_FLAME_STRIKE -> drawRhenFlameStrike(cue, kit)
-        VfxEffectKind.ILSA_RESONANCE_WAVE -> drawIlsaResonanceWave(cue, kit)
-        VfxEffectKind.DUET_RESONANCE -> drawDuetResonance(cue, kit)
+        VfxEffectKind.RHEN_FLAME_STRIKE -> drawRhenFlameStrike(cue, kit, progress = progress, flashStrength = flashStrength)
+        VfxEffectKind.ILSA_RESONANCE_WAVE -> drawIlsaResonanceWave(cue, kit, progress = progress)
+        VfxEffectKind.DUET_RESONANCE -> drawDuetResonance(cue, kit, progress = progress, flashStrength = flashStrength)
         VfxEffectKind.ENEMY_BEAST_CLAW, VfxEffectKind.ENEMY_HEAVY_SLAM,
-        VfxEffectKind.ENEMY_BOSS_CLEAVE -> drawCameraStrike(cue, kit)
-        VfxEffectKind.ILSA_CRYSTAL -> drawCrystalStrike(cue, kit)
-        VfxEffectKind.BRIDGE_TRANSFER -> drawBridgeArc(cue, kit)
-        VfxEffectKind.RANK_ARRIVAL -> drawRankConvergence(cue, kit)
-        VfxEffectKind.GUARD_SHIELD -> drawGuardShieldVfx(cue, kit)
-        VfxEffectKind.HEAL_RESTORE -> drawHealRestoreVfx(cue, kit)
-        VfxEffectKind.VICTORY_CELEBRATION -> drawVictoryCelebrationVfx(cue, kit)
-        VfxEffectKind.SEQUENCE_COMPLETE -> drawSequenceCompleteVfx(cue, kit)
+        VfxEffectKind.ENEMY_BOSS_CLEAVE -> drawCameraStrike(cue, kit, progress = progress, flashStrength = flashStrength)
+        VfxEffectKind.ILSA_CRYSTAL -> drawCrystalStrike(cue, kit, progress = progress)
+        VfxEffectKind.BRIDGE_TRANSFER -> drawBridgeArc(cue, kit, progress = progress)
+        VfxEffectKind.RANK_ARRIVAL -> drawRankConvergence(cue, kit, progress = progress)
+        VfxEffectKind.GUARD_SHIELD -> drawGuardShieldVfx(cue, kit, progress = progress)
+        VfxEffectKind.HEAL_RESTORE -> drawHealRestoreVfx(cue, kit, progress = progress)
+        VfxEffectKind.VICTORY_CELEBRATION -> drawVictoryCelebrationVfx(cue, kit, progress = progress)
+        VfxEffectKind.SEQUENCE_COMPLETE -> drawSequenceCompleteVfx(cue, kit, progress = progress)
     }
 }
 
@@ -114,8 +119,14 @@ internal fun DrawScope.drawVfxCue(cue: VfxCue, kit: VfxRenderKit) {
  * - Voo em arco Bézier com fita afilada de chama, escala Z decrescente, sombra no chão e brasas suaves.
  * - Impacto térmico por AGSL (sem estouro em branco chapado), lâmina crescente pintada, onda térmica no piso e faíscas afiladas.
  */
-internal fun DrawScope.drawRhenFlameStrike(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawRhenFlameStrike(
+    cue: VfxCue,
+    kit: VfxRenderKit,
+    progress: Float = cue.progress,
+    flashStrength: Float = cue.flashStrength,
+    emphasized: Boolean = cue.emphasized
+) {
+    val p = progress.coerceIn(0f, 1f)
     val impact = cue.impactProgress
     val dp = kit.density
     val sideSign = if (cue.origin.x <= cue.target.x) 1f else -1f
@@ -186,14 +197,14 @@ internal fun DrawScope.drawRhenFlameStrike(cue: VfxCue, kit: VfxRenderKit) {
     val count = if (cue.reducedMotion) 1 else cue.hitCount.coerceIn(1, 4)
     val beat = battleBeatAt(p, count).coerceAtLeast(0)
     val rawPulse = if (cue.reducedMotion) 0.72f else battlePulseAt(p, beat, count)
-    if (rawPulse <= 0.005f && cue.flashStrength <= 0.005f) return
+    if (rawPulse <= 0.005f && flashStrength <= 0.005f) return
 
     val hitCenter = cue.target + Offset(
         x = if (cue.reducedMotion) 0f else (if (beat % 2 == 0) 1f else -1f) * 7f * dp * (beat % 2),
         y = 0f
     )
     val footing = Offset(hitCenter.x, cue.groundTargetY)
-    val impactRadius = (if (cue.emphasized) 48f else 36f) * dp * (1f + beat * 0.08f)
+    val impactRadius = (if (emphasized) 48f else 36f) * dp * (1f + beat * 0.08f)
 
     // Sombra quente/escura de contato no piso.
     drawUnitRadial(kit.floorShadow, footing, impactRadius * 1.1f, impactRadius * 0.28f, rawPulse * 0.55f)
@@ -257,8 +268,8 @@ internal fun DrawScope.drawRhenFlameStrike(cue: VfxCue, kit: VfxRenderKit) {
     )
 
     // Flash direcional suave com faíscas pintadas (sem linhas-bastão artificiais).
-    if (!cue.reducedMotion && cue.flashStrength > 0.01f) {
-        val f = cue.flashStrength.coerceIn(0f, 1f)
+    if (!cue.reducedMotion && flashStrength > 0.01f) {
+        val f = flashStrength.coerceIn(0f, 1f)
         drawUnitRadial(kit.flameRadial, hitCenter, impactRadius * 1.35f, impactRadius * 0.96f, f * 0.48f, BlendMode.Screen)
         if (sprites != null) {
             drawVfxSprite(
@@ -421,13 +432,19 @@ private fun DrawScope.drawFlameSlashArc(
  * - Onda de distorção (AGSL API 33+ / fallback radial) + anéis orgânicos FBM no plano 2.5D.
  * - Motes bokeh luminosos (#7DF9FF e #FFD700) envolvendo o inimigo ou aliado.
  */
-internal fun DrawScope.drawIlsaResonanceWave(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawIlsaResonanceWave(
+    cue: VfxCue,
+    kit: VfxRenderKit,
+    progress: Float = cue.progress,
+    origin: Offset = cue.origin,
+    emphasized: Boolean = cue.emphasized
+) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
     val impact = cue.impactProgress
     val footing = Offset(cue.target.x, cue.groundTargetY)
-    val baseRadius = (if (cue.emphasized) 44f else 34f) * dp
-    val dir = cue.target - cue.origin
+    val baseRadius = (if (emphasized) 44f else 34f) * dp
+    val dir = cue.target - origin
     val dist = hypot(dir.x, dir.y)
     val hasTravel = !cue.reducedMotion && dist > 14f * dp
 
@@ -443,17 +460,17 @@ internal fun DrawScope.drawIlsaResonanceWave(cue: VfxCue, kit: VfxRenderKit) {
                 else -> -0.55f
             }
             val c1 = Offset(
-                x = vfxLerp(cue.origin.x, cue.target.x, 0.30f) + waveSign * (44f + ribbonIdx * 14f) * dp,
-                y = vfxLerp(cue.origin.y, cue.target.y, 0.25f) - (38f + ribbonIdx * 10f) * dp
+                x = vfxLerp(origin.x, cue.target.x, 0.30f) + waveSign * (44f + ribbonIdx * 14f) * dp,
+                y = vfxLerp(origin.y, cue.target.y, 0.25f) - (38f + ribbonIdx * 10f) * dp
             )
             val c2 = Offset(
-                x = vfxLerp(cue.origin.x, cue.target.x, 0.72f) - waveSign * (36f + ribbonIdx * 11f) * dp,
-                y = vfxLerp(cue.origin.y, cue.target.y, 0.78f) - (16f + ribbonIdx * 8f) * dp
+                x = vfxLerp(origin.x, cue.target.x, 0.72f) - waveSign * (36f + ribbonIdx * 11f) * dp,
+                y = vfxLerp(origin.y, cue.target.y, 0.78f) - (16f + ribbonIdx * 8f) * dp
             )
             val maxWidth = (if (isGold) 6.5f else 9.5f) * dp
             drawCubicRibbon25D(
                 kit = kit,
-                p0 = cue.origin,
+                p0 = origin,
                 p1 = c1,
                 p2 = c2,
                 p3 = cue.target,
@@ -466,7 +483,7 @@ internal fun DrawScope.drawIlsaResonanceWave(cue: VfxCue, kit: VfxRenderKit) {
             )
         }
         val tipPt = vfxArcSample25D(
-            cue.origin, cue.target, cue.groundOriginY, cue.groundTargetY,
+            origin, cue.target, cue.groundOriginY, cue.groundTargetY,
             travelProgress, 34f * dp, 0f
         )
         drawUnitRadial(kit.etherealRadial, tipPt.ground, 20f * dp * tipPt.scale, 6f * dp * tipPt.scale, 0.42f * fadeOut, BlendMode.Screen)
@@ -573,20 +590,26 @@ internal fun DrawScope.drawIlsaResonanceWave(cue: VfxCue, kit: VfxRenderKit) {
  * Ressonância Dupla: combina o arco flamejante de Rhen e as fitas etéreas de Ilsa
  * convergindo no alvo com detonação mista dourada/ciano/brasa.
  */
-internal fun DrawScope.drawDuetResonance(cue: VfxCue, kit: VfxRenderKit) {
+internal fun DrawScope.drawDuetResonance(
+    cue: VfxCue,
+    kit: VfxRenderKit,
+    progress: Float = cue.progress,
+    flashStrength: Float = cue.flashStrength
+) {
+    val p = progress.coerceIn(0f, 1f)
     if (!cue.reducedMotion) {
-        val episode = sin(cue.progress * PI.toFloat())
+        val episode = sin(p * PI.toFloat())
         drawRect(Color.Black, alpha = .22f * episode)
         drawUnitRadial(kit.goldRadial, cue.target, size.width * .62f, size.height * .33f, episode * .36f, BlendMode.Screen)
     }
     val secondary = cue.secondaryOrigin ?: cue.origin
-    drawRhenFlameStrike(cue.copy(emphasized = true), kit)
-    drawIlsaResonanceWave(cue.copy(origin = secondary, emphasized = true), kit)
+    drawRhenFlameStrike(cue, kit, progress = p, flashStrength = flashStrength, emphasized = true)
+    drawIlsaResonanceWave(cue, kit, progress = p, origin = secondary, emphasized = true)
 }
 
 /** Efeito visual de Guarda / Escudo com cúpula luminosa AGSL, anel orgânico no piso e motes ascendentes. */
-internal fun DrawScope.drawGuardShieldVfx(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawGuardShieldVfx(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
     val dist = hypot(cue.target.x - cue.origin.x, cue.target.y - cue.origin.y)
     if (!cue.reducedMotion && dist > 18f * dp && p < cue.impactProgress) {
@@ -659,8 +682,8 @@ internal fun DrawScope.drawGuardShieldVfx(cue: VfxCue, kit: VfxRenderKit) {
 }
 
 /** Efeito visual de Cura / Recuperação com coluna esmeralda e motes bokeh ascendentes suaves. */
-internal fun DrawScope.drawHealRestoreVfx(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawHealRestoreVfx(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
     val pulse = if (cue.reducedMotion) 0.72f else sin(p * PI.toFloat()).coerceIn(0f, 1f)
     if (pulse <= 0.01f) return
@@ -698,8 +721,8 @@ internal fun DrawScope.drawHealRestoreVfx(cue: VfxCue, kit: VfxRenderKit) {
  * Celebração visual de Vitória com atmosfera volumétrica AGSL (God Rays sem bordas retas),
  * piscina de luz quente no piso das ruínas e motes bokeh dourados/âmbar com paralaxe de profundidade.
  */
-internal fun DrawScope.drawVictoryCelebrationVfx(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawVictoryCelebrationVfx(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
     val center = cue.target
     val floorCenter = Offset(center.x, cue.groundTargetY)
@@ -745,11 +768,12 @@ internal fun DrawScope.drawVictoryCelebrationVfx(cue: VfxCue, kit: VfxRenderKit)
     }
 }
 
-private fun DrawScope.drawCrystalStrike(cue: VfxCue, kit: VfxRenderKit) {
+private fun DrawScope.drawCrystalStrike(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
-    val t = ((cue.progress - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
-    if (!cue.reducedMotion && cue.progress < cue.impactProgress) {
-        val flight = vfxEaseInOutCubic(cue.progress / cue.impactProgress)
+    val t = ((p - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
+    if (!cue.reducedMotion && p < cue.impactProgress) {
+        val flight = vfxEaseInOutCubic(p / cue.impactProgress)
         val point = vfxArcSample25D(cue.origin, cue.target, cue.groundOriginY, cue.groundTargetY, flight, 28f * dp, 12f * dp)
         drawCubicRibbon25D(
             kit = kit,
@@ -802,10 +826,11 @@ private fun DrawScope.drawCrystalStrike(cue: VfxCue, kit: VfxRenderKit) {
     }
 }
 
-private fun DrawScope.drawBridgeArc(cue: VfxCue, kit: VfxRenderKit) {
+private fun DrawScope.drawBridgeArc(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
-    if (!cue.reducedMotion && cue.progress < cue.impactProgress) {
-        val t = vfxEaseInOutCubic(cue.progress / cue.impactProgress)
+    if (!cue.reducedMotion && p < cue.impactProgress) {
+        val t = vfxEaseInOutCubic(p / cue.impactProgress)
         val mid = Offset((cue.origin.x + cue.target.x) * 0.5f, minOf(cue.origin.y, cue.target.y) - 68f * dp)
         drawCubicRibbon25D(
             kit = kit,
@@ -824,7 +849,7 @@ private fun DrawScope.drawBridgeArc(cue: VfxCue, kit: VfxRenderKit) {
         drawSoftLightMote(kit, tip, 7f * dp, kit.softMoteGold, VfxPalette.CardGoldHot, 0.90f)
         return
     }
-    val age = ((cue.progress - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
+    val age = ((p - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
     val alpha = if (cue.reducedMotion) .64f else 1f - age
     drawUnitRadial(kit.goldRadial, cue.target, (38f + 17f * age) * dp, 21f * dp, alpha * 0.78f, BlendMode.Screen)
     kit.sprites?.let { sprites ->
@@ -842,9 +867,10 @@ private fun DrawScope.drawBridgeArc(cue: VfxCue, kit: VfxRenderKit) {
         age * 1.4f, alpha, VfxPalette.IlsaCyan, VfxPalette.CardGold)
 }
 
-private fun DrawScope.drawRankConvergence(cue: VfxCue, kit: VfxRenderKit) {
-    if (cue.reducedMotion || cue.progress >= cue.impactProgress) return
-    val t = vfxEaseInOutCubic(cue.progress / cue.impactProgress)
+private fun DrawScope.drawRankConvergence(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
+    if (cue.reducedMotion || p >= cue.impactProgress) return
+    val t = vfxEaseInOutCubic(p / cue.impactProgress)
     val dp = kit.density
     val fade = sin(t * PI.toFloat()).coerceIn(0f, 1f)
     kit.sprites?.let { sprites ->
@@ -880,10 +906,16 @@ private fun DrawScope.drawRankConvergence(cue: VfxCue, kit: VfxRenderKit) {
 }
 
 /** Impacto frontal orgânico na lente, sem fios nem hexágonos wireframe. */
-private fun DrawScope.drawCameraStrike(cue: VfxCue, kit: VfxRenderKit) {
+private fun DrawScope.drawCameraStrike(
+    cue: VfxCue,
+    kit: VfxRenderKit,
+    progress: Float = cue.progress,
+    flashStrength: Float = cue.flashStrength
+) {
     val strike = cue.cameraStrike ?: return
-    if (cue.reducedMotion || cue.progress < cue.impactProgress) return
-    val age = ((cue.progress - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
+    val p = progress.coerceIn(0f, 1f)
+    if (cue.reducedMotion || p < cue.impactProgress) return
+    val age = ((p - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
     val pulse = (1f - age) * (1f - age)
     if (pulse < .008f) return
     val dp = kit.density
@@ -1063,7 +1095,7 @@ private fun DrawScope.drawCameraStrike(cue: VfxCue, kit: VfxRenderKit) {
         }
         if (boss) drawUnitRadial(
             aura, lens, extent * .56f, extent * .50f,
-            cue.flashStrength * if (barrier) .14f else .46f, BlendMode.Screen
+            flashStrength * if (barrier) .14f else .46f, BlendMode.Screen
         )
     }
     if (barrier) drawLensGuard(lens, extent * .34f, age, pulse, fullGuard, kit)
@@ -1272,8 +1304,8 @@ private fun DrawScope.drawLensGuard(lens: Offset, radius: Float, age: Float, pul
 }
 
 /** Pulso discreto de conclusão da sequência do turno (quando a luta ainda prossegue). */
-internal fun DrawScope.drawSequenceCompleteVfx(cue: VfxCue, kit: VfxRenderKit) {
-    val p = cue.progress.coerceIn(0f, 1f)
+internal fun DrawScope.drawSequenceCompleteVfx(cue: VfxCue, kit: VfxRenderKit, progress: Float = cue.progress) {
+    val p = progress.coerceIn(0f, 1f)
     val dp = kit.density
     val pulse = if (cue.reducedMotion) 0.5f else (1f - vfxEaseOutCubic(p))
     if (pulse <= 0.01f) return

@@ -92,6 +92,76 @@ internal fun rememberVfxSprites(): VfxSprites? {
     return remember(resources, artwork) { loadVfxSprites(resources, artwork) }
 }
 
+internal const val VFX_COLOR_CACHE_CAPACITY = 32
+
+/**
+ * Cache limitado indexado por chave primitiva [Long] (`Color.value.toLong()`), evitando boxing
+ * de [Color] e alocações em acertos de cache durante o ciclo de 60 fps.
+ */
+internal class BoundedColorCache<V : Any>(val maxEntries: Int = VFX_COLOR_CACHE_CAPACITY) {
+    init {
+        require(maxEntries > 0) { "maxEntries deve ser positivo" }
+    }
+
+    private val keys = LongArray(maxEntries)
+    private val values = arrayOfNulls<Any>(maxEntries)
+    private var count = 0
+    private var nextEvict = 0
+
+    val size: Int
+        get() = count
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun get(color: Color): V? {
+        val key = color.value.toLong()
+        for (i in 0 until count) {
+            if (keys[i] == key) return values[i] as V
+        }
+        return null
+    }
+
+    fun put(color: Color, value: V): V {
+        val key = color.value.toLong()
+        for (i in 0 until count) {
+            if (keys[i] == key) {
+                values[i] = value
+                return value
+            }
+        }
+        val slot = if (count < maxEntries) {
+            count++
+        } else {
+            val evicted = nextEvict
+            nextEvict = (nextEvict + 1) % maxEntries
+            evicted
+        }
+        keys[slot] = key
+        values[slot] = value
+        return value
+    }
+
+    fun clear() {
+        values.fill(null)
+        count = 0
+        nextEvict = 0
+    }
+}
+
+private val modulateTintFilterCache = BoundedColorCache<ColorFilter>(VFX_COLOR_CACHE_CAPACITY)
+
+internal fun vfxModulateTintFilter(tint: Color): ColorFilter = synchronized(modulateTintFilterCache) {
+    modulateTintFilterCache[tint]
+        ?: modulateTintFilterCache.put(tint, ColorFilter.tint(tint, BlendMode.Modulate))
+}
+
+internal fun vfxModulateTintFilterCacheSize(): Int = synchronized(modulateTintFilterCache) {
+    modulateTintFilterCache.size
+}
+
+internal fun clearVfxModulateTintFilterCache() = synchronized(modulateTintFilterCache) {
+    modulateTintFilterCache.clear()
+}
+
 /** Desenha um sprite VFX centrado em [center] com rotação, espelhamento e tinta opcionais. */
 internal fun DrawScope.drawVfxSprite(
     image: ImageBitmap,
@@ -109,7 +179,7 @@ internal fun DrawScope.drawVfxSprite(
     val w = widthPx.roundToInt()
     val h = heightPx.roundToInt()
     if (clampedAlpha <= 0.005f || w <= 1 || h <= 1) return
-    val filter = tint?.let { ColorFilter.tint(it, BlendMode.Modulate) }
+    val filter = tint?.let(::vfxModulateTintFilter)
     translate(center.x, center.y) {
         rotate(rotationDeg, Offset.Zero) {
             scale(flipX, flipY, Offset.Zero) {
@@ -153,7 +223,7 @@ internal fun DrawScope.drawVfxSweepSprite(
     if (clampedSweep <= 0.02f || clampedAlpha <= 0.005f || w <= 1 || h <= 1) return
     val halfW = w * 0.5f
     val halfH = h * 0.5f
-    val filter = tint?.let { ColorFilter.tint(it, BlendMode.Modulate) }
+    val filter = tint?.let(::vfxModulateTintFilter)
     translate(center.x, center.y) {
         rotate(rotationDeg, Offset.Zero) {
             scale(flipX, flipY, Offset.Zero) {
