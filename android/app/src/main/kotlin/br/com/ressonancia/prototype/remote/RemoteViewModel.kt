@@ -34,6 +34,8 @@ class RemoteViewModel(private val repository: RemoteSessionRepository) : ViewMod
     private val mutable = MutableStateFlow(RemoteUiState())
     val state = mutable.asStateFlow()
     private val mutex = Mutex()
+    private var cachedEtag: String? = null
+    private var cachedEtagKey: String? = null
     init {
         runCatching { repository.load() }.onSuccess { loaded ->
             // Upgrade only handshake metadata, keeping the same request ID/token for a lost create response. Only a protocol no server
@@ -79,6 +81,8 @@ class RemoteViewModel(private val repository: RemoteSessionRepository) : ViewMod
             check(candidate.code == session.code && (currentHero == null || candidate.hero == currentHero)) { "Este endereço não corresponde à sala atual." }
         }
         persist(session.copy(baseUrl = normalized)) // Credential/outbox/registration IDs remain byte-for-byte unchanged.
+        cachedEtag = null
+        cachedEtagKey = null
         mutable.value = mutable.value.copy(halted = false)
         sync()
         mutable.value = mutable.value.copy(editingServer = false)
@@ -157,6 +161,8 @@ class RemoteViewModel(private val repository: RemoteSessionRepository) : ViewMod
     }
     fun forget() = work {
         withContext(Dispatchers.IO) { repository.forget() }
+        cachedEtag = null
+        cachedEtagKey = null
         mutable.value = RemoteUiState(message = "Conexão removida deste aparelho. A sala no servidor continua preservada.")
     }
     fun export() = work {
@@ -180,17 +186,35 @@ class RemoteViewModel(private val repository: RemoteSessionRepository) : ViewMod
     private suspend fun syncRoom(staleRetries: Int = 0) {
         var session = mutable.value.session ?: return
         val client = RemoteHttpClient(session.baseUrl, session.token)
+        val currentRoom = mutable.value.room
+        val etagKey = "${session.baseUrl}|${session.code}"
+        val activeEtag = if (currentRoom != null && cachedEtagKey == etagKey) cachedEtag else null
         val view = try {
-            withContext(Dispatchers.IO) {
-                if (!session.registered) {
+            if (!session.registered) {
+                cachedEtag = null
+                cachedEtagKey = null
+                withContext(Dispatchers.IO) {
                     if (session.code == null) client.create(session.registration) else client.join(session.code, session.registration)
-                } else session.pendingCommand?.let { client.command(session.code!!, it) } ?: client.view(session.code!!)
+                }
+            } else if (session.pendingCommand != null) {
+                cachedEtag = null
+                cachedEtagKey = null
+                withContext(Dispatchers.IO) { client.command(session.code!!, session.pendingCommand) }
+            } else {
+                val poll = withContext(Dispatchers.IO) { client.viewIfChanged(session.code!!, activeEtag) }
+                if (poll.etag != null) {
+                    cachedEtag = poll.etag
+                    cachedEtagKey = etagKey
+                }
+                poll.view ?: currentRoom ?: withContext(Dispatchers.IO) { client.view(session.code!!) }
             }
         } catch (e: RemoteHttpException) {
             if (e.error.code == "STALE" || RemoteRecovery.isFinalRejection(e)) {
                 val rejected = session.pendingCommand
                 // Keep durable intent until the fresh view is available, even if this GET times out.
                 if (session.registered) {
+                    cachedEtag = null
+                    cachedEtagKey = null
                     val fresh = withContext(Dispatchers.IO) { client.view(session.code!!) }
                     session = session.copy(pendingCommand = null)
                     persist(session)

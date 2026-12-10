@@ -6,18 +6,25 @@ import java.net.URI
 
 class RemoteHttpException(val status: Int, val error: RemoteError) : Exception(error.message)
 
+data class RemotePollResult(val view: RemoteRoomView?, val etag: String?)
+
 /** Plain HTTP is accepted only for explicitly private/local test endpoints. Internet requires TLS. */
 class RemoteHttpClient(baseUrl: String, private val token: String) {
     val baseUrl = normalizeUrl(baseUrl)
     fun create(registration: RoomRegistration): RemoteRoomView = request("POST", "/v1/rooms", RemoteProtocol.json.encodeToString(registration))
     fun join(code: String, registration: RoomRegistration): RemoteRoomView = request("POST", "/v1/rooms/${validCode(code)}/join", RemoteProtocol.json.encodeToString(registration))
     fun view(code: String): RemoteRoomView = request("GET", "/v1/rooms/${validCode(code)}")
+    fun viewIfChanged(code: String, ifNoneMatch: String? = null): RemotePollResult =
+        requestWithEtag("GET", "/v1/rooms/${validCode(code)}", body = null, ifNoneMatch = ifNoneMatch)
     fun command(code: String, command: RemoteCommand): RemoteRoomView = request("POST", "/v1/rooms/${validCode(code)}/commands", RemoteProtocol.json.encodeToString(command))
     private fun validCode(code: String): String {
         require(code.matches(Regex("[A-Z2-7]{8}"))) { "O código deve ter oito letras/números da sala." }
         return code
     }
-    private fun request(method: String, path: String, body: String? = null): RemoteRoomView {
+    private fun request(method: String, path: String, body: String? = null): RemoteRoomView =
+        requestWithEtag(method, path, body, ifNoneMatch = null).view!!
+
+    private fun requestWithEtag(method: String, path: String, body: String? = null, ifNoneMatch: String? = null): RemotePollResult {
         val connection = URI(baseUrl + path).toURL().openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 8000
@@ -27,12 +34,19 @@ class RemoteHttpClient(baseUrl: String, private val token: String) {
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty(RemoteProtocol.VIEW_HEADER, RemoteProtocol.VIEW_LEVEL.toString())
+            if (!ifNoneMatch.isNullOrBlank()) {
+                connection.setRequestProperty("If-None-Match", ifNoneMatch)
+            }
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
+            val etag = connection.getHeaderField("ETag")
+            if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return RemotePollResult(view = null, etag = etag ?: ifNoneMatch)
+            }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val bytes = stream?.use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -57,7 +71,7 @@ class RemoteHttpClient(baseUrl: String, private val token: String) {
             check(br.com.ressonancia.core.content.RulesetCatalogue.isSupported(view.rulesetVersion, view.contentVersion)) {
                 "Regras ou conteúdo incompatíveis."
             }
-            return view
+            return RemotePollResult(view = view, etag = etag)
         } finally { connection.disconnect() }
     }
     companion object {

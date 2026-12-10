@@ -290,4 +290,163 @@ class RoomServiceTest {
         assertEquals(12, cards.count { it.owner == HeroId.RHEN })
         assertTrue(cards.all { it.id.matches(Regex("[a-f0-9-]{36}")) })
     }
+
+    @Test fun receiptsStayBoundedUnder60KbAcross300DraftsAndRecentRetriesSurviveRestart() {
+        val store = RoomStore(Files.createTempDirectory("remote-300-drafts"))
+        var s = service(store)
+        val code = pair(s)
+        combat(s, code)
+        var committedDrafts = 0
+        var lastDraftCmd: RemoteCommand? = null
+        var lastDraftHero = HeroId.RHEN
+        var turns = 0
+        while (committedDrafts < 300) {
+            val room = store.loadAll().single()
+            val c = room.adventure.activeCombat!!
+            when (c.phase) {
+                CombatPhase.VICTORY -> {
+                    send(s, code, HeroId.RHEN, RemoteCommandKind.ADVANCE)
+                    // Start next combat if on campfire/scene
+                    val v = s.view(code, tokens.getValue(HeroId.RHEN))
+                    if (v.combat == null && v.scene.options.isNotEmpty()) {
+                        val opt = v.scene.options.first().optionId
+                        send(s, code, HeroId.RHEN, RemoteCommandKind.VOTE, option = opt)
+                        send(s, code, HeroId.ILSA, RemoteCommandKind.VOTE, option = opt)
+                    }
+                    continue
+                }
+                CombatPhase.DEFEAT -> {
+                    send(s, code, HeroId.RHEN, RemoteCommandKind.RETRY)
+                    continue
+                }
+                CombatPhase.AWAITING_EXCESS_DISCARD -> {
+                    val h = c.pendingExcessDiscardHero!!
+                    send(s, code, h, RemoteCommandKind.DISCARD, card = GameEngine.chooseBotExcessDiscardStack(c.hero(h).hand).primaryPhysicalId)
+                    continue
+                }
+                CombatPhase.PLANNING -> {
+                    val draftsThisTurn = minOf(15, 300 - committedDrafts)
+                    repeat(draftsThisTurn) { i ->
+                        val hero = if (i % 2 == 0) HeroId.RHEN else HeroId.ILSA
+                        if (!store.loadAll().single().adventure.activeCombat!!.hero(hero).isFallen) {
+                            val v = s.view(code, tokens.getValue(hero))
+                            val ping = PingType.entries[(turns + i) % PingType.entries.size]
+                            val nextPings = if (v.combat!!.ownPlan.pings == listOf(ping)) emptyList() else listOf(ping)
+                            val cmd = RemoteCommand(id(), v.context, v.revision, RemoteCommandKind.DRAFT,
+                                v.combat!!.ownPlan.copy(pings = nextPings))
+                            s.command(code, tokens.getValue(hero), cmd)
+                            lastDraftCmd = cmd
+                            lastDraftHero = hero
+                            committedDrafts++
+                        }
+                    }
+                    if (committedDrafts < 300) {
+                        for (h in HeroId.entries) {
+                            val cur = store.loadAll().single().adventure.activeCombat!!
+                            if (!cur.hero(h).isFallen && !cur.planFor(h).isConfirmed) {
+                                send(s, code, h, RemoteCommandKind.CONFIRM, HeroTurnPlan(h))
+                            }
+                        }
+                        if (s.view(code, tokens.getValue(HeroId.RHEN)).awaitingResultAck) {
+                            send(s, code, HeroId.RHEN, RemoteCommandKind.ACK_RESULT)
+                            send(s, code, HeroId.ILSA, RemoteCommandKind.ACK_RESULT)
+                        }
+                        turns++
+                    }
+                }
+            }
+        }
+        val stored = store.loadAll().single()
+        val diskBytes = Files.size(store.directory.resolve("$code.json"))
+        assertTrue("receipts should stay bounded, was ${stored.receipts.size}", stored.receipts.size <= RoomService.PRIOR_RECEIPT_WINDOW + 20)
+        // Mid-combat (with lastResolution kept for "Rever último turno"), disk size stays flat instead of growing linearly (~210 KB unbounded).
+        assertTrue("mid-combat disk size $diskBytes B should stay bounded (< 80 KB)", diskBytes < 80 * 1024)
+        val expectedView = s.view(code, tokens.getValue(lastDraftHero))
+        // Restart server from disk and verify recent retry is idempotent and altered payload conflicts.
+        s = service(store)
+        assertEquals(expectedView, s.command(code, tokens.getValue(lastDraftHero), lastDraftCmd!!))
+        expect("CONFLICT") {
+            s.command(code, tokens.getValue(lastDraftHero), lastDraftCmd!!.copy(optionId = "tampered"))
+        }
+        // Leaving combat (ADVANCE) clears lastResolution, keeping the room file strictly under 60 KB even after 300+ drafts.
+        val combatNow = store.loadAll().single().adventure.activeCombat!!
+        store.save(store.loadAll().single().copy(adventure = store.loadAll().single().adventure.copy(
+            activeCombat = combatNow.copy(phase = CombatPhase.VICTORY, enemies = combatNow.enemies.map { it.copy(hp = 0) }))))
+        s = service(store)
+        val advanceView = s.view(code, tokens.getValue(HeroId.RHEN))
+        val advanceCmd = RemoteCommand(id(), advanceView.context, advanceView.revision, RemoteCommandKind.ADVANCE)
+        s.command(code, tokens.getValue(HeroId.RHEN), advanceCmd)
+        val diskAfterAdvance = Files.size(store.directory.resolve("$code.json"))
+        assertTrue("disk size after leaving combat ($diskAfterAdvance B) must be < 60 KB", diskAfterAdvance < 60 * 1024)
+        // Partner's duplicate ADVANCE tap from the same stage remains idempotent even after pruning.
+        val partnerAdvance = RemoteCommand(id(), advanceView.context, advanceView.revision, RemoteCommandKind.ADVANCE)
+        assertEquals(s.view(code, tokens.getValue(HeroId.ILSA)), s.command(code, tokens.getValue(HeroId.ILSA), partnerAdvance))
+    }
+
+    @Test fun historyCapsAt50LastResolutionClearsOnAdvanceAndRetryAndPlaybackIsCached() {
+        val store = RoomStore(Files.createTempDirectory("remote-history-cap"))
+        val s = service(store)
+        val code = pair(s)
+        combat(s, code)
+        var resolvedTurns = 0
+        while (resolvedTurns < 55) {
+            val room = store.loadAll().single()
+            val c = room.adventure.activeCombat!!
+            when (c.phase) {
+                CombatPhase.DEFEAT -> {
+                    val beforeRetry = store.loadAll().single()
+                    assertNotNull(beforeRetry.lastResolution)
+                    send(s, code, HeroId.RHEN, RemoteCommandKind.RETRY)
+                    assertNull(store.loadAll().single().lastResolution)
+                }
+                CombatPhase.VICTORY -> {
+                    // Reset to defeat to keep accumulating turns in the same room up to 55
+                    store.save(room.copy(adventure = room.adventure.copy(activeCombat = c.copy(phase = CombatPhase.DEFEAT,
+                        rhen = c.rhen.copy(hp = 0), ilsa = c.ilsa.copy(hp = 0)))))
+                    val reloaded = service(store)
+                    reloaded.command(code, tokens.getValue(HeroId.RHEN),
+                        RemoteCommand(id(), reloaded.view(code, tokens.getValue(HeroId.RHEN)).context,
+                            reloaded.view(code, tokens.getValue(HeroId.RHEN)).revision, RemoteCommandKind.RETRY))
+                    break
+                }
+                CombatPhase.AWAITING_EXCESS_DISCARD -> {
+                    val h = c.pendingExcessDiscardHero!!
+                    send(s, code, h, RemoteCommandKind.DISCARD, card = GameEngine.chooseBotExcessDiscardStack(c.hero(h).hand).primaryPhysicalId)
+                }
+                CombatPhase.PLANNING -> {
+                    for (h in HeroId.entries) {
+                        val cur = store.loadAll().single().adventure.activeCombat!!
+                        if (!cur.hero(h).isFallen && !cur.planFor(h).isConfirmed) {
+                            send(s, code, h, RemoteCommandKind.CONFIRM, HeroTurnPlan(h))
+                        }
+                    }
+                    resolvedTurns++
+                    // Verify playback caching across repeated polls for the same resolved turn
+                    val buildsBefore = s.playbackBuildCount
+                    val firstPoll = s.view(code, tokens.getValue(HeroId.RHEN))
+                    assertNotNull(firstPoll.playback)
+                    repeat(5) { assertEquals(firstPoll.playback, s.view(code, tokens.getValue(HeroId.RHEN)).playback) }
+                    assertEquals("playback should build at most once per hero per turn", buildsBefore + 1, s.playbackBuildCount)
+                    if (s.view(code, tokens.getValue(HeroId.RHEN)).awaitingResultAck) {
+                        send(s, code, HeroId.RHEN, RemoteCommandKind.ACK_RESULT)
+                        send(s, code, HeroId.ILSA, RemoteCommandKind.ACK_RESULT)
+                    }
+                    val currentHistory = store.loadAll().single().history
+                    assertTrue("history exceeded 50: ${currentHistory.size}", currentHistory.size <= RoomService.MAX_HISTORY)
+                }
+            }
+        }
+        assertTrue("resolved enough turns: $resolvedTurns", resolvedTurns >= 55)
+        assertEquals(RoomService.MAX_HISTORY, store.loadAll().single().history.size)
+
+        // Verify ADVANCE clears lastResolution to null as well.
+        val roomNow = store.loadAll().single()
+        val combatNow = roomNow.adventure.activeCombat!!
+        assertNotNull(roomNow.lastResolution)
+        store.save(roomNow.copy(adventure = roomNow.adventure.copy(
+            activeCombat = combatNow.copy(phase = CombatPhase.VICTORY, enemies = combatNow.enemies.map { it.copy(hp = 0) }))))
+        val reloaded = service(store)
+        send(reloaded, code, HeroId.RHEN, RemoteCommandKind.ADVANCE)
+        assertNull(store.loadAll().single().lastResolution)
+    }
 }

@@ -131,8 +131,19 @@ open class RoomStore(val directory: Path) {
     }
 }
 
+data class RoomViewResult(val etag: String, val view: RemoteRoomView?)
+
 class RoomService(private val store: RoomStore, private val random: SecureRandom = SecureRandom()) {
+    private data class ReceiptKey(val hero: HeroId, val requestId: String)
+    private data class TransitionKey(val kind: RemoteCommandKind, val context: String)
+    private data class PlaybackCacheKey(val roomCode: String, val resultId: String, val hero: HeroId)
+
     private val rooms = mutableMapOf<String, StoredRoom>()
+    private val receiptsByKey = mutableMapOf<String, Map<ReceiptKey, CommandReceipt>>()
+    private val transitionsByRoom = mutableMapOf<String, Set<TransitionKey>>()
+    private val playbackCache = mutableMapOf<PlaybackCacheKey, RemotePlayback>()
+    internal var playbackBuildCount: Long = 0L
+        private set
     /** Codes whose room cannot be served (unreadable or other ruleset); they answer a clear error and stay reserved. */
     private val unavailable = mutableMapOf<String, String>()
     /**
@@ -146,8 +157,10 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
         unavailable += load.unavailable
         load.rooms.forEach {
             // Every supported ruleset keeps being served: a room ends under the rules it was created with.
-            if (RulesetCatalogue.isSupported(it.adventure.rulesetVersion, it.adventure.contentVersion)) rooms[it.code] = it
-            else {
+            if (RulesetCatalogue.isSupported(it.adventure.rulesetVersion, it.adventure.contentVersion)) {
+                rooms[it.code] = it
+                indexRoom(it)
+            } else {
                 unavailable[it.code] = INCOMPATIBLE_ROOM
                 System.err.println("Sala ${it.code} usa regras ${it.adventure.rulesetVersion}/${it.adventure.contentVersion}; mantida em disco e indisponível.")
             }
@@ -215,12 +228,22 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
     }
 
     @Synchronized
+    fun viewIfChanged(code: String, token: String, ifNoneMatch: String?, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RoomViewResult {
+        val room = getRoom(code)
+        val hero = authenticate(room, token)
+        requireJourneyClient(room, viewLevel)
+        val etag = computeEtag(room.code, room.revision, hero, viewLevel)
+        if (etagMatches(ifNoneMatch, etag)) return RoomViewResult(etag, null)
+        return RoomViewResult(etag, project(room, hero))
+    }
+
+    @Synchronized
     fun command(code: String, token: String, command: RemoteCommand, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RemoteRoomView {
         val room = getRoom(code)
         val hero = authenticate(room, token)
         requireJourneyClient(room, viewLevel)
         checkRoom(command.requestId.matches(Regex("[a-zA-Z0-9_-]{16,80}")), "ID inválido.", 400, "INVALID")
-        room.receipts.firstOrNull { it.hero == hero && it.command.requestId == command.requestId }?.let {
+        receiptsByKey[code]?.get(ReceiptKey(hero, command.requestId))?.let {
             checkRoom(it.sameAs(command), "ID de comando reutilizado com outro conteúdo.")
             return project(room, hero)
         }
@@ -242,8 +265,10 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
         // A draft equal to the stored plan changes nothing durable: no revision bump, no rewrite of the room file.
         if (command.kind == RemoteCommandKind.DRAFT && changed == room) return answeredWithoutCommit(room, hero, key, command)
         val revision = room.revision + 1
+        val nextContext = context(changed)
+        val receipt = CommandReceipt(hero, command.copy(plan = null), revision, nextContext, commandDigest(command))
         val next = changed.copy(revision = revision,
-            receipts = room.receipts + CommandReceipt(hero, command.copy(plan = null), revision, context(changed), commandDigest(command)))
+            receipts = pruneReceipts(room.receipts + receipt, nextContext))
         commit(next) // Memory changes only after persistence succeeds.
         return project(next, hero)
     }
@@ -273,7 +298,7 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
     /** ADVANCE/RETRY from the same stage was already committed (by either seat): nothing left to do. */
     private fun alreadyTransitioned(room: StoredRoom, command: RemoteCommand): Boolean =
         (command.kind == RemoteCommandKind.ADVANCE || command.kind == RemoteCommandKind.RETRY) &&
-            room.receipts.any { it.command.kind == command.kind && it.command.context == command.context }
+            transitionsByRoom[room.code]?.contains(TransitionKey(command.kind, command.context)) == true
 
     private fun apply(room: StoredRoom, hero: HeroId, cmd: RemoteCommand): StoredRoom {
         val adv = room.adventure
@@ -300,7 +325,7 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
                     votes.rhenVoteOptionId, votes.ilsaVoteOptionId)
                 next = opaqueNewCombat(next)
             }
-            return room.copy(adventure = next)
+            return room.copy(adventure = next, lastResolution = if (next.activeCombat != null) null else room.lastResolution)
         }
         if (cmd.kind == RemoteCommandKind.DECK) return applyDeck(room, hero, cmd)
         if (cmd.kind == RemoteCommandKind.MERCHANT_DONE) return applyMerchantDone(room, hero, cmd)
@@ -333,11 +358,11 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
             }
             RemoteCommandKind.ADVANCE -> {
                 checkRoom(combat.phase == CombatPhase.VICTORY, "O combate ainda não foi vencido.")
-                return room.copy(adventure = AdventureEngine.confirmCombatVictoryAndAdvance(adv, cmd.requestId))
+                return room.copy(adventure = AdventureEngine.confirmCombatVictoryAndAdvance(adv, cmd.requestId), lastResolution = null)
             }
             RemoteCommandKind.RETRY -> {
                 checkRoom(combat.phase == CombatPhase.DEFEAT, "Repetição disponível apenas após derrota.")
-                return room.copy(adventure = opaqueNewCombat(AdventureEngine.retryCurrentCombatWithFullHp(adv, cmd.requestId)))
+                return room.copy(adventure = opaqueNewCombat(AdventureEngine.retryCurrentCombatWithFullHp(adv, cmd.requestId)), lastResolution = null)
             }
             else -> throw RoomException(400, "INVALID", "Comando inválido.")
         }
@@ -368,7 +393,7 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
         if (confirmed.size < HeroId.entries.size) return room.copy(adventure = next, deckConfirmed = confirmed)
         next = opaqueNewCombat(JourneyDirector.confirmDeck(next, "deck_start_${cmd.requestId}", next.journey!!.owned))
         checkRoom(next.activeCombat != null, "Os decks não puderam iniciar o combate.")
-        return room.copy(adventure = next, deckConfirmed = emptySet())
+        return room.copy(adventure = next, deckConfirmed = emptySet(), lastResolution = null)
     }
 
     /** Journey MERCHANT: each device shops with its own profile; the journey goes on when both left, with what each reported. */
@@ -426,7 +451,7 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
     private fun withResult(room: StoredRoom, result: TurnResolutionResult, lines: List<String> = publicLines(result)): StoredRoom {
         val summary = RemoteTurnSummary(result.resultId, result.turnNumber, lines)
         return room.copy(adventure = withCombat(room.adventure, result.nextState), result = summary, resultAcks = emptySet(),
-            history = room.history + summary, lastResolution = result)
+            history = (room.history + summary).takeLast(MAX_HISTORY), lastResolution = result)
     }
 
     private fun withCombat(adv: AdventureState, next: CombatState) =
@@ -503,7 +528,7 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
             partnerVoted = (if (hero == HeroId.RHEN) vote.ilsaVoteOptionId else vote.rhenVoteOptionId) != null,
             combat = view, result = room.result, awaitingResultAck = room.result != null && room.resultAcks.size < 2,
             ownResultAck = hero in room.resultAcks, history = room.history, combatSummaries = adv.combatSummaries,
-            playback = room.lastResolution?.takeIf { playbackShown(room, it, hero) }?.let { playbackFor(it, hero) },
+            playback = room.lastResolution?.takeIf { playbackShown(room, it, hero) }?.let { cachedPlaybackFor(room, it, hero) },
             adventureInfo = RemoteAdventureInfo(adv.adventureId, adv.rhenHp, adv.rhenMaxHp, adv.ilsaHp, adv.ilsaMaxHp, adv.chosenRoute, adv.chosenCampfire),
             journey = journey?.let { journeyView(room, adv, it) })
     }
@@ -532,6 +557,12 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
         return !(room.result != null && room.resultAcks.size < 2 && hero in room.resultAcks)
     }
 
+    private fun cachedPlaybackFor(room: StoredRoom, result: TurnResolutionResult, observer: HeroId): RemotePlayback =
+        playbackCache.getOrPut(PlaybackCacheKey(room.code, result.resultId, observer)) {
+            playbackBuildCount++
+            playbackFor(result, observer)
+        }
+
     private fun playbackFor(result: TurnResolutionResult, observer: HeroId): RemotePlayback {
         fun snapshot(state: CombatState) = RemoteBattleSnapshot(state.combatId, state.attemptId, state.turnNumber,
             state.phase, state.initiative, state.hero(observer).copy(drawPile = emptyList()), state.publicPartnerStateFor(observer), state.enemies,
@@ -557,7 +588,66 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
             ?: room.adventure.journey?.let { "journey/${it.actIndex}/${it.phase}" } ?: room.adventure.currentNode.name
         return if (room.result != null && room.resultAcks.size < 2) "result/${room.result.resultId}" else stage
     }
-    private fun commit(room: StoredRoom) { store.save(room); rooms[room.code] = room }
+    private fun commit(room: StoredRoom) {
+        val previous = rooms[room.code]
+        store.save(room)
+        rooms[room.code] = room
+        indexRoom(room)
+        if (previous?.lastResolution?.resultId != room.lastResolution?.resultId) {
+            playbackCache.keys.removeIf { it.roomCode == room.code }
+        }
+    }
+
+    private fun indexRoom(room: StoredRoom) {
+        val byKey = HashMap<ReceiptKey, CommandReceipt>(room.receipts.size * 2)
+        val transitions = HashSet<TransitionKey>()
+        for (receipt in room.receipts) {
+            byKey.putIfAbsent(ReceiptKey(receipt.hero, receipt.command.requestId), receipt)
+            val kind = receipt.command.kind
+            if (kind == RemoteCommandKind.ADVANCE || kind == RemoteCommandKind.RETRY) {
+                transitions.add(TransitionKey(kind, receipt.command.context))
+            }
+        }
+        receiptsByKey[room.code] = byKey
+        transitionsByRoom[room.code] = transitions
+    }
+
+    private fun pruneReceipts(receipts: List<CommandReceipt>, currentContext: String): List<CommandReceipt> {
+        val keepIndices = HashSet<Int>()
+        val priorIndices = ArrayList<Int>()
+        var lastTransitionIndex = -1
+        for (i in receipts.indices) {
+            val r = receipts[i]
+            if (r.contextAfter == currentContext || r.command.context == currentContext) {
+                keepIndices.add(i)
+            } else {
+                priorIndices.add(i)
+                if (r.command.kind == RemoteCommandKind.ADVANCE || r.command.kind == RemoteCommandKind.RETRY) {
+                    lastTransitionIndex = i
+                }
+            }
+        }
+        val recentPrior = priorIndices.takeLast(PRIOR_RECEIPT_WINDOW)
+        if (lastTransitionIndex >= 0 && lastTransitionIndex !in recentPrior) {
+            keepIndices.add(lastTransitionIndex)
+            keepIndices.addAll(priorIndices.takeLast(PRIOR_RECEIPT_WINDOW - 1))
+        } else {
+            keepIndices.addAll(recentPrior)
+        }
+        if (keepIndices.size == receipts.size) return receipts
+        return receipts.filterIndexed { i, _ -> i in keepIndices }
+    }
+
+    private fun computeEtag(code: String, revision: Long, hero: HeroId, viewLevel: Int): String =
+        "\"$code-$revision-${hero.name}-v$viewLevel\""
+
+    private fun etagMatches(header: String?, etag: String): Boolean {
+        if (header.isNullOrBlank()) return false
+        return header.split(',').any { raw ->
+            val token = raw.trim()
+            token == "*" || token == etag || token.removePrefix("W/") == etag
+        }
+    }
     private fun getRoom(code: String): StoredRoom = rooms[code]
         ?: unavailable[code]?.let { throw RoomException(410, "ROOM_UNAVAILABLE", it) }
         ?: throw RoomException(404, "NOT_FOUND", "Sala não encontrada.")
@@ -611,6 +701,8 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
     private fun sameHash(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
     companion object {
         const val MAX_ROOMS = 100
+        internal const val PRIOR_RECEIPT_WINDOW = 64
+        internal const val MAX_HISTORY = 50
         private const val NOT_A_JOURNEY = "Esta sala não é uma jornada."
         /** Journey steps decided by vote; DECK and MERCHANT have their own commands, FIGHT/FINISHED have none. */
         private val VOTE_PHASES = setOf(JourneyPhase.SCENE, JourneyPhase.LOAN_PICK, JourneyPhase.PERK_PICK)

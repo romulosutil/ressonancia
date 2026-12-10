@@ -30,13 +30,19 @@ class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int =
                     // Installed 0.2.2 apps decode strictly and send no view header: they get the frozen 0.2.2 shape.
                     // The same level also keeps a protocol-2 client out of journey rooms (the service refuses it before touching anything).
                     val level = LegacyViewCompat.viewLevel(exchange.requestHeaders.getFirst(LegacyViewCompat.VIEW_HEADER))
-                    val view = when {
+                    var etag: String? = null
+                    val view: RemoteRoomView? = when {
                         parts == listOf("v1", "rooms") && method == "POST" ->
                             service.create(token, RemoteProtocol.json.decodeFromString<RoomRegistration>(readBody(exchange)), level)
                         parts.size in 3..4 && parts.take(2) == listOf("v1", "rooms") && parts[2].matches(Regex("[A-Z2-7]{8}")) -> {
                             val code = parts[2]
                             when {
-                                parts.size == 3 && method == "GET" -> service.view(code, token, level)
+                                parts.size == 3 && method == "GET" -> {
+                                    val ifNoneMatch = exchange.requestHeaders["If-None-Match"]?.joinToString(",")
+                                    val result = service.viewIfChanged(code, token, ifNoneMatch, level)
+                                    etag = result.etag
+                                    result.view
+                                }
                                 parts.size == 4 && parts[3] == "join" && method == "POST" ->
                                     service.join(code, token, RemoteProtocol.json.decodeFromString<RoomRegistration>(readBody(exchange)), level)
                                 parts.size == 4 && parts[3] == "commands" && method == "POST" ->
@@ -46,7 +52,8 @@ class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int =
                         }
                         else -> throw RoomException(404, "NOT_FOUND", "Endpoint não encontrado.")
                     }
-                    respond(exchange, 200, LegacyViewCompat.encode(view, level))
+                    if (view == null && etag != null) respondNotModified(exchange, etag)
+                    else respond(exchange, 200, LegacyViewCompat.encode(view!!, level), etag)
                 }
             } catch (e: RoomException) {
                 respond(exchange, e.status, RemoteProtocol.json.encodeToString(RemoteError(e.code, e.message)))
@@ -75,7 +82,14 @@ class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int =
         if (bytes.size > 32_768) throw RoomException(413, "TOO_LARGE", "Pedido muito grande.")
         return bytes.toString(Charsets.UTF_8)
     }
-    private fun respond(exchange: HttpExchange, status: Int, body: String) {
+    private fun respondNotModified(exchange: HttpExchange, etag: String) {
+        exchange.responseHeaders.set("ETag", etag)
+        exchange.responseHeaders.set("Vary", "Accept-Encoding, ${LegacyViewCompat.VIEW_HEADER}")
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+        exchange.sendResponseHeaders(304, -1L)
+    }
+    private fun respond(exchange: HttpExchange, status: Int, body: String, etag: String? = null) {
         var bytes = body.toByteArray(Charsets.UTF_8)
         // Android's HttpURLConnection (every installed app) asks for gzip and inflates transparently;
         // clients that do not ask (JVM tests, curl) keep receiving plain JSON.
@@ -84,6 +98,7 @@ class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int =
                 java.util.zip.GZIPOutputStream(out).use { it.write(bytes) } }.toByteArray()
             exchange.responseHeaders.set("Content-Encoding", "gzip")
         }
+        if (etag != null) exchange.responseHeaders.set("ETag", etag)
         exchange.responseHeaders.set("Vary", "Accept-Encoding, ${LegacyViewCompat.VIEW_HEADER}")
         exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
         exchange.responseHeaders.set("Cache-Control", "no-store")
