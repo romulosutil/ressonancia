@@ -287,84 +287,115 @@ object GameEngine {
             }
 
             ActionVerb.PLAY -> {
-                val originId = candidateAction.originPhysicalCardId
-                    ?: return ValidationResult(false, ActionFailureReason.ORIGIN_NOT_IN_HAND, "Selecione uma carta para jogar.")
                 // Check against simulated hand up to before slotIndex so merged/promoted cards in own plan work seamlessly
                 val simBeforeSlot = simulateOwnPlanUpTo(state, currentPlan, stopBeforePaidSlot = slotIndex ?: 0, config = config)
-                val simHero = simBeforeSlot.hero(heroId)
-                val stack = simHero.findStackByPhysicalId(originId) ?: hero.findStackByPhysicalId(originId)
-                    ?: return ValidationResult(false, ActionFailureReason.ORIGIN_NOT_IN_HAND, ActionFailureReason.ORIGIN_NOT_IN_HAND.explanationPt)
-                if (stack.inTransit) {
-                    return ValidationResult(false, ActionFailureReason.ORIGIN_IN_TRANSIT, ActionFailureReason.ORIGIN_IN_TRANSIT.explanationPt)
-                }
-                if (isScheduledToLeaveHand(hero, currentPlan, originId, exceptSlot = slotIndex)) {
-                    return scheduledElsewhere()
-                }
-                val stackOps = LegacyCardCompiler.compile(stack.abilityId, stack.rank, config)
-                val chosenHeroStandingReq = stackOps.filterIsInstance<EffectOp.RequireHeroStanding>()
-                    .firstOrNull { it.target == HeroTargetSpec.CHOSEN_HERO }
-                if (chosenHeroStandingReq != null) {
-                    val target = EffectInterpreter.resolveHeroTargets(HeroTargetSpec.CHOSEN_HERO, heroId, candidateAction.target, state).single()
-                    if (state.hero(target).isFallen) {
-                        return ValidationResult(false, ActionFailureReason.TARGET_HERO_FALLEN, "${target.displayName} está Caído e não pode receber o Véu.")
-                    }
-                }
-                val partnerStandingReq = stackOps.filterIsInstance<EffectOp.RequireHeroStanding>()
-                    .firstOrNull { it.target == HeroTargetSpec.PARTNER }
-                if (partnerStandingReq != null) {
-                    val partnerId = heroId.partner()
-                    if (state.hero(partnerId).isFallen) {
-                        val cardDef = RulesetCatalogue.cardDefinition(stack.abilityId, config)
-                        return ValidationResult(false, ActionFailureReason.TARGET_HERO_FALLEN, "${partnerId.displayName} está Caído e não pode receber ${cardDef.namePt}.")
-                    }
-                }
-                val promoteOp = stackOps.filterIsInstance<EffectOp.Promote>().firstOrNull()
-                if (promoteOp != null) {
-                    val partnerId = heroId.partner()
-                    val targets = (candidateAction.target as? ActionTarget.PromotionTargets)?.targetPhysicalCardIds.orEmpty()
-                    fun targetsFitRank(rank: CardRank): Boolean {
-                        val pOp = LegacyCardCompiler.compile(stack.abilityId, rank, config)
-                            .filterIsInstance<EffectOp.Promote>().firstOrNull()
-                            ?: return true
-                        // Resolution reads only the first maxTargets ids (same as the engine).
-                        val anyEligible = targets.take(pOp.maxTargets).any { id ->
-                            state.hero(partnerId).findStackByPhysicalId(id)?.let {
-                                !it.inTransit && EloPromotionRules.rankPromotable(pOp.onlyBronzeTargets, it.rank)
-                            } == true
-                        }
-                        return targets.isNotEmpty() && targets.distinct().size == targets.size && anyEligible
-                    }
-                    // Rank at the slot or at the start of the turn: an own fusion in between is a consequence.
-                    val ranks = listOfNotNull(stack.rank, hero.findStackByPhysicalId(originId)?.rank)
-                    if (ranks.none(::targetsFitRank)) {
-                        val max = promoteOp.maxTargets
-                        return ValidationResult(false, ActionFailureReason.PROMOTION_TARGET_RANK_INCOMPATIBLE,
-                            "Escolha até $max carta(s) elegível(is) de ${partnerId.displayName} para o Elo.")
-                    }
-                }
-                if (stackOps.usesInspirationLimit()) {
-                    val otherInspirationPlanned = currentPlan.normalizedPaidActions().withIndex().any { (idx, act) ->
-                        if (idx == slotIndex || act.verb != ActionVerb.PLAY) return@any false
-                        val otherOrigin = act.originPhysicalCardId ?: return@any false
-                        val otherStack = hero.findStackByPhysicalId(otherOrigin) ?: simHero.findStackByPhysicalId(otherOrigin)
-                        otherStack != null && LegacyCardCompiler.compile(otherStack.abilityId, otherStack.rank, config).usesInspirationLimit()
-                    }
-                    if (otherInspirationPlanned) {
-                        val reason = inspirationLimitReason(stackOps)
-                        // A card whose whole effect is on the partner (the Elo) names itself; any other Inspiration names the shared limit.
-                        val reasonText = if (stackOps.isWholeEffectOnPartner()) {
-                            "Apenas 1 ${RulesetCatalogue.cardDefinition(stack.abilityId, config).namePt} pode resolver por turno. 1 ação foi gasta."
-                        } else {
-                            "Limite de 1 Inspiração por turno já atingido no plano."
-                        }
-                        return ValidationResult(false, reason, reasonText)
-                    }
-                }
-                return ValidationResult(true)
+                return validatePreSimulatedPlayAction(
+                    rootState = state,
+                    simulatedBeforeSlot = simBeforeSlot,
+                    heroId = heroId,
+                    priorPaidActions = currentPlan.normalizedPaidActions(),
+                    slotIndex = slotIndex ?: 0,
+                    candidateAction = candidateAction,
+                    config = config
+                )
             }
 
             ActionVerb.PASS -> return ValidationResult(true)
         }
+    }
+
+    /**
+     * Validates a candidate [ActionVerb.PLAY] action using an already-simulated prefix state [simulatedBeforeSlot],
+     * avoiding redundant [simulateOwnPlanUpTo] replays during bot search while keeping exact parity with
+     * [validatePlannedAction].
+     */
+    internal fun validatePreSimulatedPlayAction(
+        rootState: CombatState,
+        simulatedBeforeSlot: CombatState,
+        heroId: HeroId,
+        priorPaidActions: List<PlannedAction>,
+        slotIndex: Int,
+        candidateAction: PlannedAction,
+        config: RulesetConfig = RulesetCatalogue.configFor(rootState),
+        precompiledOps: List<EffectOp>? = null,
+        priorInspirationPlanned: Boolean? = null
+    ): ValidationResult {
+        val hero = rootState.hero(heroId)
+        if (hero.isFallen) {
+            return ValidationResult(false, ActionFailureReason.HERO_FALLEN, ActionFailureReason.HERO_FALLEN.explanationPt)
+        }
+        val originId = candidateAction.originPhysicalCardId
+            ?: return ValidationResult(false, ActionFailureReason.ORIGIN_NOT_IN_HAND, "Selecione uma carta para jogar.")
+        val simHero = simulatedBeforeSlot.hero(heroId)
+        val stack = simHero.findStackByPhysicalId(originId) ?: hero.findStackByPhysicalId(originId)
+            ?: return ValidationResult(false, ActionFailureReason.ORIGIN_NOT_IN_HAND, ActionFailureReason.ORIGIN_NOT_IN_HAND.explanationPt)
+        if (stack.inTransit) {
+            return ValidationResult(false, ActionFailureReason.ORIGIN_IN_TRANSIT, ActionFailureReason.ORIGIN_IN_TRANSIT.explanationPt)
+        }
+        if (isScheduledToLeaveHand(hero, priorPaidActions, originId, exceptSlot = slotIndex)) {
+            return scheduledElsewhere()
+        }
+        val stackOps = precompiledOps ?: LegacyCardCompiler.compile(stack.abilityId, stack.rank, config)
+        val chosenHeroStandingReq = stackOps.filterIsInstance<EffectOp.RequireHeroStanding>()
+            .firstOrNull { it.target == HeroTargetSpec.CHOSEN_HERO }
+        if (chosenHeroStandingReq != null) {
+            val target = EffectInterpreter.resolveHeroTargets(HeroTargetSpec.CHOSEN_HERO, heroId, candidateAction.target, rootState).single()
+            if (rootState.hero(target).isFallen) {
+                return ValidationResult(false, ActionFailureReason.TARGET_HERO_FALLEN, "${target.displayName} está Caído e não pode receber o Véu.")
+            }
+        }
+        val partnerStandingReq = stackOps.filterIsInstance<EffectOp.RequireHeroStanding>()
+            .firstOrNull { it.target == HeroTargetSpec.PARTNER }
+        if (partnerStandingReq != null) {
+            val partnerId = heroId.partner()
+            if (rootState.hero(partnerId).isFallen) {
+                val cardDef = RulesetCatalogue.cardDefinition(stack.abilityId, config)
+                return ValidationResult(false, ActionFailureReason.TARGET_HERO_FALLEN, "${partnerId.displayName} está Caído e não pode receber ${cardDef.namePt}.")
+            }
+        }
+        val promoteOp = stackOps.filterIsInstance<EffectOp.Promote>().firstOrNull()
+        if (promoteOp != null) {
+            val partnerId = heroId.partner()
+            val targets = (candidateAction.target as? ActionTarget.PromotionTargets)?.targetPhysicalCardIds.orEmpty()
+            fun targetsFitRank(rank: CardRank): Boolean {
+                val pOp = LegacyCardCompiler.compile(stack.abilityId, rank, config)
+                    .filterIsInstance<EffectOp.Promote>().firstOrNull()
+                    ?: return true
+                // Resolution reads only the first maxTargets ids (same as the engine).
+                val anyEligible = targets.take(pOp.maxTargets).any { id ->
+                    rootState.hero(partnerId).findStackByPhysicalId(id)?.let {
+                        !it.inTransit && EloPromotionRules.rankPromotable(pOp.onlyBronzeTargets, it.rank)
+                    } == true
+                }
+                return targets.isNotEmpty() && targets.distinct().size == targets.size && anyEligible
+            }
+            // Rank at the slot or at the start of the turn: an own fusion in between is a consequence.
+            val ranks = listOfNotNull(stack.rank, hero.findStackByPhysicalId(originId)?.rank)
+            if (ranks.none(::targetsFitRank)) {
+                val max = promoteOp.maxTargets
+                return ValidationResult(false, ActionFailureReason.PROMOTION_TARGET_RANK_INCOMPATIBLE,
+                    "Escolha até $max carta(s) elegível(is) de ${partnerId.displayName} para o Elo.")
+            }
+        }
+        if (stackOps.usesInspirationLimit()) {
+            val otherInspirationPlanned = priorInspirationPlanned ?: priorPaidActions.withIndex().any { (idx, act) ->
+                if (idx == slotIndex || act.verb != ActionVerb.PLAY) return@any false
+                val otherOrigin = act.originPhysicalCardId ?: return@any false
+                val otherStack = hero.findStackByPhysicalId(otherOrigin) ?: simHero.findStackByPhysicalId(otherOrigin)
+                otherStack != null && LegacyCardCompiler.compile(otherStack.abilityId, otherStack.rank, config).usesInspirationLimit()
+            }
+            if (otherInspirationPlanned) {
+                val reason = inspirationLimitReason(stackOps)
+                // A card whose whole effect is on the partner (the Elo) names itself; any other Inspiration names the shared limit.
+                val reasonText = if (stackOps.isWholeEffectOnPartner()) {
+                    "Apenas 1 ${RulesetCatalogue.cardDefinition(stack.abilityId, config).namePt} pode resolver por turno. 1 ação foi gasta."
+                } else {
+                    "Limite de 1 Inspiração por turno já atingido no plano."
+                }
+                return ValidationResult(false, reason, reasonText)
+            }
+        }
+        return ValidationResult(true)
     }
 
     /** Failure of the 1-Inspiration-per-turn limit: the Elo keeps its historical reason, any other Inspiration the shared one. */
@@ -378,9 +409,13 @@ object GameEngine {
     /** True when another paid slot already plays/sends the stack holding [originId] (same physical stack). */
     private fun isScheduledToLeaveHand(
         hero: HeroCombatState, plan: HeroTurnPlan, originId: String, exceptSlot: Int?, onlyBeforeSlot: Int? = null
+    ): Boolean = isScheduledToLeaveHand(hero, plan.normalizedPaidActions(), originId, exceptSlot, onlyBeforeSlot)
+
+    private fun isScheduledToLeaveHand(
+        hero: HeroCombatState, paidActions: List<PlannedAction>, originId: String, exceptSlot: Int?, onlyBeforeSlot: Int? = null
     ): Boolean {
         val originStack = hero.findStackByPhysicalId(originId)
-        return plan.normalizedPaidActions().withIndex().any { (idx, act) ->
+        return paidActions.withIndex().any { (idx, act) ->
             val other = act.originPhysicalCardId
             idx != exceptSlot && (onlyBeforeSlot == null || idx < onlyBeforeSlot) &&
                 (act.verb == ActionVerb.PLAY || act.verb == ActionVerb.BRIDGE) && other != null &&

@@ -12,6 +12,7 @@ import br.com.ressonancia.core.rules.CardPlayTargets
 import br.com.ressonancia.core.rules.GameEngine
 import br.com.ressonancia.core.rules.PlayTargetKind
 import br.com.ressonancia.core.rules.effects.EffectOp
+import br.com.ressonancia.core.rules.effects.usesInspirationLimit
 
 /**
  * 0.6.0 Etapa 8: the policy `bridge-8-utilidade`. The coordination of the bridge-7 stays a rule ([UtilityCoordination], B8.2); the paid
@@ -131,7 +132,9 @@ object UtilityBotPlanner {
         val promotionOwedSince: Int?,
         val promotionDelay: Int,
         val marks: PlanMarks,
-        val breakdown: Breakdown
+        val breakdown: Breakdown,
+        val inspirationPlanned: Boolean,
+        val edgeBridgeReserved: Boolean
     ) {
         val coordinationMissing: Int get() = (if (sendOwed != null) 1 else 0) + (if (promotionOwedSince != null) 1 else 0)
         val utility: Long get() = breakdown.utility
@@ -163,7 +166,9 @@ object UtilityBotPlanner {
                 parent = null, actions = emptyList(), sources = emptyList(), playedStacks = emptyList(),
                 state = opening.stateAfterFreeMove, events = emptyList(), bridgeSent = false, sendOwed = null,
                 promotionOwedSince = null, promotionDelay = 0, marks = PlanMarks(),
-                breakdown = UtilityConsiderations.evaluate(ctx, rootEnd.state, rootEnd.events, PlanMarks(), opening.stateAfterFreeMove)
+                breakdown = UtilityConsiderations.evaluate(ctx, rootEnd.state, rootEnd.events, PlanMarks(), opening.stateAfterFreeMove),
+                inspirationPlanned = false,
+                edgeBridgeReserved = false
             )
             evaluated += rootNode
             var beam = listOf(rootNode)
@@ -235,8 +240,8 @@ object UtilityBotPlanner {
                 }
             }
             if (capped) return children
-            for (action in utilityCandidates(st, hero, slot)) {
-                val child = utilityChild(node, st, slot, action, owedSince, owedSend) ?: continue
+            for (candidate in utilityCandidates(st, hero, slot)) {
+                val child = utilityChild(node, st, slot, candidate, owedSince, owedSend) ?: continue
                 children += child
                 if (capped) break
             }
@@ -244,10 +249,16 @@ object UtilityBotPlanner {
             return children
         }
 
+        private class PlayCandidate(
+            val action: PlannedAction,
+            val stack: HandStack,
+            val ops: List<EffectOp>
+        )
+
         /** Every PLAY the bot could make in [slot]: by type and ops, each legal target, never a promotion (B8.2) nor a paid move. */
-        fun utilityCandidates(st: CombatState, hero: HeroCombatState, slot: Int): List<PlannedAction> {
+        private fun utilityCandidates(st: CombatState, hero: HeroCombatState, slot: Int): List<PlayCandidate> {
             val living = st.enemies.filter { it.isAlive }.sortedBy { it.positionIndex }
-            val out = mutableListOf<PlannedAction>()
+            val out = mutableListOf<PlayCandidate>()
             for (stack in hero.hand) {
                 if (stack.inTransit || stack.primaryPhysicalId == opening.preservedBridgeCardId || forbidden(stack, slot)) continue
                 val ops = UtilityCoordination.ops(stack, config)
@@ -259,7 +270,7 @@ object UtilityBotPlanner {
                     PlayTargetKind.PARTNER -> listOf(ActionTarget.HeroTarget(bot.partner()))
                     PlayTargetKind.SELF -> listOf(ActionTarget.HeroTarget(bot))
                 }
-                for (target in targets) out += PlannedAction(ActionVerb.PLAY, stack.primaryPhysicalId, target)
+                for (target in targets) out += PlayCandidate(PlannedAction(ActionVerb.PLAY, stack.primaryPhysicalId, target), stack, ops)
             }
             return out
         }
@@ -274,7 +285,9 @@ object UtilityBotPlanner {
             parent = node, actions = node.actions + PlannedAction.pass(), sources = node.sources + source,
             playedStacks = node.playedStacks + null, state = st, events = node.events, bridgeSent = node.bridgeSent,
             sendOwed = owedSend, promotionOwedSince = owedSince, promotionDelay = node.promotionDelay, marks = node.marks,
-            breakdown = node.breakdown
+            breakdown = node.breakdown,
+            inspirationPlanned = node.inspirationPlanned,
+            edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state
         ).also { evaluated += it }
 
         /** A coordination action: placed as the bridge-7 places it (no extra validation, so the coordination stays the calibrated one). */
@@ -293,19 +306,35 @@ object UtilityBotPlanner {
             )
         }
 
-        fun utilityChild(node: Node, st: CombatState, slot: Int, action: PlannedAction, owedSince: Int?, owedSend: String?): Node? {
-            val valid = GameEngine.validatePlannedAction(root, bot, planSoFar(node), slot, action, config)
+        private fun utilityChild(node: Node, st: CombatState, slot: Int, candidate: PlayCandidate, owedSince: Int?, owedSend: String?): Node? {
+            val valid = if (node.edgeBridgeReserved && candidate.stack.cardType == CardType.BRIDGE) {
+                GameEngine.validatePlannedAction(root, bot, planSoFar(node), slot, candidate.action, config)
+            } else {
+                GameEngine.validatePreSimulatedPlayAction(
+                    rootState = root,
+                    simulatedBeforeSlot = node.state,
+                    heroId = bot,
+                    priorPaidActions = node.actions,
+                    slotIndex = slot,
+                    candidateAction = candidate.action,
+                    config = config,
+                    precompiledOps = candidate.ops,
+                    priorInspirationPlanned = node.inspirationPlanned
+                )
+            }
             if (!valid.isValid) return null
             return simulateChild(
-                node, st, slot, action, BotDecisionTrace.CHOSEN_BY_UTILITY,
+                node, st, slot, candidate.action, BotDecisionTrace.CHOSEN_BY_UTILITY,
                 owedSince = owedSince, owedSend = owedSend, bridgeSent = node.bridgeSent, promotionDelay = node.promotionDelay,
-                requireLegal = true
+                requireLegal = true,
+                precompiledOps = candidate.ops
             )
         }
 
         fun simulateChild(
             node: Node, st: CombatState, slot: Int, action: PlannedAction, source: String,
-            owedSince: Int?, owedSend: String?, bridgeSent: Boolean, promotionDelay: Int, requireLegal: Boolean
+            owedSince: Int?, owedSend: String?, bridgeSent: Boolean, promotionDelay: Int, requireLegal: Boolean,
+            precompiledOps: List<EffectOp>? = null
         ): Node? {
             if (simulations >= BotUtilityCatalogue.MAX_SIMULATIONS_PER_TURN) { capped = true; return null }
             val stackBefore = action.originPhysicalCardId?.let { st.hero(bot).findStackByPhysicalId(it) }
@@ -315,11 +344,28 @@ object UtilityBotPlanner {
             val end = GameEngine.simulateBotTurnEndUntilDetonation(step.state, config)
             simulations++
             val events = node.events + step.events
+            val childInspirationPlanned = node.inspirationPlanned || (
+                action.verb == ActionVerb.PLAY && action.originPhysicalCardId?.let { originId ->
+                    val originStack = root.hero(bot).findStackByPhysicalId(originId) ?: stackBefore
+                    if (originStack == null) {
+                        false
+                    } else {
+                        val ops = if (precompiledOps != null && stackBefore != null && originStack.rank == stackBefore.rank) {
+                            precompiledOps
+                        } else {
+                            UtilityCoordination.ops(originStack, config)
+                        }
+                        ops.usesInspirationLimit()
+                    }
+                } == true
+            )
             val child = Node(
                 parent = node, actions = node.actions + action, sources = node.sources + source,
                 playedStacks = node.playedStacks + stackBefore, state = step.state, events = events, bridgeSent = bridgeSent,
                 sendOwed = owedSend, promotionOwedSince = owedSince, promotionDelay = promotionDelay, marks = marks,
-                breakdown = UtilityConsiderations.evaluate(ctx, end.state, events + end.events, marks, step.state)
+                breakdown = UtilityConsiderations.evaluate(ctx, end.state, events + end.events, marks, step.state),
+                inspirationPlanned = childInspirationPlanned,
+                edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state
             )
             evaluated += child
             return child
