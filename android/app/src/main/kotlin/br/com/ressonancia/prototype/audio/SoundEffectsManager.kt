@@ -15,7 +15,16 @@ import br.com.ressonancia.prototype.R
 import br.com.ressonancia.prototype.ui.BattleSound
 import br.com.ressonancia.prototype.ui.BattleSoundKind
 import br.com.ressonancia.prototype.ui.BattleSignature
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 data class NarrationPlaybackState(val key: String? = null, val positionMs: Int = 0, val durationMs: Int = 0, val isPlaying: Boolean = false)
 
@@ -24,11 +33,14 @@ class SoundEffectsManager(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val handler = Handler(Looper.getMainLooper())
+    private val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val musicAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    private val speechAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private var soundPool: SoundPool? = null
     private val cueToSoundId = mutableMapOf<PlaybackSoundCue, Int>()
-    private val loadedSoundIds = mutableSetOf<Int>()
+    private val loadedSoundIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     /** Named effects of [br.com.ressonancia.prototype.ui.EnemySounds] (sfx resource names) loaded into the pool. */
     private val namedToSoundId = mutableMapOf<String, Int>()
     private val tacticalIds = mutableMapOf<Int, Int>()
@@ -51,6 +63,13 @@ class SoundEffectsManager(context: Context) {
     private var narrationPlayer: MediaPlayer? = null
     private var narrationKey: String? = null
     private var narrationShouldResume = false
+    private val bedGeneration = AtomicInteger(0)
+    private val droneGeneration = AtomicInteger(0)
+    private val pulseGeneration = AtomicInteger(0)
+    private val narrationGeneration = AtomicInteger(0)
+    private var pendingBedTrack = 0
+    private var droneLoading = false
+    private var pulseLoading = false
     var onNarrationStateChanged: (NarrationPlaybackState) -> Unit = {}
     var narrationEnabled = true
         private set
@@ -65,6 +84,7 @@ class SoundEffectsManager(context: Context) {
     }
     private var hasFocus = false
     private var focusSuspended = false
+    @Volatile
     private var released = false
 
     var soundEffectsEnabled = true
@@ -123,41 +143,101 @@ class SoundEffectsManager(context: Context) {
     }
 
     init {
-        runCatching {
-            val pool = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-            ).build()
-            soundPool = pool
-            pool.setOnLoadCompleteListener { _, sampleId, status -> if (status == 0) loadedSoundIds.add(sampleId) }
-            val resources = mapOf(
-                PlaybackSoundCue.SELECT to R.raw.sfx_select,
-                PlaybackSoundCue.CONFIRM to R.raw.sfx_confirm,
-                PlaybackSoundCue.DRAW to R.raw.sfx_draw,
-                PlaybackSoundCue.MERGE to R.raw.sfx_merge,
-                PlaybackSoundCue.BRIDGE to R.raw.sfx_bridge,
-                PlaybackSoundCue.PROMOTE to R.raw.sfx_promote,
-                PlaybackSoundCue.ATTACK to R.raw.sfx_attack,
-                PlaybackSoundCue.ENEMY_HIT to R.raw.sfx_enemy_hit,
-                PlaybackSoundCue.DEFENSE to R.raw.sfx_defense,
-                PlaybackSoundCue.CONTROL to R.raw.sfx_control,
-                PlaybackSoundCue.ULTIMATE_RESONANCE to R.raw.sfx_ultimate,
-                PlaybackSoundCue.PHASE_2 to R.raw.sfx_phase_2,
-                PlaybackSoundCue.VICTORY to R.raw.sfx_victory,
-                PlaybackSoundCue.DEFEAT to R.raw.sfx_defeat
-            )
-            resources.forEach { (cue, resource) -> cueToSoundId[cue] = pool.load(appContext, resource, 1) }
-            tacticalIds[R.raw.sfx_attack] = cueToSoundId.getValue(PlaybackSoundCue.ATTACK)
-            for (resource in intArrayOf(R.raw.sfx_e3_rhen_cut, R.raw.sfx_e3_ilsa_cut, R.raw.sfx_e3_crystal_hit,
-                R.raw.sfx_e3_coop, R.raw.sfx_e3_rank, R.raw.sfx_e3_mark)) {
-                tacticalIds[resource] = pool.load(appContext, resource, 1)
+        loadSoundPoolAsync()
+    }
+
+    private fun loadSoundPoolAsync() {
+        audioScope.launch {
+            if (released || !isActive) return@launch
+            var pool: SoundPool? = null
+            try {
+                val created = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                ).build()
+                pool = created
+                created.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (status == 0 && !released) loadedSoundIds.add(sampleId)
+                }
+                val cueResources = mapOf(
+                    PlaybackSoundCue.SELECT to R.raw.sfx_select,
+                    PlaybackSoundCue.CONFIRM to R.raw.sfx_confirm,
+                    PlaybackSoundCue.DRAW to R.raw.sfx_draw,
+                    PlaybackSoundCue.MERGE to R.raw.sfx_merge,
+                    PlaybackSoundCue.BRIDGE to R.raw.sfx_bridge,
+                    PlaybackSoundCue.PROMOTE to R.raw.sfx_promote,
+                    PlaybackSoundCue.ATTACK to R.raw.sfx_attack,
+                    PlaybackSoundCue.ENEMY_HIT to R.raw.sfx_enemy_hit,
+                    PlaybackSoundCue.DEFENSE to R.raw.sfx_defense,
+                    PlaybackSoundCue.CONTROL to R.raw.sfx_control,
+                    PlaybackSoundCue.ULTIMATE_RESONANCE to R.raw.sfx_ultimate,
+                    PlaybackSoundCue.PHASE_2 to R.raw.sfx_phase_2,
+                    PlaybackSoundCue.VICTORY to R.raw.sfx_victory,
+                    PlaybackSoundCue.DEFEAT to R.raw.sfx_defeat
+                )
+                val loadedCues = HashMap<PlaybackSoundCue, Int>(cueResources.size)
+                for ((cue, resource) in cueResources) {
+                    if (released || !isActive) {
+                        runCatching { created.release() }
+                        return@launch
+                    }
+                    loadedCues[cue] = created.load(appContext, resource, 1)
+                }
+                val tacticalResources = intArrayOf(
+                    R.raw.sfx_e3_rhen_cut, R.raw.sfx_e3_ilsa_cut, R.raw.sfx_e3_crystal_hit,
+                    R.raw.sfx_e3_coop, R.raw.sfx_e3_rank, R.raw.sfx_e3_mark
+                )
+                val loadedTactical = HashMap<Int, Int>(tacticalResources.size + 1)
+                loadedTactical[R.raw.sfx_attack] = loadedCues.getValue(PlaybackSoundCue.ATTACK)
+                for (resource in tacticalResources) {
+                    if (released || !isActive) {
+                        runCatching { created.release() }
+                        return@launch
+                    }
+                    loadedTactical[resource] = created.load(appContext, resource, 1)
+                }
+                val namedResources = mapOf(
+                    "sfx_juizo_charge" to R.raw.sfx_juizo_charge,
+                    "sfx_boss_heavy_hit" to R.raw.sfx_boss_heavy_hit,
+                    "sfx_boss_intro_boom" to R.raw.sfx_boss_intro_boom,
+                    "sfx_boss_fall" to R.raw.sfx_boss_fall,
+                    "sfx_stone_slam" to R.raw.sfx_stone_slam,
+                    "sfx_wolf_snarl" to R.raw.sfx_wolf_snarl
+                )
+                val loadedNamed = HashMap<String, Int>(namedResources.size)
+                for ((name, resource) in namedResources) {
+                    if (released || !isActive) {
+                        runCatching { created.release() }
+                        return@launch
+                    }
+                    loadedNamed[name] = created.load(appContext, resource, 1)
+                }
+                if (released || !isActive) {
+                    runCatching { created.release() }
+                    return@launch
+                }
+                postToMain(onDropped = { runCatching { created.release() } }) {
+                    if (released) {
+                        runCatching { created.release() }
+                        return@postToMain
+                    }
+                    soundPool = created
+                    cueToSoundId.putAll(loadedCues)
+                    tacticalIds.putAll(loadedTactical)
+                    namedToSoundId.putAll(loadedNamed)
+                }
+            } catch (e: CancellationException) {
+                runCatching { pool?.release() }
+                throw e
+            } catch (t: Throwable) {
+                runCatching { pool?.release() }
+                Log.w("RessonanciaAudio", "Efeitos indisponíveis", t)
             }
-            mapOf(
-                "sfx_juizo_charge" to R.raw.sfx_juizo_charge, "sfx_boss_heavy_hit" to R.raw.sfx_boss_heavy_hit,
-                "sfx_boss_intro_boom" to R.raw.sfx_boss_intro_boom, "sfx_boss_fall" to R.raw.sfx_boss_fall,
-                "sfx_stone_slam" to R.raw.sfx_stone_slam, "sfx_wolf_snarl" to R.raw.sfx_wolf_snarl
-            ).forEach { (name, resource) -> namedToSoundId[name] = pool.load(appContext, resource, 1) }
-        }.onFailure { Log.w("RessonanciaAudio", "Efeitos indisponíveis", it) }
+        }
+    }
+
+    private fun postToMain(onDropped: () -> Unit = {}, block: () -> Unit) {
+        if (!handler.post(block)) onDropped()
     }
 
     internal fun setMusicScene(scene: MusicScene) {
@@ -172,16 +252,36 @@ class SoundEffectsManager(context: Context) {
     private fun MediaPlayer.mixVolume(volume: Float) = setVolume(volume, volume)
 
     private fun requestMix() {
+        if (released) return
         handler.removeCallbacks(mixTick)
         handler.post(mixTick)
     }
 
-    private fun loop(resource: Int): MediaPlayer? = runCatching {
-        MediaPlayer.create(appContext, resource, musicAttributes, 0)?.apply {
-            isLooping = true
-            mixVolume(0f)
+    private fun preparePlayer(resource: Int, attributes: AudioAttributes, looping: Boolean, volume: Float): MediaPlayer? {
+        if (resource == 0) return null
+        var player: MediaPlayer? = null
+        return try {
+            val afd = appContext.resources.openRawResourceFd(resource) ?: return null
+            afd.use { descriptor ->
+                val created = MediaPlayer()
+                player = created
+                created.setAudioAttributes(attributes)
+                created.setDataSource(descriptor.fileDescriptor, descriptor.startOffset, descriptor.length)
+                created.isLooping = looping
+                created.prepare()
+                created.setVolume(volume, volume)
+                created
+            }
+        } catch (e: CancellationException) {
+            runCatching { player?.release() }
+            throw e
+        } catch (t: Throwable) {
+            runCatching { player?.release() }
+            val message = if (looping) "Faixa indisponível" else "Narração indisponível"
+            Log.w("RessonanciaAudio", message, t)
+            null
         }
-    }.onFailure { Log.w("RessonanciaAudio", "Faixa indisponível", it) }.getOrNull()
+    }
 
     private fun ensureFocus(): Boolean {
         if (released || !isInForeground || (!soundEffectsEnabled && !musicAmbienceEnabled && !narrationEnabled)) return false
@@ -275,34 +375,71 @@ class SoundEffectsManager(context: Context) {
     }
 
     fun playNarration(key: String, resource: Int, restart: Boolean = false) {
-        if (!narrationEnabled || !ensureFocus()) return
-        if (narrationKey == key && narrationPlayer != null && !restart) {
-            if (narrationPlayer?.isPlaying == true) { narrationShouldResume = false; pauseNarration(false) }
-            else { narrationShouldResume = true; resumeNarration() }
+        if (released || !narrationEnabled || !ensureFocus()) return
+        if (narrationKey == key && !restart) {
+            if (narrationPlayer != null) {
+                if (narrationPlayer?.isPlaying == true) { narrationShouldResume = false; pauseNarration(false) }
+                else { narrationShouldResume = true; resumeNarration() }
+            }
             return
         }
         stopNarration()
-        runCatching {
-            val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-            val player = MediaPlayer.create(appContext, resource, attributes, 0) ?: return
-            narrationPlayer = player
-            narrationKey = key
-            narrationShouldResume = true
-            player.setVolume(.94f, .94f)
-            player.setOnCompletionListener {
-                narrationShouldResume = false
-                onNarrationStateChanged(NarrationPlaybackState(key, it.duration, it.duration, false))
-                handler.removeCallbacks(narrationTick)
-                requestMix()
+        val generation = narrationGeneration.incrementAndGet()
+        narrationKey = key
+        narrationShouldResume = true
+        audioScope.launch {
+            if (released || !isActive || narrationGeneration.get() != generation) return@launch
+            val player = preparePlayer(resource, speechAttributes, looping = false, volume = .94f)
+            if (released || !isActive || narrationGeneration.get() != generation) {
+                runCatching { player?.release() }
+                return@launch
             }
-            player.start()
-            handler.post(narrationTick)
-            requestMix()
-        }.onFailure { Log.w("RessonanciaAudio", "Narração indisponível", it) }
+            postToMain(onDropped = { runCatching { player?.release() } }) {
+                if (released || narrationGeneration.get() != generation || !narrationEnabled || !isInForeground || !hasFocus) {
+                    runCatching { player?.release() }
+                    return@postToMain
+                }
+                if (player == null) {
+                    if (narrationKey == key && narrationPlayer == null) {
+                        narrationKey = null
+                        narrationShouldResume = false
+                        onNarrationStateChanged(NarrationPlaybackState())
+                    }
+                    return@postToMain
+                }
+                runCatching {
+                    narrationPlayer = player
+                    narrationKey = key
+                    narrationShouldResume = true
+                    player.setOnCompletionListener {
+                        if (player !== narrationPlayer) return@setOnCompletionListener
+                        narrationShouldResume = false
+                        onNarrationStateChanged(NarrationPlaybackState(key, it.duration, it.duration, false))
+                        handler.removeCallbacks(narrationTick)
+                        requestMix()
+                    }
+                    player.start()
+                    handler.removeCallbacks(narrationTick)
+                    handler.post(narrationTick)
+                    requestMix()
+                }.onFailure {
+                    Log.w("RessonanciaAudio", "Narração indisponível", it)
+                    runCatching { player.release() }
+                    if (narrationPlayer === player) narrationPlayer = null
+                    narrationKey = null
+                    narrationShouldResume = false
+                    onNarrationStateChanged(NarrationPlaybackState())
+                }
+            }
+        }
     }
 
     private fun pauseNarration(rememberResume: Boolean) {
+        narrationGeneration.incrementAndGet()
+        if (narrationPlayer == null) {
+            narrationKey = null
+            narrationShouldResume = false
+        }
         runCatching {
             narrationPlayer?.let { player ->
                 if (player.isPlaying) {
@@ -329,6 +466,7 @@ class SoundEffectsManager(context: Context) {
     }
 
     fun stopNarration() {
+        narrationGeneration.incrementAndGet()
         handler.removeCallbacks(narrationTick)
         narrationShouldResume = false
         runCatching { narrationPlayer?.release() }
@@ -346,37 +484,146 @@ class SoundEffectsManager(context: Context) {
         }
         runCatching {
             if (musicScene.bed != currentTrack || musicPlayer == null) {
-                var loaded: MediaPlayer? = null
-                val track = availableMusic(musicScene, currentTrack) { resource ->
-                    loaded = loop(resource)
-                    loaded != null
+                if (pendingBedTrack != musicScene.bed) {
+                    loadBedAsync()
                 }
-                val next = loaded
-                if (next != null && track != currentTrack) {
-                    releasePrevious()
-                    previousPlayer = musicPlayer
-                    previousStartGain = currentGain
-                    musicPlayer = next
-                    currentTrack = track
-                    currentGain = 0f
-                    fadeStartedAt = SystemClock.uptimeMillis()
-                } else next?.release()
+            } else if (pendingBedTrack != 0) {
+                bedGeneration.incrementAndGet()
+                pendingBedTrack = 0
             }
             musicPlayer?.let { if (!it.isPlaying) it.start() }
             previousPlayer?.let { if (!it.isPlaying) it.start() }
-            if (musicScene.drone > 0f && dronePlayer == null) {
-                dronePlayer = loop(R.raw.music_boss_drone)?.apply { start() }
+            if (musicScene.drone > 0f) {
+                if (dronePlayer == null && !droneLoading) loadDroneAsync()
+            } else if (droneLoading) {
+                droneGeneration.incrementAndGet()
+                droneLoading = false
             }
-            if (musicScene.pulse && currentTrack == R.raw.music_volteria_battle_loop && pulsePlayer == null) {
-                pulsePlayer = loop(R.raw.music_volteria_pulse)?.apply {
-                    setOnSeekCompleteListener { player ->
-                        if (player === pulsePlayer && musicScene.pulse && isInForeground && hasFocus && musicAmbienceEnabled) player.start()
-                    }
-                    seekTo((musicPlayer?.currentPosition ?: 0).toLong(), MediaPlayer.SEEK_CLOSEST)
-                }
-            }
+            maybeStartPulse()
             requestMix()
         }.onFailure { Log.w("RessonanciaAudio", "Trilha indisponível", it) }
+    }
+
+    private fun loadBedAsync() {
+        val sceneSnapshot = musicScene
+        val currentSnapshot = currentTrack
+        val generation = bedGeneration.incrementAndGet()
+        pendingBedTrack = sceneSnapshot.bed
+        audioScope.launch {
+            if (released || !isActive || bedGeneration.get() != generation) return@launch
+            var loaded: MediaPlayer? = null
+            val track = availableMusic(sceneSnapshot, currentSnapshot) { resource ->
+                if (released || !isActive || bedGeneration.get() != generation) return@availableMusic false
+                loaded = preparePlayer(resource, musicAttributes, looping = true, volume = 0f)
+                loaded != null
+            }
+            val next = loaded
+            if (released || !isActive || bedGeneration.get() != generation) {
+                runCatching { next?.release() }
+                return@launch
+            }
+            postToMain(onDropped = { runCatching { next?.release() } }) {
+                if (bedGeneration.get() == generation) pendingBedTrack = 0
+                if (released || bedGeneration.get() != generation || !musicAmbienceEnabled || !isInForeground || !hasFocus) {
+                    runCatching { next?.release() }
+                    return@postToMain
+                }
+                if (next != null && (track != currentTrack || musicPlayer == null)) {
+                    runCatching {
+                        releasePrevious()
+                        previousPlayer = musicPlayer
+                        previousStartGain = currentGain
+                        musicPlayer = next
+                        currentTrack = track
+                        currentGain = 0f
+                        fadeStartedAt = SystemClock.uptimeMillis()
+                        musicPlayer?.let { if (!it.isPlaying) it.start() }
+                        previousPlayer?.let { if (!it.isPlaying) it.start() }
+                        maybeStartPulse()
+                        requestMix()
+                    }.onFailure {
+                        Log.w("RessonanciaAudio", "Trilha indisponível", it)
+                        runCatching { next.release() }
+                        if (musicPlayer === next) musicPlayer = null
+                    }
+                } else {
+                    runCatching { next?.release() }
+                }
+            }
+        }
+    }
+
+    private fun loadDroneAsync() {
+        val generation = droneGeneration.incrementAndGet()
+        droneLoading = true
+        audioScope.launch {
+            if (released || !isActive || droneGeneration.get() != generation) return@launch
+            val player = preparePlayer(R.raw.music_boss_drone, musicAttributes, looping = true, volume = 0f)
+            if (released || !isActive || droneGeneration.get() != generation) {
+                runCatching { player?.release() }
+                return@launch
+            }
+            postToMain(onDropped = { runCatching { player?.release() } }) {
+                if (droneGeneration.get() == generation) droneLoading = false
+                if (released || droneGeneration.get() != generation || !musicAmbienceEnabled || !isInForeground || !hasFocus || musicScene.drone <= 0f || dronePlayer != null) {
+                    runCatching { player?.release() }
+                    return@postToMain
+                }
+                if (player != null) {
+                    dronePlayer = player
+                    runCatching { player.start() }.onFailure {
+                        Log.w("RessonanciaAudio", "Trilha indisponível", it)
+                        runCatching { player.release() }
+                        if (dronePlayer === player) dronePlayer = null
+                    }
+                    requestMix()
+                }
+            }
+        }
+    }
+
+    private fun maybeStartPulse() {
+        if (musicScene.pulse && currentTrack == R.raw.music_volteria_battle_loop) {
+            if (pulsePlayer == null && !pulseLoading) loadPulseAsync()
+        } else if (pulseLoading) {
+            pulseGeneration.incrementAndGet()
+            pulseLoading = false
+        }
+    }
+
+    private fun loadPulseAsync() {
+        val generation = pulseGeneration.incrementAndGet()
+        pulseLoading = true
+        audioScope.launch {
+            if (released || !isActive || pulseGeneration.get() != generation) return@launch
+            val player = preparePlayer(R.raw.music_volteria_pulse, musicAttributes, looping = true, volume = 0f)
+            if (released || !isActive || pulseGeneration.get() != generation) {
+                runCatching { player?.release() }
+                return@launch
+            }
+            postToMain(onDropped = { runCatching { player?.release() } }) {
+                if (pulseGeneration.get() == generation) pulseLoading = false
+                if (released || pulseGeneration.get() != generation || !musicAmbienceEnabled || !isInForeground || !hasFocus ||
+                    !musicScene.pulse || currentTrack != R.raw.music_volteria_battle_loop || pulsePlayer != null) {
+                    runCatching { player?.release() }
+                    return@postToMain
+                }
+                if (player != null) {
+                    pulsePlayer = player
+                    runCatching {
+                        player.setOnSeekCompleteListener { p ->
+                            if (!released && p === pulsePlayer && musicScene.pulse && isInForeground && hasFocus && musicAmbienceEnabled) p.start()
+                        }
+                        player.seekTo((musicPlayer?.currentPosition ?: 0).toLong(), MediaPlayer.SEEK_CLOSEST)
+                        requestMix()
+                    }.onFailure {
+                        Log.w("RessonanciaAudio", "Trilha indisponível", it)
+                        runCatching { player.release() }
+                        if (pulsePlayer === player) pulsePlayer = null
+                    }
+                }
+            }
+        }
     }
 
     private fun releasePrevious() {
@@ -385,6 +632,12 @@ class SoundEffectsManager(context: Context) {
     }
 
     private fun pauseMusic() {
+        bedGeneration.incrementAndGet()
+        droneGeneration.incrementAndGet()
+        pulseGeneration.incrementAndGet()
+        pendingBedTrack = 0
+        droneLoading = false
+        pulseLoading = false
         handler.removeCallbacks(mixTick)
         runCatching { dronePlayer?.release() }
         runCatching { pulsePlayer?.release() }
@@ -410,16 +663,32 @@ class SoundEffectsManager(context: Context) {
 
     fun release() {
         if (released) return
+        released = true
+        bedGeneration.incrementAndGet()
+        droneGeneration.incrementAndGet()
+        pulseGeneration.incrementAndGet()
+        narrationGeneration.incrementAndGet()
+        pendingBedTrack = 0
+        droneLoading = false
+        pulseLoading = false
+        audioScope.cancel()
         onAppBackgrounded()
         stopNarration()
-        released = true
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(mixTick)
+        handler.removeCallbacks(narrationTick)
         runCatching { musicPlayer?.release() }
         musicPlayer = null
+        runCatching { releasePrevious() }
         runCatching { dronePlayer?.release() }
         dronePlayer = null
+        runCatching { pulsePlayer?.release() }
+        pulsePlayer = null
         runCatching { soundPool?.release() }
         soundPool = null
+        loadedSoundIds.clear()
+        cueToSoundId.clear()
+        tacticalIds.clear()
+        namedToSoundId.clear()
     }
 
 }
