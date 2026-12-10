@@ -203,15 +203,20 @@ private fun CombatPlanningScreen(
     val planPreview = remember(combat, currentPlan) {
         remote?.data?.preview ?: GameEngine.preview(combat, currentPlan)
     }
-    fun cardOptions(stack: HandStack): CardActionEvaluation = remote?.data?.cardEvaluations?.firstOrNull {
-        stack.containsPhysicalId(it.physicalCardId)
-    } ?: if (remote == null) PlanAssistanceRules.evaluateCardOptions(
-        combat,
-        activeHeroId,
-        currentPlan,
-        stack,
-        replacePaidMoveSlot = false
-    ) else error("Servidor não enviou as opções desta carta.")
+    val cardEvaluationCache = remember(combat, activeHeroId, currentPlan, remote?.data) {
+        CombatCardEvaluationCache { stack ->
+            remote?.data?.cardEvaluations?.firstOrNull {
+                stack.containsPhysicalId(it.physicalCardId)
+            } ?: if (remote == null) PlanAssistanceRules.evaluateCardOptions(
+                combat,
+                activeHeroId,
+                currentPlan,
+                stack,
+                replacePaidMoveSlot = false
+            ) else error("Servidor não enviou as opções desta carta.")
+        }
+    }
+    fun cardOptions(stack: HandStack): CardActionEvaluation = cardEvaluationCache.get(stack)
 
     // The engine's own-plan projection gives immediate hand movement/fusion feedback.
     // Enemy HP and the committed state stay unchanged until Lutar.
@@ -248,31 +253,23 @@ private fun CombatPlanningScreen(
     // The Rede meter opens the help on its own tab (Sobrecarga, 0.6.0 Etapa 4).
     var helpOnOverload by remember { mutableStateOf(false) }
     var showLastTurnHistoryModal by remember { mutableStateOf(false) }
-    var cardDrag by remember(combat.turnNumber, activeHeroId) { mutableStateOf<CombatCardDrag?>(null) }
+    val dragSession = remember { CombatDragSessionState() }
+    LaunchedEffect(combat.turnNumber, activeHeroId) {
+        dragSession.clear()
+    }
     LaunchedEffect(planningHand) {
-        val activeDrag = cardDrag
-        if (activeDrag != null && planningHand.none { it.containsPhysicalId(activeDrag.physicalId) }) {
-            cardDrag = null
+        dragSession.clearDragIfMissing(planningHand)
+    }
+    LaunchedEffect(combat, currentPlan) {
+        if (dragSession.cardDrag != null) {
+            dragSession.cardDrag = null
         }
     }
     var movePlacement by remember(combat.turnNumber, activeHeroId) { mutableStateOf<CombatMovePlacement?>(null) }
     var targetSlot by remember(combat.turnNumber, activeHeroId) { mutableStateOf<Int?>(null) }
-    var dragGeometry by remember { mutableStateOf<Map<String, Rect>>(emptyMap()) }
-    var releasedDrag by remember(combat.turnNumber, activeHeroId) { mutableStateOf<Pair<CombatCardDrag, Offset>?>(null) }
-    var releaseAccepted by remember { mutableStateOf(false) }
-    val releaseMotion = remember { Animatable(1f) }
-    LaunchedEffect(releasedDrag, reduced) {
-        if (releasedDrag != null) {
-            releaseMotion.snapTo(0f)
-            if (!reduced) releaseMotion.animateTo(1f, tween(190))
-            else releaseMotion.snapTo(1f)
-            releasedDrag = null
-        }
-    }
-    val targetBounds = remember { mutableStateMapOf<String, Rect>() }
-    val cardBounds = remember { mutableStateMapOf<String, Rect>() }
     val dragHitSlopPx = with(LocalDensity.current) { 26.dp.toPx() }
-    val draggedStack = cardDrag?.physicalId?.let { id -> planningStack(id) }
+    val draggedPhysicalId = dragSession.draggedPhysicalId
+    val draggedStack = draggedPhysicalId?.let { id -> planningStack(id) }
     val highlightedStack = draggedStack ?: selectedPhysicalCardId?.let(::planningStack)
     val partnerArmed = highlightedStack != null && (highlightedStack.primaryPhysicalId in synergyHints ||
         highlightedStack.cardType == CardType.BRIDGE && highlightedStack.members.any { it.owner == partnerHeroId })
@@ -283,8 +280,11 @@ private fun CombatPlanningScreen(
             else -> Color(0xFF83EBFF)
         }
     }
-    val draggedOptions = remember(combat, currentPlan, draggedStack) {
-        draggedStack?.let { cardOptions(it) }
+    val draggedOptions = remember(cardEvaluationCache, draggedStack) {
+        draggedStack?.let(cardEvaluationCache::get)
+    }
+    val highlightedOptions = remember(cardEvaluationCache, highlightedStack) {
+        highlightedStack?.let(cardEvaluationCache::get)
     }
     val validDragDestinations = remember(combat, currentPlan, draggedStack, draggedOptions, activeHeroId, rules) {
         if (draggedStack == null || draggedOptions == null) null
@@ -302,24 +302,51 @@ private fun CombatPlanningScreen(
             }
         }
     }
-    val hoveredDrop = cardDrag?.let { drag ->
-        findCombatDropDestination(
-            pointer = drag.pointerPosition,
-            sourcePhysicalId = drag.physicalId,
-            hand = planningHand,
-            targetBounds = targetBounds,
-            cardBounds = dragGeometry.ifEmpty { cardBounds },
-            enemyPaintOrder = enemyPaintOrder(combat.enemies),
-            hitSlopPx = dragHitSlopPx,
-            arenaBounds = targetBounds["arena"],
-            validDestinations = validDragDestinations
-        )
+    val enemyOrder = remember(combat.enemies) { enemyPaintOrder(combat.enemies) }
+    val hoveredDrop by remember(dragSession, planningHand, enemyOrder, dragHitSlopPx, validDragDestinations) {
+        derivedStateOf {
+            dragSession.cardDrag?.let { drag ->
+                dragSession.resolveDropDestination(
+                    drag = drag,
+                    planningHand = planningHand,
+                    enemyPaintOrder = enemyOrder,
+                    hitSlopPx = dragHitSlopPx,
+                    validDragDestinations = validDragDestinations
+                )
+            }
+        }
     }
-    val hoverValid = hoveredDrop?.let { drop ->
-        draggedStack?.let { stack -> draggedOptions?.let { options ->
-            legalCombatDragChoices(stack, options, drop, currentPlan, activeHeroId, rules).isNotEmpty()
-        } }
-    } == true
+    val hoverValid by remember(draggedStack, draggedOptions, currentPlan, activeHeroId, rules, dragSession, planningHand, enemyOrder, dragHitSlopPx, validDragDestinations) {
+        derivedStateOf {
+            hoveredDrop?.let { drop ->
+                draggedStack?.let { stack -> draggedOptions?.let { options ->
+                    legalCombatDragChoices(stack, options, drop, currentPlan, activeHeroId, rules).isNotEmpty()
+                } }
+            } == true
+        }
+    }
+    val selectableEnemyIds = remember(combat, currentPlan, highlightedStack, highlightedOptions, activeHeroId, rules) {
+        if (highlightedStack == null || highlightedOptions == null) emptySet()
+        else highlightedOptions.enemyTargetPreviews.mapNotNull { preview ->
+            val target = CombatDropDestination.Enemy(preview.enemyId)
+            preview.enemyId.takeIf {
+                legalCombatDragChoices(highlightedStack, highlightedOptions, target, currentPlan, activeHeroId, rules).isNotEmpty()
+            }
+        }.toSet()
+    }
+    val selectableHeroIds = remember(combat, currentPlan, highlightedStack, highlightedOptions, activeHeroId, rules) {
+        if (highlightedStack == null || highlightedOptions == null) emptySet()
+        else listOf(activeHeroId, partnerHeroId).filter { hero ->
+            legalCombatDragChoices(
+                highlightedStack,
+                highlightedOptions,
+                if (hero == activeHeroId) CombatDropDestination.Self else CombatDropDestination.Partner,
+                currentPlan,
+                activeHeroId,
+                rules
+            ).isNotEmpty()
+        }.toSet()
+    }
 
     // 1. In Local Duo mode, if awaitingPassDeviceScreen is true and combat is in PLANNING, show PassDeviceScreen
     if (adventure.mode == GameMode.LOCAL_DUO &&
@@ -460,10 +487,14 @@ private fun CombatPlanningScreen(
         selectedPhysicalCardId = null
         showFullCardDetails = false
     }
-    val placementOptions = movePlacement?.let { placement -> planningStack(placement.physicalId)?.let {
-        val options = cardOptions(it)
-        if (placement.verb == ActionVerb.PAID_MOVE) paidDestinations(options) else options.moveDestinations
-    } }.orEmpty()
+    val placementOptions = remember(cardEvaluationCache, movePlacement, planningHand) {
+        movePlacement?.let { placement ->
+            planningStack(placement.physicalId)?.let {
+                val options = cardOptions(it)
+                if (placement.verb == ActionVerb.PAID_MOVE) paidDestinations(options) else options.moveDestinations
+            }
+        }.orEmpty()
+    }
 
     val arenaMotionRunning = sceneActive && !showLastTurnHistoryModal && !showCombatOptionsModal && !showFullCardDetails &&
         !showPlanReviewModal && !showUltimateModal && !showGameplayGuide && !showPartnerPanelExpanded && !showPingsModal
@@ -558,7 +589,7 @@ private fun CombatPlanningScreen(
                     ambient = world.assets.ambientParticleStyle(backgroundRes),
                     backdropRes = backgroundRes, dioramaPlan = dioramaPlan, draggedElement = draggedElement, partnerArmed = partnerArmed,
                     playEnemyArrival = newEncounter && boss == null,
-                    onEnemyBounds = { id, bounds -> targetBounds["enemy:$id"] = bounds },
+                    onEnemyBounds = { id, bounds -> dragSession.targetBounds["enemy:$id"] = bounds },
                     highlightedEnemyId = (hoveredDrop as? CombatDropDestination.Enemy)?.instanceId,
                     isValidHover = hoverValid,
                     highlightedHeroId = when (hoveredDrop) {
@@ -566,32 +597,13 @@ private fun CombatPlanningScreen(
                         CombatDropDestination.Partner -> partnerHeroId
                         else -> null
                     },
-                    selectableEnemyIds = (cardDrag?.physicalId ?: selectedPhysicalCardId)?.let { id ->
-                        planningStack(id)?.let { stack ->
-                            val options = cardOptions(stack)
-                            options.enemyTargetPreviews.mapNotNull { preview ->
-                                val target = CombatDropDestination.Enemy(preview.enemyId)
-                                preview.enemyId.takeIf {
-                                    legalCombatDragChoices(stack, options, target, currentPlan, activeHeroId, rules).isNotEmpty()
-                                }
-                            }.toSet()
-                        }
-                    }.orEmpty(),
-                    selectableHeroIds = (cardDrag?.physicalId ?: selectedPhysicalCardId)?.let { id ->
-                        planningStack(id)?.let { stack ->
-                            val options = cardOptions(stack)
-                            listOf(activeHeroId, partnerHeroId).filter { hero ->
-                                legalCombatDragChoices(stack, options,
-                                    if (hero == activeHeroId) CombatDropDestination.Self else CombatDropDestination.Partner,
-                                    currentPlan, activeHeroId, rules).isNotEmpty()
-                            }.toSet()
-                        }
-                    }.orEmpty(),
+                    selectableEnemyIds = selectableEnemyIds,
+                    selectableHeroIds = selectableHeroIds,
                     onHeroBounds = { key, bounds ->
                         val padV = 14f * (bounds.height / 48f).coerceAtLeast(1f)
-                        targetBounds[key] = Rect(bounds.left, bounds.top - padV, bounds.right, bounds.bottom + padV * 0.5f)
+                        dragSession.targetBounds[key] = Rect(bounds.left, bounds.top - padV, bounds.right, bounds.bottom + padV * 0.5f)
                     },
-                    onArenaBounds = { bounds -> targetBounds["arena"] = bounds },
+                    onArenaBounds = { bounds -> dragSession.targetBounds["arena"] = bounds },
                     onEnemyClick = { chooseQuickTarget(CombatDropDestination.Enemy(it)) },
                     onHeroClick = { id ->
                         if (selectedPhysicalCardId != null) chooseQuickTarget(if (id == activeHeroId) CombatDropDestination.Self else CombatDropDestination.Partner)
@@ -653,7 +665,7 @@ private fun CombatPlanningScreen(
                                 FirstMatchTipPrompt(nextCombatTip(uiState, projected)?.takeIf { it != tip }, viewModel::acknowledgeFirstMatchTip,
                                     viewModel::dismissFirstMatchTips, compact = true)
                             },
-                            onMoveBounds = { targetBounds["slot:-1"] = it },
+                            onMoveBounds = { dragSession.targetBounds["slot:-1"] = it },
                             onDetails = { showFullCardDetails = true },
                             onCancel = { selectedPhysicalCardId = null; movePlacement = null; targetSlot = null },
                             placementActive = movePlacement != null,
@@ -686,7 +698,7 @@ private fun CombatPlanningScreen(
                     onMove = { chooseQuickTarget(CombatDropDestination.Slot(-1)) },
                     onClearMove = { viewModel.clearFreeMoveAction() },
                     onClearSlot = { viewModel.clearPaidSlot(it) },
-                    onMoveBounds = { targetBounds["slot:-1"] = it }
+                    onMoveBounds = { dragSession.targetBounds["slot:-1"] = it }
                 )
 
                 // Hand: Overlapping 6-Card Fan (or Accessible List if toggled)
@@ -713,7 +725,7 @@ private fun CombatPlanningScreen(
                         synergyHints = synergyHints
                     )
                 } else {
-                    Box(modifier = Modifier.testTag("combat-hand").onGloballyPositioned { targetBounds["hand"] = it.boundsInRoot() }) {
+                    Box(modifier = Modifier.testTag("combat-hand").onGloballyPositioned { dragSession.targetBounds["hand"] = it.boundsInRoot() }) {
                         OverlappingSixCardFanHand(
                             hand = planningHand,
                             rules = rules,
@@ -722,45 +734,36 @@ private fun CombatPlanningScreen(
                             selectedCardIndex = inspectedCardIndex,
                             reducedMotionEnabled = reduced,
                             motionRunning = arenaMotionRunning,
-                            draggedPhysicalId = cardDrag?.physicalId,
+                            draggedPhysicalId = draggedPhysicalId,
                             hovered = hoveredDrop,
                             hoverValid = hoverValid,
-                            onCardBounds = { id, bounds -> cardBounds[id] = bounds },
+                            onCardBounds = { id, bounds -> dragSession.cardBounds[id] = bounds },
                             onDragStart = { id, bounds, pointer ->
-                                releasedDrag = null
                                 // A fresh gesture never inherits an unfinished target/slot.
                                 targetSlot = null
                                 movePlacement = null
                                 selectedPhysicalCardId = null
                                 showFullCardDetails = false
-                                dragGeometry = cardBounds.toMap()
-                                cardDrag = CombatCardDrag(id, bounds, pointer)
+                                dragSession.startDrag(id, bounds, pointer)
                                 onPlaySoundCue(PlaybackSoundCue.SELECT)
                             },
                             onDragDelta = { id, pointer, timeMs ->
-                                cardDrag?.takeIf { it.physicalId == id }?.let {
-                                    cardDrag = it.follow(pointer, timeMs)
-                                }
+                                dragSession.updateDrag(id, pointer, timeMs)
                             },
                             onDragEnd = { id ->
-                                cardDrag?.takeIf { it.physicalId == id }?.let { drag ->
-                                    var destinationPoint = drag.sourceBounds.topLeft
+                                val activeDrag = dragSession.cardDrag?.takeIf { it.physicalId == id }
+                                if (activeDrag != null) {
+                                    var destinationPoint = activeDrag.sourceBounds.topLeft
                                     var accepted = false
-                                    val target = findCombatDropDestination(
-                                        pointer = drag.pointerPosition,
-                                        sourcePhysicalId = id,
-                                        hand = planningHand,
-                                        targetBounds = targetBounds,
-                                        cardBounds = dragGeometry.ifEmpty { cardBounds },
-                                        enemyPaintOrder = enemyPaintOrder(combat.enemies),
+                                    val target = dragSession.resolveDropDestination(
+                                        drag = activeDrag,
+                                        planningHand = planningHand,
+                                        enemyPaintOrder = enemyOrder,
                                         hitSlopPx = dragHitSlopPx,
-                                        arenaBounds = targetBounds["arena"],
-                                        validDestinations = validDragDestinations
+                                        validDragDestinations = validDragDestinations
                                     )
                                     val stack = planningStack(id)
-                                    val options = stack?.let {
-                                        cardOptions(it)
-                                    }
+                                    val options = stack?.let(::cardOptions)
                                     if (stack != null && options != null) {
                                         val choices = directCombatDragChoices(legalCombatDragChoices(stack, options, target, currentPlan, activeHeroId, rules), target, options)
                                         when (choices.size) {
@@ -770,8 +773,8 @@ private fun CombatPlanningScreen(
                                                 if (accepted && command is CombatDragCommand.Plan) {
                                                     val slot = if (command.action.verb == ActionVerb.FREE_MOVE) -1
                                                         else command.slotIndex ?: currentPlan.normalizedPaidActions().indexOfFirst { it.verb == ActionVerb.PASS }
-                                                    targetBounds["slot:$slot"]?.let { bounds ->
-                                                        destinationPoint = bounds.center - Offset(drag.sourceBounds.width / 2, drag.sourceBounds.height / 2)
+                                                    dragSession.targetBounds["slot:$slot"]?.let { bounds ->
+                                                        destinationPoint = bounds.center - Offset(activeDrag.sourceBounds.width / 2, activeDrag.sourceBounds.height / 2)
                                                     }
                                                 }
                                             }
@@ -779,14 +782,13 @@ private fun CombatPlanningScreen(
                                             else -> { selectedPhysicalCardId = id; targetSlot = null }
                                         }
                                     }
-                                    releaseAccepted = accepted
-                                    releasedDrag = drag to destinationPoint
+                                    dragSession.finishDrag(activeDrag, destinationPoint, accepted)
+                                } else {
+                                    dragSession.cardDrag = null
                                 }
-                                cardDrag = null
                             },
                             onDragCancel = {
-                                cardDrag?.let { releasedDrag = it to it.sourceBounds.topLeft; releaseAccepted = false }
-                                cardDrag = null
+                                dragSession.cancelDrag()
                             },
                             onCardClick = ::selectHandCard,
                             movePlacement = movePlacement,
@@ -828,115 +830,21 @@ private fun CombatPlanningScreen(
 
         // The original card stays in its logical hand position while this visual copy follows
         // the finger above every HUD layer. The engine is only called after a legal drop.
-        val visualDrag = cardDrag ?: releasedDrag?.first
-        val visualStack = visualDrag?.let { planningStack(it.physicalId) }
-        val inArenaDuringDrag = cardDrag != null && cardDrag!!.pointerPosition.y < (targetBounds["hand"]?.top ?: Float.MAX_VALUE)
-        val dragScale by animateFloatAsState(
-            when {
-                reduced || cardDrag == null -> 1f
-                inArenaDuringDrag && hoverValid -> 0.76f
-                hoverValid -> 1.04f
-                else -> 1.02f
-            },
-            if (reduced) tween(0) else spring(dampingRatio = .70f, stiffness = 620f),
-            label = "drag-lift"
+        CombatDragOverlay(
+            dragSession = dragSession,
+            combat = combat,
+            activeHeroId = activeHeroId,
+            partnerHeroId = partnerHeroId,
+            rules = rules,
+            planningHand = planningHand,
+            planningStack = ::planningStack,
+            hoveredDrop = hoveredDrop,
+            hoverValid = hoverValid,
+            draggedOptions = draggedOptions,
+            reduced = reduced,
+            arenaMotionRunning = arenaMotionRunning,
+            modifier = Modifier.matchParentSize()
         )
-        if (visualDrag != null && visualStack != null && (!reduced || cardDrag != null)) {
-            val drag = visualDrag
-            val density = LocalDensity.current
-            val fingerOffsetY = if (inArenaDuringDrag && !reduced) with(density) { (-28).dp.toPx() } else 0f
-            val from = drag.sourceBounds.topLeft + drag.displacement + Offset(0f, fingerOffsetY)
-            val position = if (cardDrag != null) from else from + (releasedDrag!!.second - from) * releaseMotion.value
-            val cardWidth = with(density) { drag.sourceBounds.width.toDp() }
-            val cardHeight = with(density) { drag.sourceBounds.height.toDp() }
-            val pitch = (drag.displacement.y / (96f * density.density)).coerceIn(-1f, 1f)
-            val yaw = (.28f * drag.displacement.x / (84f * density.density) +
-                .72f * drag.horizontalSpeed / (970f * density.density)).coerceIn(-1f, 1f)
-            val lift = if (reduced) .22f else ((kotlin.math.abs(pitch) + kotlin.math.abs(yaw) * .25f) * .76f + .24f).coerceAtMost(1f)
-            val readyEdge = if (cardDrag != null) hoverValid else releaseAccepted
-            if (cardDrag != null) {
-                val aim = combatAimPoint(hoveredDrop.takeIf { hoverValid }, targetBounds, dragGeometry, drag.pointerPosition)
-                CombatDragAim(drag.sourceBounds.center, aim, hoverValid, reduced,
-                    if (hoverValid) heroSignature(activeHeroId).tint else world.secondary, Modifier.matchParentSize().zIndex(99f))
-            }
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            position.x.roundToInt(), position.y.roundToInt()
-                        )
-                    }
-                    .size(cardWidth, cardHeight)
-                    .dragCardShadow(lift) { if (cardDrag != null) 1f else 1f - releaseMotion.value }
-                    .testTag("dragging-card")
-                    .zIndex(100f)
-            ) {
-                if (!reduced && cardDrag != null) {
-                    val tint = heroSignature(activeHeroId).tint
-                    Canvas(Modifier.matchParentSize()) {
-                        val tip = Offset(size.width * .5f, size.height * .93f)
-                        for (i in 0..5) {
-                            val fade = 1f - i / 6f
-                            val point = tip + Offset(-yaw * i * 7.dp.toPx() + (i % 3 - 1) * 8.dp.toPx(), i * 4.dp.toPx())
-                            drawLine(tint, point, point + Offset(-yaw * 8.dp.toPx(), 7.dp.toPx()),
-                                2.2.dp.toPx(), alpha = fade * (.16f + .28f * kotlin.math.abs(yaw)))
-                        }
-                    }
-                }
-                FanCardItem(
-                    stack = visualStack,
-                    rules = rules,
-                    positionIndex = planningHand.indexOfFirst { it.containsPhysicalId(drag.physicalId) },
-                    totalCards = planningHand.size,
-                    hasMergeOpportunity = false,
-                    isSelected = false,
-                    plannedBadge = null,
-                    cardWidth = cardWidth,
-                    cardHeight = cardHeight,
-                    modifier = Modifier.graphicsLayer {
-                        cameraDistance = 200.dp.toPx()
-                        if (!reduced && arenaMotionRunning) {
-                            rotationX = -pitch * 8f
-                            rotationY = yaw * 16f
-                            rotationZ = yaw * 4f
-                        }
-                        if (cardDrag == null) {
-                            alpha = 1f - releaseMotion.value
-                            scaleX = if (releaseAccepted) 1f - .3f * releaseMotion.value else 1f
-                            scaleY = scaleX
-                        } else {
-                            scaleX = dragScale
-                            scaleY = dragScale
-                            alpha = if (inArenaDuringDrag && hoverValid) 0.86f else 1f
-                        }
-                    }.dragCardEdge(if (readyEdge) world.accent else world.secondary, readyEdge)
-                )
-            }
-            val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
-            val hoverText = if (hoverValid) when (val destination = hoveredDrop) {
-                is CombatDropDestination.Hand -> {
-                    val mergeOpt = draggedOptions?.let { opts ->
-                        (opts.moveDestinations + paidDestinations(opts)).firstOrNull {
-                            it.moveTarget == destination.target && it.triggersMerge
-                        }
-                    }
-                    mergeOpt?.resultingMergeRank?.let { "Fusão · ${it.displayName}" } ?: "Mover"
-                }
-                is CombatDropDestination.Slot -> if (destination.index == -1) "Mover grátis" else "Ação ${destination.index + 1}"
-                is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}"
-                CombatDropDestination.Self -> "Proteger · ${activeHeroId.displayName}"
-                CombatDropDestination.Partner -> "Apoiar · ${partnerHeroId.displayName}"
-                else -> null
-            } else null
-            if (cardDrag != null && hoverText != null) GameSurface(
-                color = world.outline,
-                shape = GameShapes.Panel,
-                border = BorderStroke(1.5.dp, world.accent),
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp).zIndex(101f)
-            ) {
-                Text(hoverText, color = world.text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
-            }
-        }
 
         if (showPartnerPanelExpanded) Dialog(onDismissRequest = { showPartnerPanelExpanded = false }) {
             ExcludeDialogFromScrollCapture()
@@ -1205,6 +1113,166 @@ private fun CombatPlanningScreen(
                     viewModel.restartEntireAdventure()
                 }
             )
+        }
+    }
+}
+
+@Composable
+internal fun CombatDragOverlay(
+    dragSession: CombatDragSessionState,
+    combat: CombatState,
+    activeHeroId: HeroId,
+    partnerHeroId: HeroId,
+    rules: RulesetConfig,
+    planningHand: List<HandStack>,
+    planningStack: (String) -> HandStack?,
+    hoveredDrop: CombatDropDestination?,
+    hoverValid: Boolean,
+    draggedOptions: CardActionEvaluation?,
+    reduced: Boolean,
+    arenaMotionRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val world = LocalWorldVisualTheme.current
+    LaunchedEffect(dragSession.releasedDrag, reduced) {
+        if (dragSession.releasedDrag != null) {
+            dragSession.releaseMotion.snapTo(0f)
+            if (!reduced) dragSession.releaseMotion.animateTo(1f, tween(190))
+            else dragSession.releaseMotion.snapTo(1f)
+            dragSession.releasedDrag = null
+        }
+    }
+
+    val isDragging = dragSession.isDragging
+    val inArenaDuringDrag = dragSession.inArenaDuringDrag
+    val dragScaleState = animateFloatAsState(
+        when {
+            reduced || !isDragging -> 1f
+            inArenaDuringDrag && hoverValid -> 0.76f
+            hoverValid -> 1.04f
+            else -> 1.02f
+        },
+        if (reduced) tween(0) else spring(dampingRatio = .70f, stiffness = 620f),
+        label = "drag-lift"
+    )
+    val physicalId = dragSession.visualDragPhysicalId ?: return
+    val sourceBounds = dragSession.visualDragSourceBounds ?: return
+    val visualStack = planningStack(physicalId) ?: return
+    if (reduced && !isDragging) return
+
+    val density = LocalDensity.current
+    val cardWidth = with(density) { sourceBounds.width.toDp() }
+    val cardHeight = with(density) { sourceBounds.height.toDp() }
+    val readyEdge = if (isDragging) hoverValid else dragSession.releaseAccepted
+    val positionIndex = planningHand.indexOfFirst { it.containsPhysicalId(physicalId) }
+
+    Box(modifier) {
+        if (isDragging) {
+            CombatDragAim(
+                start = sourceBounds.center,
+                endProvider = {
+                    val pointer = dragSession.cardDrag?.pointerPosition ?: sourceBounds.center
+                    combatAimPoint(hoveredDrop.takeIf { hoverValid }, dragSession.targetBounds, dragSession.dragGeometry, pointer)
+                },
+                valid = hoverValid,
+                reduced = reduced,
+                tint = if (hoverValid) heroSignature(activeHeroId).tint else world.secondary,
+                modifier = Modifier.matchParentSize().zIndex(99f)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .offset {
+                    val activeDrag = dragSession.cardDrag
+                    val release = dragSession.releasedDrag
+                    val drag = activeDrag ?: release?.first ?: return@offset IntOffset.Zero
+                    val fingerOffsetY = if (dragSession.inArenaDuringDrag && !reduced) (-28).dp.toPx() else 0f
+                    val from = drag.sourceBounds.topLeft + drag.displacement + Offset(0f, fingerOffsetY)
+                    val position = if (activeDrag != null) from else from + (release!!.second - from) * dragSession.releaseMotion.value
+                    IntOffset(position.x.roundToInt(), position.y.roundToInt())
+                }
+                .size(cardWidth, cardHeight)
+                .dragCardShadow(
+                    lift = {
+                        val drag = dragSession.cardDrag ?: dragSession.releasedDrag?.first
+                        if (drag != null) dragCardLift(drag, density.density, reduced) else .22f
+                    },
+                    opacity = { if (dragSession.cardDrag != null) 1f else 1f - dragSession.releaseMotion.value }
+                )
+                .testTag("dragging-card")
+                .zIndex(100f)
+        ) {
+            if (!reduced && isDragging) {
+                val tint = heroSignature(activeHeroId).tint
+                Canvas(Modifier.matchParentSize()) {
+                    val drag = dragSession.cardDrag ?: return@Canvas
+                    val yaw = dragTiltYaw(drag, this.density)
+                    val tip = Offset(size.width * .5f, size.height * .93f)
+                    for (i in 0..5) {
+                        val fade = 1f - i / 6f
+                        val point = tip + Offset(-yaw * i * 7.dp.toPx() + (i % 3 - 1) * 8.dp.toPx(), i * 4.dp.toPx())
+                        drawLine(tint, point, point + Offset(-yaw * 8.dp.toPx(), 7.dp.toPx()),
+                            2.2.dp.toPx(), alpha = fade * (.16f + .28f * kotlin.math.abs(yaw)))
+                    }
+                }
+            }
+            FanCardItem(
+                stack = visualStack,
+                rules = rules,
+                positionIndex = positionIndex,
+                totalCards = planningHand.size,
+                hasMergeOpportunity = false,
+                isSelected = false,
+                plannedBadge = null,
+                cardWidth = cardWidth,
+                cardHeight = cardHeight,
+                modifier = Modifier.graphicsLayer {
+                    val activeDrag = dragSession.cardDrag
+                    val drag = activeDrag ?: dragSession.releasedDrag?.first
+                    val pitch = if (drag != null) dragTiltPitch(drag, this.density) else 0f
+                    val yaw = if (drag != null) dragTiltYaw(drag, this.density) else 0f
+                    cameraDistance = 200.dp.toPx()
+                    if (!reduced && arenaMotionRunning) {
+                        rotationX = -pitch * 8f
+                        rotationY = yaw * 16f
+                        rotationZ = yaw * 4f
+                    }
+                    if (activeDrag == null) {
+                        val progress = dragSession.releaseMotion.value
+                        alpha = 1f - progress
+                        scaleX = if (dragSession.releaseAccepted) 1f - .3f * progress else 1f
+                        scaleY = scaleX
+                    } else {
+                        scaleX = dragScaleState.value
+                        scaleY = dragScaleState.value
+                        alpha = if (dragSession.inArenaDuringDrag && hoverValid) 0.86f else 1f
+                    }
+                }.dragCardEdge(if (readyEdge) world.accent else world.secondary, readyEdge)
+            )
+        }
+        val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
+        val hoverText = if (hoverValid) when (val destination = hoveredDrop) {
+            is CombatDropDestination.Hand -> {
+                val mergeOpt = draggedOptions?.let { opts ->
+                    (opts.moveDestinations + paidDestinations(opts)).firstOrNull {
+                        it.moveTarget == destination.target && it.triggersMerge
+                    }
+                }
+                mergeOpt?.resultingMergeRank?.let { "Fusão · ${it.displayName}" } ?: "Mover"
+            }
+            is CombatDropDestination.Slot -> if (destination.index == -1) "Mover grátis" else "Ação ${destination.index + 1}"
+            is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}"
+            CombatDropDestination.Self -> "Proteger · ${activeHeroId.displayName}"
+            CombatDropDestination.Partner -> "Apoiar · ${partnerHeroId.displayName}"
+            else -> null
+        } else null
+        if (isDragging && hoverText != null) GameSurface(
+            color = world.outline,
+            shape = GameShapes.Panel,
+            border = BorderStroke(1.5.dp, world.accent),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp).zIndex(101f)
+        ) {
+            Text(hoverText, color = world.text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
         }
     }
 }

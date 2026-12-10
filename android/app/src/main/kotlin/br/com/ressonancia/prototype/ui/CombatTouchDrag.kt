@@ -3,7 +3,13 @@ package br.com.ressonancia.prototype.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,6 +56,116 @@ internal data class CombatCardDrag(
     }
 }
 
+/**
+ * Scoped drag state holder for [CombatPlanningScreen]. High-frequency pointer and release
+ * animation state stays isolated here while discrete signals are exposed via [derivedStateOf]
+ * so sibling combat sections do not recompose on pointer moves or release frames.
+ */
+@Stable
+internal class CombatDragSessionState(
+    val releaseMotion: Animatable<Float, AnimationVector1D> = Animatable(1f)
+) {
+    var cardDrag by mutableStateOf<CombatCardDrag?>(null)
+    var releasedDrag by mutableStateOf<Pair<CombatCardDrag, Offset>?>(null)
+    var releaseAccepted by mutableStateOf(false)
+    var dragGeometry by mutableStateOf<Map<String, Rect>>(emptyMap())
+    val targetBounds = mutableStateMapOf<String, Rect>()
+    val cardBounds = mutableStateMapOf<String, Rect>()
+
+    val draggedPhysicalId: String? by derivedStateOf { cardDrag?.physicalId }
+    val visualDragPhysicalId: String? by derivedStateOf { (cardDrag ?: releasedDrag?.first)?.physicalId }
+    val visualDragSourceBounds: Rect? by derivedStateOf { (cardDrag ?: releasedDrag?.first)?.sourceBounds }
+    val isDragging: Boolean by derivedStateOf { cardDrag != null }
+    val inArenaDuringDrag: Boolean by derivedStateOf {
+        val drag = cardDrag
+        drag != null && drag.pointerPosition.y < (targetBounds["hand"]?.top ?: Float.MAX_VALUE)
+    }
+
+    fun startDrag(physicalId: String, sourceBounds: Rect, pointerStart: Offset) {
+        releasedDrag = null
+        releaseAccepted = false
+        dragGeometry = cardBounds.toMap()
+        cardDrag = CombatCardDrag(physicalId, sourceBounds, pointerStart)
+    }
+
+    fun updateDrag(physicalId: String, pointerInRoot: Offset, timeMs: Long? = null) {
+        cardDrag?.takeIf { it.physicalId == physicalId }?.let {
+            cardDrag = it.follow(pointerInRoot, timeMs)
+        }
+    }
+
+    fun finishDrag(drag: CombatCardDrag, destinationPoint: Offset, accepted: Boolean) {
+        releaseAccepted = accepted
+        releasedDrag = drag to destinationPoint
+        cardDrag = null
+    }
+
+    fun cancelDrag() {
+        cardDrag?.let {
+            releasedDrag = it to it.sourceBounds.topLeft
+            releaseAccepted = false
+        }
+        cardDrag = null
+    }
+
+    fun clear() {
+        cardDrag = null
+        releasedDrag = null
+        releaseAccepted = false
+        dragGeometry = emptyMap()
+    }
+
+    fun clearDragIfMissing(planningHand: List<HandStack>) {
+        val activeDrag = cardDrag
+        if (activeDrag != null && planningHand.none { it.containsPhysicalId(activeDrag.physicalId) }) {
+            cardDrag = null
+        }
+    }
+
+    fun resolveDropDestination(
+        drag: CombatCardDrag,
+        planningHand: List<HandStack>,
+        enemyPaintOrder: List<String>,
+        hitSlopPx: Float,
+        validDragDestinations: Set<CombatDropDestination>?
+    ): CombatDropDestination = findCombatDropDestination(
+        pointer = drag.pointerPosition,
+        sourcePhysicalId = drag.physicalId,
+        hand = planningHand,
+        targetBounds = targetBounds,
+        cardBounds = dragGeometry.ifEmpty { cardBounds },
+        enemyPaintOrder = enemyPaintOrder,
+        hitSlopPx = hitSlopPx,
+        arenaBounds = targetBounds["arena"],
+        validDestinations = validDragDestinations
+    )
+}
+
+/** Per-physical-card memoization cache for synchronous card option evaluations within a turn plan snapshot. */
+@Stable
+internal class CombatCardEvaluationCache(
+    private val evaluator: (HandStack) -> CardActionEvaluation
+) {
+    private val cache = HashMap<String, CardActionEvaluation>()
+
+    fun get(stack: HandStack): CardActionEvaluation =
+        cache.getOrPut(stack.primaryPhysicalId) { evaluator(stack) }
+}
+
+internal fun dragTiltPitch(drag: CombatCardDrag, density: Float): Float =
+    (drag.displacement.y / (96f * density)).coerceIn(-1f, 1f)
+
+internal fun dragTiltYaw(drag: CombatCardDrag, density: Float): Float =
+    (.28f * drag.displacement.x / (84f * density) +
+        .72f * drag.horizontalSpeed / (970f * density)).coerceIn(-1f, 1f)
+
+internal fun dragCardLift(drag: CombatCardDrag, density: Float, reduced: Boolean): Float {
+    if (reduced) return .22f
+    val pitch = dragTiltPitch(drag, density)
+    val yaw = dragTiltYaw(drag, density)
+    return ((abs(pitch) + abs(yaw) * .25f) * .76f + .24f).coerceAtMost(1f)
+}
+
 internal sealed interface CombatDropDestination {
     data class Hand(val target: MoveTarget) : CombatDropDestination
     data class Slot(val index: Int) : CombatDropDestination // -1 means the free M slot
@@ -78,7 +194,14 @@ internal fun combatAimPoint(
 } ?: pointer
 
 @Composable
-internal fun CombatDragAim(start: Offset, end: Offset, valid: Boolean, reduced: Boolean, tint: Color, modifier: Modifier) {
+internal fun CombatDragAim(
+    start: Offset,
+    endProvider: () -> Offset,
+    valid: Boolean,
+    reduced: Boolean,
+    tint: Color,
+    modifier: Modifier
+) {
     val density = LocalDensity.current.density
     val path = remember { Path() }
     val ribbon = remember { Path() }
@@ -107,6 +230,7 @@ internal fun CombatDragAim(start: Offset, end: Offset, valid: Boolean, reduced: 
     val pulse = if (valid && !reduced) rememberInfiniteTransition(label = "target-ring")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(480), RepeatMode.Reverse), label = "target-ring-light") else null
     Canvas(modifier) {
+        val end = endProvider()
         val delta = end - start
         val dist = delta.getDistance()
         if (dist < 16.dp.toPx()) return@Canvas
@@ -180,17 +304,17 @@ internal fun CombatDragAim(start: Offset, end: Offset, valid: Boolean, reduced: 
 }
 
 /** The cast shadow stays behind the lifted face and is never part of its hit box. */
-internal fun Modifier.dragCardShadow(lift: Float, opacity: () -> Float): Modifier = drawWithCache {
+internal fun Modifier.dragCardShadow(lift: () -> Float, opacity: () -> Float): Modifier = drawWithCache {
     val penumbra = Brush.radialGradient(
         listOf(Color(0xBB100A12), Color(0x8A2A1B17), Color.Transparent), Offset.Zero, 1f
     )
     val contact = Brush.radialGradient(
         listOf(Color(0xD00A080B), Color(0x541B1014), Color.Transparent), Offset.Zero, 1f
     )
-    val spread = lift.coerceIn(0f, 1f)
-    val y = size.height * .92f + (3f + spread * 12f).dp.toPx()
     val x = size.width * .55f
     onDrawBehind {
+        val spread = lift().coerceIn(0f, 1f)
+        val y = size.height * .92f + (3f + spread * 12f).dp.toPx()
         val alpha = opacity().coerceIn(0f, 1f)
         translate(x, y) {
             scale(size.width * (.63f + spread * .12f), size.height * (.25f + .10f * spread), Offset.Zero) {
