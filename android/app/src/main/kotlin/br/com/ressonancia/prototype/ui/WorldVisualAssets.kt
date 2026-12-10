@@ -79,7 +79,11 @@ internal fun worldArtPainter(resource: Int, crop: ArtCrop?, reuseBattleBitmap: B
     if (crop == null) return if (reuseBattleBitmap) battleBitmapPainter(resource) else painterResource(resource)
     val bitmap = if (reuseBattleBitmap) battleBitmapResource(resource) else ImageBitmap.imageResource(resource)
     return remember(bitmap, crop) {
-        BitmapPainter(bitmap, IntOffset(crop.x, crop.y), IntSize(crop.width, crop.height))
+        if (crop.x + crop.width <= bitmap.width && crop.y + crop.height <= bitmap.height) {
+            BitmapPainter(bitmap, IntOffset(crop.x, crop.y), IntSize(crop.width, crop.height))
+        } else {
+            EmptyBattlePainter
+        }
     }
 }
 

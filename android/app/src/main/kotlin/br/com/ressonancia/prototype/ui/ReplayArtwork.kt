@@ -3,7 +3,6 @@ package br.com.ressonancia.prototype.ui
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,23 +52,30 @@ internal fun prepareSavedReplayArtwork(
 }
 
 /** Reuses the replay's smaller card images across the hands, effects and technique banners. */
-internal class ReplayArtwork(private val resources: Resources) {
-    private val images = object : LruCache<Int, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
-    }
+internal class ReplayArtwork internal constructor(
+    private val images: ArtworkCache<Int, Bitmap>,
+    private val decode: (resource: Int) -> Bitmap?
+) {
+    constructor(resources: Resources) : this(
+        images = LruArtworkCache(IMAGE_CACHE_BUDGET_BYTES) { _, value -> value.allocationByteCount },
+        decode = { resource ->
+            BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply {
+                inSampleSize = 2
+                inScaled = false
+            })
+        }
+    )
+
+    private val imageFlight = SingleFlight<Int, Bitmap?>()
 
     fun cachedBitmap(resource: Int): Bitmap? = images.get(resource)
 
-    fun bitmap(resource: Int): Bitmap? {
-        cachedBitmap(resource)?.let { return it }
-        val decoded = BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply {
-            inSampleSize = 2
-            inScaled = false
-        }) ?: return null
-        return synchronized(images) {
-            images.get(resource) ?: decoded.also { images.put(resource, it) }
+    fun bitmap(resource: Int): Bitmap? =
+        imageFlight.execute(resource, cached = { images.get(resource) }) {
+            val decoded = decode(resource) ?: return@execute null
+            images.put(resource, decoded)
+            decoded
         }
-    }
 
     suspend fun prepare(assets: WorldVisualAssets, frames: List<BattleFrame>, cutIns: Collection<TechniqueCutInCue>, viewer: HeroId) {
         val resourceIds = linkedSetOf<Int>()
@@ -95,13 +101,26 @@ internal class ReplayArtwork(private val resources: Resources) {
             bitmap(resource)?.prepareToDraw()
         }
     }
+
+    internal companion object {
+        const val IMAGE_CACHE_BUDGET_BYTES = 24 * 1024 * 1024
+    }
 }
 
 @Composable
 internal fun replayCardArtPainter(resource: Int, crop: ArtCrop?): Painter {
     val artwork = LocalReplayArtwork.current
-    val painter = remember(artwork, resource, crop) {
-        if (crop == null) artwork?.bitmap(resource)?.let { BitmapPainter(it.asImageBitmap()) } else null
+    if (crop != null || artwork == null) return worldArtPainter(resource, crop)
+    val cached = artwork.cachedBitmap(resource)
+    var loaded by remember(artwork, resource) { mutableStateOf(cached) }
+    val resolved = cached ?: loaded
+    if (resolved == null) {
+        LaunchedEffect(artwork, resource) {
+            val decoded = withContext(Dispatchers.IO) { artwork.bitmap(resource) }
+            if (decoded != null) loaded = decoded
+        }
     }
-    return painter ?: worldArtPainter(resource, crop)
+    return remember(resolved) {
+        resolved?.let { BitmapPainter(it.asImageBitmap()) } ?: EmptyBattlePainter
+    }
 }

@@ -110,7 +110,8 @@ fun CombatScreen(
 
     Box(Modifier.fillMaxSize().background(world.background)) {
         BattleSceneBackdrop(backdropRes, backdropLabel, groundBaseline, Modifier.fillMaxSize(),
-            world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan) { backdropCamera.value() }
+            world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan,
+            waitForGroundBaseline = true) { backdropCamera.value() }
         AnimatedContent(
             targetState = pendingPlayback?.resultId,
             transitionSpec = { combatPlaybackTransition(reduced) },
@@ -141,6 +142,7 @@ fun CombatScreen(
                         sharedBackdrop = true,
                         dioramaPlanOverride = dioramaPlan,
                         onBackdropCamera = { backdropCamera.value = it },
+                        onGroundBaseline = { if (isInteractive && groundBaseline == 0f && it > 0f) groundBaseline = it },
                         playbackActive = isInteractive
                     )
                 } else {

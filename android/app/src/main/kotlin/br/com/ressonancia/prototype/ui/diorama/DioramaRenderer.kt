@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -59,8 +63,21 @@ import br.com.ressonancia.prototype.ui.drawEnemyCastShadow
 import br.com.ressonancia.prototype.ui.vfx.SpriteLightShaderHolder
 import android.os.Build
 import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+internal fun resolveDioramaBakeGroundY(
+    groundY: Float,
+    heightPx: Int,
+    waitForGroundBaseline: Boolean
+): Int? {
+    if (waitForGroundBaseline && groundY <= 0f) return null
+    val effectiveGround = if (groundY > 0f) groundY else heightPx * 0.56f
+    return (effectiveGround / 16f).roundToInt() * 16
+}
 
 /**
  * Passada 0 (estática): rasteriza céu, piso contínuo 100% altura, decals e marcos de horizonte 1× por luta
@@ -73,6 +90,7 @@ internal fun DioramaStaticBackdrop(
     groundY: Float,
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = true,
+    waitForGroundBaseline: Boolean = false,
     camera: () -> Offset = { Offset.Zero }
 ) {
     val worldBackground = LocalWorldVisualTheme.current.background
@@ -92,7 +110,15 @@ internal fun DioramaStaticBackdrop(
                 translationX = (3.5f * travel.x).dp.toPx()
             }
     ) {
-        BakedDioramaBackdropCanvas(plan, groundY, worldBackground, resources, artwork, density)
+        BakedDioramaBackdropCanvas(
+            plan = plan,
+            groundY = groundY,
+            worldBackground = worldBackground,
+            resources = resources,
+            artwork = artwork,
+            density = density,
+            waitForGroundBaseline = waitForGroundBaseline
+        )
         HorizonAtmosphere(plan.mood.lighting, null, groundY, 0.72f, reducedMotion)
     }
 }
@@ -104,51 +130,76 @@ private fun BakedDioramaBackdropCanvas(
     worldBackground: Color,
     resources: Resources,
     artwork: BattleArtwork?,
-    density: Float
+    density: Float,
+    waitForGroundBaseline: Boolean = false
 ) {
-    val localHolder = remember { arrayOfNulls<Bitmap>(1) }
-    DisposableEffect(Unit) {
+    var localBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(localBitmap) {
+        val owned = localBitmap
         onDispose {
-            localHolder[0]?.recycle()
-            localHolder[0] = null
+            owned?.recycle()
         }
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.coerceAtLeast(1)
         val heightPx = constraints.maxHeight.coerceAtLeast(1)
-        val quantizedGround = ((if (groundY > 0f) groundY else heightPx * 0.56f) / 16f).roundToInt() * 16
+        val quantizedGround = resolveDioramaBakeGroundY(groundY, heightPx, waitForGroundBaseline)
+        val cacheKey = quantizedGround?.let {
+            "${plan.biome}:${plan.seed}:${plan.template}:${plan.mood}:$widthPx:$heightPx:$it"
+        }
 
-        val baked: ImageBitmap = remember(plan, widthPx, heightPx, quantizedGround, worldBackground, artwork) {
-            val cacheKey = "${plan.biome}:${plan.seed}:${plan.template}:${plan.mood}:$widthPx:$heightPx:$quantizedGround"
-            val bmp = if (artwork != null) {
-                artwork.getOrBakeDiorama(cacheKey) {
-                    bakeStaticBackdropBitmap(
-                        plan = plan,
-                        targetW = widthPx,
-                        targetH = heightPx,
-                        groundYPx = quantizedGround.toFloat(),
-                        resources = resources,
-                        artwork = artwork,
-                        density = density
-                    )
+        val cached = remember(cacheKey, artwork) {
+            cacheKey?.let { artwork?.cachedDiorama(it)?.asImageBitmap() }
+        }
+        var asyncBaked by remember(cacheKey, worldBackground, artwork) { mutableStateOf<ImageBitmap?>(null) }
+        val baked = cached ?: asyncBaked
+
+        LaunchedEffect(cacheKey, worldBackground, artwork, resources, density) {
+            val key = cacheKey ?: return@LaunchedEffect
+            val ground = quantizedGround ?: return@LaunchedEffect
+            if (artwork != null) {
+                if (localBitmap != null) localBitmap = null
+                artwork.cachedDiorama(key)?.let {
+                    asyncBaked = it.asImageBitmap()
+                    return@LaunchedEffect
                 }
+                val bmp = withContext(Dispatchers.Default) {
+                    artwork.getOrBakeDiorama(key) {
+                        bakeStaticBackdropBitmap(
+                            plan = plan,
+                            targetW = widthPx,
+                            targetH = heightPx,
+                            groundYPx = ground.toFloat(),
+                            resources = resources,
+                            artwork = artwork,
+                            density = density
+                        )
+                    }
+                }
+                asyncBaked = bmp.asImageBitmap()
             } else {
-                val created = bakeStaticBackdropBitmap(
-                    plan = plan,
-                    targetW = widthPx,
-                    targetH = heightPx,
-                    groundYPx = quantizedGround.toFloat(),
-                    resources = resources,
-                    artwork = null,
-                    density = density
-                )
-                val prev = localHolder[0]
-                localHolder[0] = created
-                if (prev != null && prev !== created) prev.recycle()
-                created
+                var unownedLocal: Bitmap? = null
+                try {
+                    val created = withContext(Dispatchers.Default) {
+                        bakeStaticBackdropBitmap(
+                            plan = plan,
+                            targetW = widthPx,
+                            targetH = heightPx,
+                            groundYPx = ground.toFloat(),
+                            resources = resources,
+                            artwork = null,
+                            density = density
+                        ).also { unownedLocal = it }
+                    }
+                    localBitmap = created
+                    unownedLocal = null
+                    asyncBaked = created.asImageBitmap()
+                } catch (e: CancellationException) {
+                    unownedLocal?.recycle()
+                    throw e
+                }
             }
-            bmp.asImageBitmap()
         }
 
         val skyTintBrush = remember(plan.mood) {
@@ -167,11 +218,13 @@ private fun BakedDioramaBackdropCanvas(
         }
 
         Canvas(Modifier.fillMaxSize()) {
-            drawImage(
-                image = baked,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-            )
+            if (baked != null) {
+                drawImage(
+                    image = baked,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                )
+            }
             drawRect(skyTintBrush)
             drawRect(floorVignetteBrush)
         }

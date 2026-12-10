@@ -31,6 +31,7 @@ internal fun BattleSceneBackdrop(
     groundFraction: Float = .79f,
     reducedMotion: Boolean = true,
     dioramaPlan: DioramaScenePlan? = null,
+    waitForGroundBaseline: Boolean = false,
     camera: () -> Offset = { Offset.Zero }
 ) {
     if (dioramaPlan != null) {
@@ -40,6 +41,7 @@ internal fun BattleSceneBackdrop(
             groundY = groundY,
             modifier = modifier,
             reducedMotion = reducedMotion,
+            waitForGroundBaseline = waitForGroundBaseline,
             camera = camera
         )
         return

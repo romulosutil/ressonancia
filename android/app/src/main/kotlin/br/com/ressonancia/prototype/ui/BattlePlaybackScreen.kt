@@ -93,6 +93,7 @@ internal fun BattlePlaybackScreen(
     dioramaPlanOverride: DioramaScenePlan? = null,
     playbackActive: Boolean = true,
     onBackdropCamera: ((() -> Offset) -> Unit)? = null,
+    onGroundBaseline: ((Float) -> Unit)? = null,
     autoAdvanceNormalTurns: Boolean = true
 ) {
     val reduced = battleMotionReduced(reducedMotionEnabled, systemAnimationsOff())
@@ -297,7 +298,8 @@ internal fun BattlePlaybackScreen(
                 DioramaSceneComposer.planFor(backdropRes, state.enemies, state.combatId)
             }
             if (!sharedBackdrop) BattleSceneBackdrop(backdropRes, null, groundBaseline, Modifier.fillMaxSize(),
-                world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan, backdropCamera)
+                world.assets.combatGroundFraction(backdropRes), reduced, dioramaPlan,
+                waitForGroundBaseline = true, camera = backdropCamera)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .70f), world.background.copy(alpha = .13f), world.background.copy(alpha = .94f)))))
             PhaseWarmGrade(state.enemies.any { it.isAlive && it.isPhase2 }, Modifier.fillMaxSize(), phaseGradeTintOf(state.enemies))
             arenaThreatTint(state, world.danger)?.let { tint ->
@@ -347,7 +349,12 @@ internal fun BattlePlaybackScreen(
                             progress = displayProgress, playbackMode = !isVictoryComplete,
                             keepPlaybackSlotSpace = autoAdvance,
                             motionRunning = playbackActive && (isPlaying || frame == null) && !showDetails,
-                            onGroundBaseline = { if (!sharedBackdrop && groundBaseline == 0f && it > 0f) groundBaseline = it },
+                            onGroundBaseline = {
+                                if (it > 0f) {
+                                    if (!sharedBackdrop && groundBaseline == 0f) groundBaseline = it
+                                    onGroundBaseline?.invoke(it)
+                                }
+                            },
                             ambient = world.assets.ambientParticleStyle(backdropRes), backdropRes = backdropRes,
                             dioramaPlan = dioramaPlan,
                             slowMotion = cues.slowMotion / speedMultiplier.coerceAtLeast(1),
