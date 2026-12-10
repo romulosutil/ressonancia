@@ -203,24 +203,25 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
                 alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
         }
         if (card.rank == CardRank.GOLD) {
-            Canvas(Modifier.fillMaxSize()) {
+            Spacer(Modifier.fillMaxSize().drawWithCache {
                 val strokeW = (size.width * 0.036f).coerceAtLeast(1.5.dp.toPx())
                 val inset = strokeW * 0.55f
                 val corner = (size.width * 0.06f).coerceAtLeast(3.dp.toPx())
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        listOf(
-                            Color(0x66FFF0A8),
-                            Color(0x38FFD84D),
-                            Color(0x55FFB938)
-                        )
-                    ),
-                    topLeft = Offset(inset, inset),
-                    size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
-                    style = Stroke(width = strokeW)
-                )
-            }
+                val topLeft = Offset(inset, inset)
+                val rectSize = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f))
+                val cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner)
+                val brush = Brush.linearGradient(GoldCardBorderColors)
+                val stroke = Stroke(width = strokeW)
+                onDrawBehind {
+                    drawRoundRect(
+                        brush = brush,
+                        topLeft = topLeft,
+                        size = rectSize,
+                        cornerRadius = cornerRadius,
+                        style = stroke
+                    )
+                }
+            })
         }
         Image(battleBitmapPainter(theme.assets.cardFrameRes),
             if (card.ultimate) "Supremo" else "Rank ${card.rank.displayName}",
@@ -230,7 +231,7 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
         // Outer rim: distinct metal colour per rank so Bronze, Silver and Gold read immediately.
         theme.assets.cardFrameRimRes?.let { rim ->
             Image(battleBitmapPainter(rim), null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                colorFilter = ColorFilter.tint(rankRimColor(card.rank)), modifier = Modifier.fillMaxSize().testTag("card-rim"))
+                colorFilter = rankRimColorFilter(card.rank), modifier = Modifier.fillMaxSize().testTag("card-rim"))
         }
         if (selected) Box(Modifier.fillMaxSize().padding(2.dp).border(2.dp, theme.text, GameShapes.Card)
             .semantics { contentDescription = "Carta selecionada" })
@@ -267,6 +268,27 @@ internal fun rankRimColor(rank: CardRank): Color = when (rank) {
     CardRank.GOLD -> Color(0xFFFFD84D)
 }
 
+private val BronzeRankRimFilter: ColorFilter = ColorFilter.tint(rankRimColor(CardRank.BRONZE))
+private val SilverRankRimFilter: ColorFilter = ColorFilter.tint(rankRimColor(CardRank.SILVER))
+private val GoldRankRimFilter: ColorFilter = ColorFilter.tint(rankRimColor(CardRank.GOLD))
+
+internal fun rankRimColorFilter(rank: CardRank): ColorFilter = when (rank) {
+    CardRank.BRONZE -> BronzeRankRimFilter
+    CardRank.SILVER -> SilverRankRimFilter
+    CardRank.GOLD -> GoldRankRimFilter
+}
+
+private val GoldCardBorderColors = listOf(
+    Color(0x66FFF0A8),
+    Color(0x38FFD84D),
+    Color(0x55FFB938)
+)
+
+private val GoldGemGlowColors = listOf(Color(0x99FFF5B8), Color.Transparent)
+private val GemShadowColor = Color(0xCC0D0E14)
+
+private class GoldGemGlow(val center: Offset, val brush: Brush)
+
 @Composable
 private fun CardRankGems(rank: CardRank, modifier: Modifier = Modifier) {
     val fill = when (rank) {
@@ -279,59 +301,85 @@ private fun CardRankGems(rank: CardRank, modifier: Modifier = Modifier) {
         CardRank.SILVER -> Color(0xFF4D667B)
         CardRank.GOLD -> Color(0xFF8A5800)
     }
-    Canvas(modifier) {
+    Spacer(modifier.drawWithCache {
         val count = rank.stars
         val r = (size.height * 0.44f).coerceAtMost(size.width / 7f).coerceAtLeast(1.5f)
         val step = r * 2.15f
         val startX = size.width - r
         val cy = size.height * 0.5f
-        for (i in 0 until count) {
+        val glowRadius = r * 1.9f
+        val shadowStroke = Stroke(width = (r * 0.45f).coerceAtLeast(1f))
+        val edgeStroke = Stroke(width = (r * 0.22f).coerceAtLeast(0.75f))
+        val diamonds = List(count) { i ->
             val cx = startX - i * step
-            if (rank == CardRank.GOLD) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x99FFF5B8), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = r * 1.9f
-                    ),
-                    radius = r * 1.9f,
-                    center = Offset(cx, cy)
-                )
-            }
-            val diamond = Path().apply {
+            Path().apply {
                 moveTo(cx, cy - r)
                 lineTo(cx + r * 0.85f, cy)
                 lineTo(cx, cy + r)
                 lineTo(cx - r * 0.85f, cy)
                 close()
             }
-            drawPath(diamond, Color(0xCC0D0E14), style = Stroke(width = (r * 0.45f).coerceAtLeast(1f)))
-            drawPath(diamond, fill)
-            drawPath(diamond, edge, style = Stroke(width = (r * 0.22f).coerceAtLeast(0.75f)))
         }
-    }
+        val goldGlows = if (rank == CardRank.GOLD) {
+            List(count) { i ->
+                val center = Offset(startX - i * step, cy)
+                GoldGemGlow(
+                    center = center,
+                    brush = Brush.radialGradient(
+                        GoldGemGlowColors,
+                        center = center,
+                        radius = glowRadius
+                    )
+                )
+            }
+        } else {
+            emptyList()
+        }
+        onDrawBehind {
+            for (i in 0 until count) {
+                if (goldGlows.isNotEmpty()) {
+                    val glow = goldGlows[i]
+                    drawCircle(
+                        brush = glow.brush,
+                        radius = glowRadius,
+                        center = glow.center
+                    )
+                }
+                val diamond = diamonds[i]
+                drawPath(diamond, GemShadowColor, style = shadowStroke)
+                drawPath(diamond, fill)
+                drawPath(diamond, edge, style = edgeStroke)
+            }
+        }
+    })
 }
+
+private val GoldPaintedRankFilter: ColorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    1.14f, .08f, .00f, 0f, 10f,
+    .04f, 1.04f, .00f, 0f, 6f,
+    .00f, .00f, .78f, 0f, -12f,
+    0f, 0f, 0f, 1f, 0f
+)))
+
+private val SilverPaintedRankFilter: ColorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    .24f, .78f, .08f, 0f, -6f,
+    .25f, .82f, .10f, 0f, -6f,
+    .28f, .84f, .16f, 0f, -6f,
+    0f, 0f, 0f, 1f, 0f
+)))
+
+private val BronzePaintedRankFilter: ColorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    .56f, .16f, .04f, 0f, 0f,
+    .12f, .34f, .05f, 0f, -8f,
+    .05f, .10f, .20f, 0f, -8f,
+    0f, 0f, 0f, 1f, 0f
+)))
 
 /** Match distinct metal treatments per rank, filtering only the frame, never the art. */
 internal fun paintedRankFilter(rank: CardRank): ColorFilter = when (rank) {
-    CardRank.GOLD -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-        1.14f, .08f, .00f, 0f, 10f,
-        .04f, 1.04f, .00f, 0f, 6f,
-        .00f, .00f, .78f, 0f, -12f,
-        0f, 0f, 0f, 1f, 0f
-    )))
-    CardRank.SILVER -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-        .24f, .78f, .08f, 0f, -6f,
-        .25f, .82f, .10f, 0f, -6f,
-        .28f, .84f, .16f, 0f, -6f,
-        0f, 0f, 0f, 1f, 0f
-    )))
-    CardRank.BRONZE -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-        .56f, .16f, .04f, 0f, 0f,
-        .12f, .34f, .05f, 0f, -8f,
-        .05f, .10f, .20f, 0f, -8f,
-        0f, 0f, 0f, 1f, 0f
-    )))
+    CardRank.GOLD -> GoldPaintedRankFilter
+    CardRank.SILVER -> SilverPaintedRankFilter
+    CardRank.BRONZE -> BronzePaintedRankFilter
 }
 
 /** Measure live text inside the plaque; font scaling cannot push it into the filigree. */
@@ -342,15 +390,18 @@ private fun FittedCardTitle(title: String, large: Boolean) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bounds = with(density) { Constraints(maxWidth = maxWidth.roundToPx(), maxHeight = maxHeight.roundToPx()) }
-        val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
-        val preferred = if (large) 16 else 12
-        val size = (preferred downTo 3).firstOrNull { value ->
-            !measurer.measure(title, base.copy(fontSize = value.sp, lineHeight = (value * 1.12f).sp),
-                maxLines = 1, softWrap = false, constraints = bounds).hasVisualOverflow
-        } ?: 3
-        Text(title, style = base.copy(fontSize = size.sp, lineHeight = (size * 1.12f).sp), maxLines = 1, softWrap = false,
+        val fittedStyle = remember(title, large, bounds, density, world.text, measurer) {
+            val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+            val preferred = if (large) 16 else 12
+            val size = (preferred downTo 3).firstOrNull { value ->
+                !measurer.measure(title, base.copy(fontSize = value.sp, lineHeight = (value * 1.12f).sp),
+                    maxLines = 1, softWrap = false, constraints = bounds).hasVisualOverflow
+            } ?: 3
+            base.copy(fontSize = size.sp, lineHeight = (size * 1.12f).sp)
+        }
+        Text(title, style = fittedStyle, maxLines = 1, softWrap = false,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().testTag("card-title"))
     }
 }
