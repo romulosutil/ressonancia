@@ -1,6 +1,7 @@
 package br.com.ressonancia.prototype.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import br.com.ressonancia.prototype.BuildConfig
 import br.com.ressonancia.core.adventure.AdventureEngine
 import br.com.ressonancia.core.adventure.JourneyDirector
@@ -42,9 +43,14 @@ import br.com.ressonancia.prototype.persistence.SaveLoadOutcome
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.persistence.SaveSnapshot
 import br.com.ressonancia.prototype.persistence.VictoryProgress
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import java.util.UUID
 
 enum class AppScreen {
@@ -63,6 +69,7 @@ enum class AppScreen {
 
 data class RessonanciaUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
+    val isStartupLoading: Boolean = false,
     val hasValidSave: Boolean = false,
     val incompatibleSaveNotice: String? = null,
     val salvagedReportFromIncompatibleSave: PlaytestReport? = null,
@@ -220,44 +227,120 @@ class RessonanciaViewModel(
     private val seedGenerator: () -> Long = ::defaultRandomSeed,
     /** Em release (`false`), trava o app no recorte do Teste Fechado #1; em debug (`true`), permite alternar regras e seeds. */
     private val debugToolsEnabled: Boolean = BuildConfig.DEBUG,
+    /** When non-null, offloads cold-start disk I/O and recovery to this dispatcher; null keeps init synchronous for JVM tests. */
+    private val startupIoDispatcher: CoroutineDispatcher? = null,
     /** Last, so the tests' trailing lambda (`RessonanciaViewModel(repo) { clock }`) stays the clock. */
     private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(RessonanciaUiState())
+    private data class StartupHydration(
+        val uiState: RessonanciaUiState,
+        val collectionLoad: CollectionLoad,
+        val economy: ProfileEconomy,
+        val collectionNotice: String?
+    )
+
+    private val _uiState = MutableStateFlow(
+        RessonanciaUiState(
+            debugToolsEnabled = debugToolsEnabled,
+            isStartupLoading = startupIoDispatcher != null
+        )
+    )
     val uiState: StateFlow<RessonanciaUiState> = _uiState.asStateFlow()
 
     private var planningStartMonotonicMs: Long = monotonicClockMs()
     private var rhenLastPlanningDurationMs: Long = 0L
     private var ilsaLastPlanningDurationMs: Long = 0L
 
-    private val collectionLoad: CollectionLoad = collectionRepository?.load() ?: CollectionLoad.Loaded(CollectionProfile())
-    private val economy = ProfileEconomy(collectionRepository, collectionLoad.profile, eraPayability)
-    private val collectionStartupNotice: String? = collectionNoticeFor(collectionLoad)
+    @Volatile
+    private var collectionLoad: CollectionLoad = CollectionLoad.Loaded(CollectionProfile())
+    @Volatile
+    private var economy: ProfileEconomy = ProfileEconomy(collectionRepository, CollectionProfile(), eraPayability)
+    @Volatile
+    private var collectionStartupNotice: String? = null
     /** Rewards whose write failed and were already announced in [RessonanciaUiState.journeyNotice] (memory only; avoids repeats). */
     private val unsavedRewardsAnnounced = mutableSetOf<String>()
     /** Lembra em memória se o J.4 estava ativo antes de ligar T.3 para restaurá-lo ao desligar T.3. */
     private var restoreJ4WhenPlaytestEnds: Boolean? = null
 
     init {
-        reloadFromDisk()
+        if (startupIoDispatcher == null) {
+            val loadedCollection = collectionRepository?.load() ?: CollectionLoad.Loaded(CollectionProfile())
+            collectionLoad = loadedCollection
+            economy = ProfileEconomy(collectionRepository, loadedCollection.profile, eraPayability)
+            collectionStartupNotice = collectionNoticeFor(loadedCollection)
+            reloadFromDisk()
+        } else {
+            val launchContext = try {
+                Dispatchers.Main.immediate.isDispatchNeeded(EmptyCoroutineContext)
+                EmptyCoroutineContext
+            } catch (_: Throwable) {
+                startupIoDispatcher
+            }
+            viewModelScope.launch(launchContext) {
+                val hydrated = withContext(startupIoDispatcher) {
+                    val loadedCollection = collectionRepository?.load() ?: CollectionLoad.Loaded(CollectionProfile())
+                    val loadedEconomy = ProfileEconomy(collectionRepository, loadedCollection.profile, eraPayability)
+                    val notice = collectionNoticeFor(loadedCollection)
+                    val adventureState = loadAdventureStateFromDisk()
+                    syncLoadedProfile(loadedEconomy, adventureState.adventure)
+                    StartupHydration(
+                        uiState = withProfileFields(adventureState, loadedEconomy, notice),
+                        collectionLoad = loadedCollection,
+                        economy = loadedEconomy,
+                        collectionNotice = notice
+                    )
+                }
+                collectionLoad = hydrated.collectionLoad
+                economy = hydrated.economy
+                collectionStartupNotice = hydrated.collectionNotice
+                _uiState.value = hydrated.uiState
+            }
+        }
     }
 
     /** Re-reads the adventure save and preferences; the collection profile is kept as it is in memory (already on disk). */
     fun reloadFromDisk() {
-        reloadAdventureFromDisk()
+        if (_uiState.value.isStartupLoading) return
+        val adventureState = loadAdventureStateFromDisk()
         // A crash between the adventure save and the profile save must not lose Diamantes: the journey keeps the reward events, the
         // profile pays each discovery once. The same for the Crônica: the saved journey's confirmed pivots are written again (a no-op
         // when they already are).
-        _uiState.value.adventure?.takeIf { it.journey != null }?.let {
-            syncJourneyProfile(it, announce = false)
-            recordJourneyChronicle(it)
-            recordJourneyCodex(it)
+        syncLoadedProfile(economy, adventureState.adventure)
+        _uiState.value = withProfileFields(adventureState, economy, collectionStartupNotice)
+    }
+
+    private fun syncLoadedProfile(targetEconomy: ProfileEconomy, adventure: AdventureState?) {
+        val journey = adventure?.journey
+        if (journey != null) {
+            val definition = JourneyCatalogue.definitionOrNull(journey.definitionId)
+            if (definition != null) {
+                val events = JourneyDirector.rewardEvents(adventure)
+                targetEconomy.applyRewardEvents(events, definition)
+                if (AchievementCatalogue.paysIn(definition) && events.any { it.kind == VictoryRewardKind.BOSS }) {
+                    targetEconomy.grantAchievement(ShopPricing.ACHIEVEMENT_FIRST_KAEL_VICTORY)
+                }
+            }
+            targetEconomy.recordChronicle(ChronicleRules.confirmedPivots(adventure))
+            targetEconomy.recordCodexSeen(CodexRules.seenKeys(adventure))
         }
         // B5.13 (D5): the discoveries seen while their era paid nothing pay once, by key, when the era pays (today: nothing to do).
-        creditCodexKeys()
-        publishProfile()
+        targetEconomy.creditCodexKeys()
     }
+
+    private fun withProfileFields(
+        state: RessonanciaUiState,
+        targetEconomy: ProfileEconomy,
+        notice: String?
+    ): RessonanciaUiState = state.copy(
+        isStartupLoading = false,
+        collection = targetEconomy.collection,
+        diamondLedger = targetEconomy.profile.ledger,
+        collectionNotice = notice,
+        collectionReadOnly = targetEconomy.isReadOnly,
+        chronicle = targetEconomy.profile.chronicle,
+        codexSeen = targetEconomy.profile.codexSeen
+    )
 
     /**
      * B5.13: pays, once by key, the codex keys whose era pays now ([ProfileEconomy.creditCodexKeys]); a no-op while no era of a seen key
@@ -289,6 +372,9 @@ class RessonanciaViewModel(
      * replayed call is [ShopStatus.ALREADY_PROCESSED] and never charges twice. Saved atomically before the balance changes.
      */
     fun purchaseCard(cardId: CardAbilityId, purchaseId: String = UUID.randomUUID().toString()): PurchaseResult {
+        if (_uiState.value.isStartupLoading) {
+            return PurchaseResult(ShopStatus.SAVE_FAILED, charged = 0, balance = economy.collection.diamonds)
+        }
         val result = economy.purchase(cardId, purchaseId)
         if (result.status == ShopStatus.PURCHASED) publishProfile()
         return result
@@ -300,6 +386,7 @@ class RessonanciaViewModel(
         abilities: List<CardAbilityId>,
         config: RulesetConfig = RulesetCatalogue.localJourneyRuleset
     ): Boolean {
+        if (_uiState.value.isStartupLoading) return false
         val ok = economy.saveLastDeck(hero, abilities, config)
         if (ok) publishProfile()
         return ok
@@ -314,6 +401,7 @@ class RessonanciaViewModel(
         bridge: CardAbilityId?,
         config: RulesetConfig = RulesetCatalogue.localJourneyRuleset
     ): Boolean {
+        if (_uiState.value.isStartupLoading) return false
         val ok = economy.saveDeckChoice(decks, bridge, config)
         if (ok) publishProfile()
         return ok
@@ -324,6 +412,7 @@ class RessonanciaViewModel(
      * key, so a replay or another journey of the same route pays 0. Meant to be called by the journey when a win is confirmed.
      */
     fun applyRewardEvents(events: List<JourneyRewardEvent>, definition: JourneyDefinition = JourneyCatalogue.world1): RewardResult {
+        if (_uiState.value.isStartupLoading) return RewardResult(granted = 0, saved = false)
         val result = economy.applyRewardEvents(events, definition)
         if (result.granted > 0) publishProfile()
         return result
@@ -335,6 +424,7 @@ class RessonanciaViewModel(
      * failed (read-only collection included); nothing changed then.
      */
     fun rewriteChronicle(): Boolean {
+        if (_uiState.value.isStartupLoading) return false
         val before = economy.profile.chronicle
         val ok = economy.rewriteChronicle()
         if (ok && economy.profile.chronicle != before) publishProfile()
@@ -371,20 +461,20 @@ class RessonanciaViewModel(
 
     /** Hook for the one-off achievements ([ShopPricing.ACHIEVEMENT_FIRST_KAEL_VICTORY], [ShopPricing.ACHIEVEMENT_FIRST_UNISON]). Not wired to the fight yet. */
     fun grantAchievement(achievementId: String): RewardResult {
+        if (_uiState.value.isStartupLoading) return RewardResult(granted = 0, saved = false)
         val result = economy.grantAchievement(achievementId)
         if (result.granted > 0) publishProfile()
         return result
     }
 
-    private fun reloadAdventureFromDisk() {
+    private fun loadAdventureStateFromDisk(): RessonanciaUiState {
         val prefs = saveRepository.loadPreferencesOrDefault()
-        val progress = saveRepository.loadVictoryProgressOrDefault()
         val effectivePlaytest = debugToolsEnabled && prefs.playtestRulesEnabled
         val effectiveJ4 = if (debugToolsEnabled) prefs.j4TechniquesEnabled else true
         val effectiveJ4Loan = if (debugToolsEnabled) prefs.j4UnlockAllTechniquesForTest else true
-        when (val outcome = saveRepository.load()) {
+        return when (val outcome = saveRepository.load()) {
             is SaveLoadOutcome.NoSaveFound -> {
-                _uiState.value = RessonanciaUiState(
+                RessonanciaUiState(
                     currentScreen = AppScreen.HOME,
                     hasValidSave = false,
                     reducedMotionEnabled = prefs.reducedMotionEnabled,
@@ -397,7 +487,7 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress,
+                    victoryProgress = VictoryProgress(),
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
                     seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
@@ -511,7 +601,7 @@ class RessonanciaViewModel(
                     )
                 }
 
-                _uiState.value = RessonanciaUiState(
+                RessonanciaUiState(
                     currentScreen = AppScreen.HOME,
                     hasValidSave = true,
                     adventure = restoredAdventure,
@@ -537,7 +627,7 @@ class RessonanciaViewModel(
             }
 
             is SaveLoadOutcome.IncompatibleSave -> {
-                _uiState.value = RessonanciaUiState(
+                RessonanciaUiState(
                     currentScreen = AppScreen.HOME,
                     hasValidSave = false,
                     incompatibleSaveNotice = outcome.messagePt,
@@ -553,14 +643,14 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress,
+                    victoryProgress = outcome.salvagedVictoryProgress,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
                     seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
             }
 
             is SaveLoadOutcome.CorruptedSave -> {
-                _uiState.value = RessonanciaUiState(
+                RessonanciaUiState(
                     currentScreen = AppScreen.HOME,
                     hasValidSave = false,
                     incompatibleSaveNotice = outcome.messagePt,
@@ -574,7 +664,7 @@ class RessonanciaViewModel(
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
                     debugToolsEnabled = debugToolsEnabled,
-                    victoryProgress = progress,
+                    victoryProgress = outcome.salvagedVictoryProgress,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
                     seenVolteriaPrologue = prefs.seenVolteriaPrologue
                 )
@@ -583,6 +673,7 @@ class RessonanciaViewModel(
     }
 
     fun navigateTo(screen: AppScreen) {
+        if (_uiState.value.isStartupLoading) return
         val target = if (screen == AppScreen.REMOTE_ROOM && !debugToolsEnabled) AppScreen.MORE else screen
         _uiState.value = _uiState.value.copy(
             currentScreen = target,
@@ -705,6 +796,7 @@ class RessonanciaViewModel(
     }
 
     fun continueSavedAdventure() {
+        if (_uiState.value.isStartupLoading) return
         val adv = _uiState.value.adventure ?: return
         val targetScreen = if (adv.activeCombat != null) {
             AppScreen.COMBAT
@@ -720,7 +812,7 @@ class RessonanciaViewModel(
 
     /** Saves the "Regras de teste" preference (preferences file only: never the save, so T.2 saves keep their bytes). */
     fun setPlaytestRulesEnabled(enabled: Boolean) {
-        if (!debugToolsEnabled) return
+        if (!debugToolsEnabled || _uiState.value.isStartupLoading) return
         val current = _uiState.value
         val nextJ4 = if (enabled) {
             if (!current.playtestRulesEnabled) restoreJ4WhenPlaytestEnds = current.j4TechniquesEnabled
@@ -743,7 +835,7 @@ class RessonanciaViewModel(
 
     /** Liga/desliga "Conjunto 5.0-J.4" para novas jornadas locais em debug; mutuamente exclusiva com T.3. */
     fun setJ4TechniquesEnabled(enabled: Boolean) {
-        if (!debugToolsEnabled) return
+        if (!debugToolsEnabled || _uiState.value.isStartupLoading) return
         restoreJ4WhenPlaytestEnds = null
         val current = _uiState.value
         val nextT3 = if (enabled) false else current.playtestRulesEnabled
@@ -760,7 +852,7 @@ class RessonanciaViewModel(
 
     /** Liga/desliga no debug o empréstimo temporário de todas as cartas e Pontes válidas na jornada. */
     fun setJ4UnlockAllTechniquesForTest(enabled: Boolean) {
-        if (!debugToolsEnabled) return
+        if (!debugToolsEnabled || _uiState.value.isStartupLoading) return
         val current = _uiState.value
         if (current.j4UnlockAllTechniquesForTest == enabled) return
         val result = saveRepository.savePreferencesAtomic(
@@ -795,6 +887,7 @@ class RessonanciaViewModel(
         customSeed: Long? = null,
         config: RulesetConfig? = null
     ) {
+        if (_uiState.value.isStartupLoading) return
         val seed = customSeed ?: seedGenerator()
         val sessionId = "sess_${UUID.randomUUID().toString().take(8)}"
         val adventureId = "adv_${UUID.randomUUID().toString().take(8)}"
@@ -846,6 +939,7 @@ class RessonanciaViewModel(
         humanHero: HeroId = HeroId.RHEN,
         seed: Long = REFERENCE_SCENARIO_DEFAULT_SEED
     ) {
+        if (_uiState.value.isStartupLoading) return
         // A reference scenario is a new, isolated combat: it uses the creation ruleset and carries its version from there.
         val scenarioRules = RulesetCatalogue.defaultRuleset
         val combatState = when (scenarioType) {
@@ -934,6 +1028,7 @@ class RessonanciaViewModel(
      */
     fun openJourneySetup(definitionId: String = JourneyCatalogue.WORLD1_ID) {
         val current = _uiState.value
+        if (current.isStartupLoading) return
         val definition = JourneyCatalogue.definitionOrNull(definitionId) ?: return
         if (definition.id == JourneyCatalogue.VOLTERIA_ID && !current.volteriaUnlocked) {
             _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = JourneyCatalogue.WORLD1_ID,
@@ -950,11 +1045,13 @@ class RessonanciaViewModel(
      * Presente's setup with [VOLTERIA_LOCKED_SETUP_NOTICE_PT] and starts nothing. The screen already asked before replacing a saved adventure.
      */
     fun openPrologue(eraId: String) {
+        if (_uiState.value.isStartupLoading) return
         _uiState.value = _uiState.value.copy(activePrologueEraId = eraId)
     }
 
     fun dismissPrologue() {
         val current = _uiState.value
+        if (current.isStartupLoading) return
         val era = current.activePrologueEraId ?: return
         val next = current.copy(
             activePrologueEraId = null,
@@ -967,6 +1064,7 @@ class RessonanciaViewModel(
 
     fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null) {
         val current = _uiState.value
+        if (current.isStartupLoading) return
         val definition = current.setupJourney
         val effectiveSeed = if (debugToolsEnabled) customSeed else null
         when {
@@ -1010,6 +1108,7 @@ class RessonanciaViewModel(
         definition: JourneyDefinition = JourneyCatalogue.world1,
         config: RulesetConfig = RulesetCatalogue.localJourneyRuleset
     ) {
+        if (_uiState.value.isStartupLoading) return
         val seed = customSeed ?: seedGenerator()
         val sessionId = "sess_${UUID.randomUUID().toString().take(8)}"
         val adventureId = "adv_${UUID.randomUUID().toString().take(8)}"
@@ -1221,6 +1320,7 @@ class RessonanciaViewModel(
      * timeline), so nothing here calls [recordJourneyChronicle].
      */
     fun applyRemoteJourneyRewards(events: List<JourneyRewardEvent>, definitionId: String) {
+        if (_uiState.value.isStartupLoading) return
         val definition = JourneyCatalogue.definitionOrNull(definitionId) ?: return
         if (events.isNotEmpty()) syncJourneyRewards(events, definition, announce = true, remote = true)
     }
@@ -2021,6 +2121,7 @@ class RessonanciaViewModel(
         failureMessagePt: String,
         onSuccessSideEffects: () -> Unit = {}
     ): Boolean {
+        if (_uiState.value.isStartupLoading) return false
         val adv = candidateState.adventure
         if (adv == null) {
             val preferenceSave = saveRepository.savePreferencesAtomic(preferencesSnapshotOf(candidateState))

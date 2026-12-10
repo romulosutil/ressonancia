@@ -124,6 +124,7 @@ private fun HomeMenu(
     onVolteriaClick: (() -> Unit)? = null
 ) {
     val world = LocalWorldVisualTheme.current
+    val actionsEnabled = !uiState.isStartupLoading
     val adv = uiState.adventure?.takeIf { uiState.hasValidSave }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (uiState.incompatibleSaveNotice != null) {
@@ -143,7 +144,9 @@ private fun HomeMenu(
         if (adv != null && finished) {
             // A finished adventure is history, not something to "continue": keep a small way back to its closing screen/report.
             GameOutlinedButton(
-                onClick = onContinueClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                onClick = onContinueClick,
+                enabled = actionsEnabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier.fillMaxWidth().testTag("home-last-finished")
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -155,7 +158,11 @@ private fun HomeMenu(
         }
         if (adv != null && !finished) {
             val rulesNote = if (BuildConfig.DEBUG && PlaytestRules.isActive(adv.rulesetVersion)) " · Regras de teste" else ""
-            GameButton(onClick = onContinueClick, modifier = Modifier.fillMaxWidth().testTag("home-continue")) {
+            GameButton(
+                onClick = onContinueClick,
+                enabled = actionsEnabled,
+                modifier = Modifier.fillMaxWidth().testTag("home-continue")
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Continuar aventura", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("${adv.mode.displayName} · ${homeResumeSummaryPt(adv.resumeSummaryTextPt)}$rulesNote", fontSize = 12.sp, maxLines = 2,
@@ -166,11 +173,14 @@ private fun HomeMenu(
         }
         GameButton(
             onClick = onNewAdventureClick,
+            enabled = actionsEnabled,
             emphasis = if (adv != null && !finished) GameActionEmphasis.SECONDARY else GameActionEmphasis.PRIMARY,
             modifier = Modifier.fillMaxWidth().testTag("home-new-journey")
         ) { Text("Nova jornada", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
         if (onVolteriaClick != null) GameOutlinedButton(
-            onClick = onVolteriaClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            onClick = onVolteriaClick,
+            enabled = actionsEnabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home-volteria")
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -180,20 +190,32 @@ private fun HomeMenu(
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val small = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-            GameOutlinedButton(onClick = onJournalClick, contentPadding = small,
-                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-journal")) {
+            GameOutlinedButton(
+                onClick = onJournalClick,
+                enabled = actionsEnabled,
+                contentPadding = small,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-journal")
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Diário", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     val count = uiState.victoryProgress.achievements.size
                     Text(if (count == 1) "1 conquista" else "$count conquistas", color = world.muted, fontSize = 11.sp)
                 }
             }
-            if (onOpenCollection != null) GameOutlinedButton(onClick = onOpenCollection, contentPadding = small,
-                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-collection")) {
+            if (onOpenCollection != null) GameOutlinedButton(
+                onClick = onOpenCollection,
+                enabled = actionsEnabled,
+                contentPadding = small,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-collection")
+            ) {
                 Text("Coleção e loja", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
-            GameOutlinedButton(onClick = onMoreClick, contentPadding = small,
-                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-more")) {
+            GameOutlinedButton(
+                onClick = onMoreClick,
+                enabled = actionsEnabled,
+                contentPadding = small,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home-more")
+            ) {
                 Text("Mais", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
         }

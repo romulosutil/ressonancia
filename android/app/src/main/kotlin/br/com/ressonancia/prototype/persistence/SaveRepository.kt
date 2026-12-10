@@ -70,9 +70,13 @@ sealed class SaveLoadOutcome {
         val savedRulesetVersion: String?,
         val savedContentVersion: String?,
         val salvagedReport: PlaytestReport?,
-        val messagePt: String
+        val messagePt: String,
+        val salvagedVictoryProgress: VictoryProgress = VictoryProgress()
     ) : SaveLoadOutcome()
-    data class CorruptedSave(val messagePt: String) : SaveLoadOutcome()
+    data class CorruptedSave(
+        val messagePt: String,
+        val salvagedVictoryProgress: VictoryProgress = VictoryProgress()
+    ) : SaveLoadOutcome()
 }
 
 open class SaveRepository(
@@ -107,12 +111,6 @@ open class SaveRepository(
 
     private val prefsTempFile: File
         get() = File(storageDir, "ressonancia_prefs_v1.json.tmp")
-
-    init {
-        if (!storageDir.exists()) {
-            storageDir.mkdirs()
-        }
-    }
 
     fun hasSaveFile(): Boolean = saveFile.exists() && saveFile.length() > 0L
 
@@ -201,6 +199,8 @@ open class SaveRepository(
         )
     }
 
+    protected open fun readSaveFileText(): String = saveFile.readText(Charsets.UTF_8)
+
     /**
      * Loads the save file without silently deleting incompatible files (§4.1).
      */
@@ -209,9 +209,11 @@ open class SaveRepository(
         if (!saveFile.exists()) {
             return SaveLoadOutcome.NoSaveFound
         }
+        var rawText: String? = null
         return try {
-            val rawText = saveFile.readText(Charsets.UTF_8)
-            val snapshot = json.decodeFromString<SaveSnapshot>(rawText)
+            val text = readSaveFileText()
+            rawText = text
+            val snapshot = json.decodeFromString<SaveSnapshot>(text)
             val currentRuleset = RulesetCatalogue.defaultRuleset.rulesetVersion
             val currentContent = RulesetCatalogue.defaultRuleset.contentVersion
 
@@ -230,12 +232,14 @@ open class SaveRepository(
                     messagePt = "O jogo salvo usa uma versão diferente de regras (${snapshot.rulesetVersion} / conteúdo ${snapshot.contentVersion}) " +
                         "que este aplicativo não sabe continuar (regras atuais: $currentRuleset / $currentContent; também continua " +
                         "${(RulesetCatalogue.supportedRulesets.keys + RulesetCatalogue.localPlaytestRulesets.keys).filter { it != currentRuleset }.joinToString()}). " +
-                        "O arquivo não foi apagado automaticamente; você pode exportar o relatório anterior ou iniciar uma nova aventura."
+                        "O arquivo não foi apagado automaticamente; você pode exportar o relatório anterior ou iniciar uma nova aventura.",
+                    salvagedVictoryProgress = snapshot.victoryProgress
                 )
             } else {
                 SaveLoadOutcome.Loaded(snapshot)
             }
         } catch (e: Exception) {
+            val salvagedProgress = rawText?.let(::extractVictoryProgressOrDefault) ?: VictoryProgress()
             val salvagedReport = loadStandaloneReportOrNull()
             if (salvagedReport != null) {
                 SaveLoadOutcome.IncompatibleSave(
@@ -243,11 +247,13 @@ open class SaveRepository(
                     savedRulesetVersion = salvagedReport.rulesetVersion,
                     savedContentVersion = salvagedReport.contentVersion,
                     salvagedReport = salvagedReport,
-                    messagePt = "O arquivo salvo é incompatível com o schema atual, mas o relatório de teste continua disponível para exportação."
+                    messagePt = "O arquivo salvo é incompatível com o schema atual, mas o relatório de teste continua disponível para exportação.",
+                    salvagedVictoryProgress = salvagedProgress
                 )
             } else {
                 SaveLoadOutcome.CorruptedSave(
-                    messagePt = "Não foi possível ler o arquivo salvo local (${e.message ?: "formato inválido"})."
+                    messagePt = "Não foi possível ler o arquivo salvo local (${e.message ?: "formato inválido"}).",
+                    salvagedVictoryProgress = salvagedProgress
                 )
             }
         }
@@ -260,12 +266,14 @@ open class SaveRepository(
         }.getOrNull()
     }
 
+    private fun extractVictoryProgressOrDefault(rawText: String): VictoryProgress = runCatching {
+        val element = json.parseToJsonElement(rawText).jsonObject["victoryProgress"]
+        element?.let { json.decodeFromJsonElement<VictoryProgress>(it) } ?: VictoryProgress()
+    }.getOrDefault(VictoryProgress())
+
     /** Profile survives a new adventure and can be read even when combat rules changed. */
     @Synchronized
     fun loadVictoryProgressOrDefault(): VictoryProgress = runCatching {
-        if (!saveFile.exists()) VictoryProgress() else {
-            val element = json.parseToJsonElement(saveFile.readText(Charsets.UTF_8)).jsonObject["victoryProgress"]
-            element?.let { json.decodeFromJsonElement<VictoryProgress>(it) } ?: VictoryProgress()
-        }
+        if (!saveFile.exists()) VictoryProgress() else extractVictoryProgressOrDefault(readSaveFileText())
     }.getOrDefault(VictoryProgress())
 }

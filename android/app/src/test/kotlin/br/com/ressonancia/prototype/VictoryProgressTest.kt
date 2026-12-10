@@ -119,4 +119,80 @@ class VictoryProgressTest {
         assertTrue(repo.load() is SaveLoadOutcome.Loaded)
         assertEquals(VictoryProgress(), repo.loadVictoryProgressOrDefault())
     }
+
+    @Test fun `reloadFromDisk reads save file once across normal incompatible and schema broken saves`() {
+        class CountingSaveRepository(dir: File) : SaveRepository(dir) {
+            var readCount = 0
+            override fun readSaveFileText(): String {
+                readCount++
+                return super.readSaveFileText()
+            }
+        }
+
+        val dir = temp.newFolder("single_read_save")
+        val seedRepo = SaveRepository(dir)
+        save(seedRepo, readyToWin())
+        val earned = RessonanciaViewModel(seedRepo).uiState.value.victoryProgress
+        assertEquals(1, earned.victories)
+
+        // 1. Normal load: exactly one read of ressonancia_save_v1.json
+        val normalRepo = CountingSaveRepository(dir)
+        val normalVm = RessonanciaViewModel(normalRepo)
+        assertEquals(1, normalRepo.readCount)
+        assertTrue(normalVm.uiState.value.hasValidSave)
+        assertEquals(earned, normalVm.uiState.value.victoryProgress)
+        normalVm.reloadFromDisk()
+        assertEquals(2, normalRepo.readCount)
+
+        // 2. Incompatible ruleset version: still one read and VictoryProgress is salvaged
+        val saveFile = File(dir, "ressonancia_save_v1.json")
+        val originalJson = saveFile.readText(Charsets.UTF_8)
+        saveFile.writeText(
+            originalJson.replace(
+                br.com.ressonancia.core.content.RulesetCatalogue.defaultRuleset.rulesetVersion,
+                "old-rules"
+            ),
+            Charsets.UTF_8
+        )
+        val incompatRepo = CountingSaveRepository(dir)
+        val incompatVm = RessonanciaViewModel(incompatRepo)
+        assertEquals(1, incompatRepo.readCount)
+        assertFalse(incompatVm.uiState.value.hasValidSave)
+        assertEquals(earned, incompatVm.uiState.value.victoryProgress)
+
+        // 3. Schema-broken JSON (fails SaveSnapshot decode) with valid victoryProgress and no standalone report
+        val reportFile = File(dir, "ressonancia_latest_report.json")
+        if (reportFile.exists()) reportFile.delete()
+        val brokenSchemaJson = originalJson.replace("\"adventure\":", "\"brokenAdventure\":")
+        saveFile.writeText(brokenSchemaJson, Charsets.UTF_8)
+        val corruptRepo = CountingSaveRepository(dir)
+        val corruptVm = RessonanciaViewModel(corruptRepo)
+        assertEquals(1, corruptRepo.readCount)
+        assertFalse(corruptVm.uiState.value.hasValidSave)
+        assertEquals(earned, corruptVm.uiState.value.victoryProgress)
+    }
+
+    @Test fun `corrupt json and io errors fall back to empty victory progress without throwing`() {
+        val dir = temp.newFolder("corrupt_and_io_fallback")
+        val saveFile = File(dir, "ressonancia_save_v1.json")
+        saveFile.writeText("{not valid json", Charsets.UTF_8)
+
+        val corruptVm = RessonanciaViewModel(SaveRepository(dir))
+        assertFalse(corruptVm.uiState.value.hasValidSave)
+        assertNotNull(corruptVm.uiState.value.incompatibleSaveNotice)
+        assertEquals(VictoryProgress(), corruptVm.uiState.value.victoryProgress)
+
+        val ioErrorRepo = object : SaveRepository(dir) {
+            var readAttempts = 0
+            override fun readSaveFileText(): String {
+                readAttempts++
+                throw java.io.IOException("Simulated disk read error")
+            }
+        }
+        val ioErrorVm = RessonanciaViewModel(ioErrorRepo)
+        assertEquals(1, ioErrorRepo.readAttempts)
+        assertFalse(ioErrorVm.uiState.value.hasValidSave)
+        assertNotNull(ioErrorVm.uiState.value.incompatibleSaveNotice)
+        assertEquals(VictoryProgress(), ioErrorVm.uiState.value.victoryProgress)
+    }
 }

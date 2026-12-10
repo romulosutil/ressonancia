@@ -1,15 +1,21 @@
 package br.com.ressonancia.prototype
 
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.prototype.persistence.CollectionProfile
+import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.SaveLoadOutcome
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.ui.AppScreen
 import br.com.ressonancia.prototype.ui.RessonanciaViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 class PersistenceAndContinuityTest {
 
@@ -879,5 +885,205 @@ class PersistenceAndContinuityTest {
         assertNull(vmReopenedMidSequence.uiState.value.activeTurnResolutionModal)
         assertEquals(0, vmReopenedMidSequence.uiState.value.activeTurnPlaybackStepIndex)
         assertNotNull("Last completed turn result remains available for history inspection", vmReopenedMidSequence.uiState.value.lastCompletedTurnResult)
+    }
+
+    private class ManualQueueDispatcher : CoroutineDispatcher() {
+        private val queue = ConcurrentLinkedQueue<Runnable>()
+        val dispatchedCount = AtomicInteger(0)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            dispatchedCount.incrementAndGet()
+            queue.add(block)
+        }
+
+        fun drainPending() {
+            while (true) {
+                val next = queue.poll() ?: break
+                next.run()
+            }
+        }
+    }
+
+    private fun awaitHydrated(vm: RessonanciaViewModel, dispatcher: ManualQueueDispatcher, timeoutMs: Long = 5_000L) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (vm.uiState.value.isStartupLoading && System.nanoTime() < deadline) {
+            dispatcher.drainPending()
+            Thread.sleep(5L)
+        }
+        assertFalse("Timed out waiting for startup hydration", vm.uiState.value.isStartupLoading)
+    }
+
+    @Test
+    fun `SaveRepository does not eagerly create storageDir during construction`() {
+        val missingDir = File(tempFolder.root, "lazy_storage_dir_not_created")
+        assertFalse(missingDir.exists())
+
+        val repo = SaveRepository(missingDir)
+        assertFalse("SaveRepository constructor must not perform eager mkdirs()", missingDir.exists())
+        assertEquals(SaveLoadOutcome.NoSaveFound, repo.load())
+        assertFalse(missingDir.exists())
+
+        assertTrue(repo.savePreferencesAtomic(br.com.ressonancia.prototype.persistence.AppPreferencesSnapshot()).isSuccess)
+        assertTrue("savePreferencesAtomic should create storageDir lazily on first write", missingDir.exists())
+    }
+
+    @Test
+    fun `async startup offloads 224kb fixture load parses save once and guards actions while loading`() {
+        val dir = tempFolder.newFolder("async_224kb_fixture")
+        val fixtureText = requireNotNull(
+            javaClass.getResourceAsStream("/t2duo/save-023-seed412-ressonancia-pendente.json")
+        ) { "Missing 224KB golden save fixture" }.reader(Charsets.UTF_8).use { it.readText() }
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val obj = json.parseToJsonElement(fixtureText) as kotlinx.serialization.json.JsonObject
+        val pendingResult = json.decodeFromJsonElement(TurnResolutionResult.serializer(), obj.getValue("pendingAnimationResult"))
+        val adventure = json.decodeFromJsonElement(AdventureState.serializer(), obj.getValue("adventure"))
+        val report = json.decodeFromJsonElement(br.com.ressonancia.core.replay.PlaytestReport.serializer(), obj.getValue("playtestReport"))
+        assertTrue(
+            SaveRepository(dir).saveAtomic(
+                br.com.ressonancia.prototype.persistence.SaveSnapshot(
+                    rulesetVersion = adventure.rulesetVersion,
+                    contentVersion = adventure.contentVersion,
+                    lastCommitId = pendingResult.resultId,
+                    savedAtEpochMs = 1L,
+                    adventure = adventure,
+                    pendingAnimationResult = pendingResult,
+                    pendingPlaybackStepIndex = 3,
+                    lastCompletedTurnResult = pendingResult,
+                    playtestReport = report
+                )
+            ).isSuccess
+        )
+        val saveFile = File(dir, "ressonancia_save_v1.json")
+        val fixtureBytes = saveFile.readBytes()
+
+        val saveReadCount = AtomicInteger(0)
+        val countingRepo = object : SaveRepository(dir) {
+            override fun readSaveFileText(): String {
+                saveReadCount.incrementAndGet()
+                return super.readSaveFileText()
+            }
+        }
+        val dispatcher = ManualQueueDispatcher()
+        val vm = RessonanciaViewModel(
+            saveRepository = countingRepo,
+            collectionRepository = CollectionRepository(dir),
+            startupIoDispatcher = dispatcher
+        )
+
+        // Immediately after construction, zero main-thread save reads occurred and UI is in startup-loading state
+        assertTrue(vm.uiState.value.isStartupLoading)
+        assertEquals(0, saveReadCount.get())
+        assertFalse(vm.uiState.value.hasValidSave)
+
+        // Mutating and navigation actions during startup loading must be ignored and must not overwrite the save on disk
+        vm.openJourneySetup()
+        vm.navigateTo(AppScreen.MORE)
+        vm.startNewAdventure(GameMode.SOLO_BOT, HeroId.RHEN, 999L)
+        vm.startNewJourney(GameMode.SOLO_BOT, HeroId.RHEN, 999L)
+        vm.continueSavedAdventure()
+        vm.setReducedMotion(true)
+        assertEquals(AppScreen.HOME, vm.uiState.value.currentScreen)
+        assertTrue(vm.uiState.value.isStartupLoading)
+        assertArrayEquals("Save file on disk must not be overwritten during startup loading", fixtureBytes, saveFile.readBytes())
+
+        // Flush background dispatcher and verify single-read hydration
+        awaitHydrated(vm, dispatcher)
+        assertEquals(1, saveReadCount.get())
+        assertTrue(vm.uiState.value.hasValidSave)
+        assertNotNull(vm.uiState.value.adventure)
+        assertEquals(412L, vm.uiState.value.adventure?.seed)
+    }
+
+    @Test
+    fun `async startup runs pending confirmed turn recovery on background dispatcher before publishing`() {
+        val dir = tempFolder.newFolder("async_pending_turn_recovery")
+        val card = PhysicalCard("async-cut", HeroId.RHEN, CardAbilityId.CORTE_SOLAR, CardType.ATTACK)
+        var combat = br.com.ressonancia.core.rules.GameEngine.setupCombat("async-kael", "attempt_1", 42, listOf(EnemyKind.KAEL))
+        combat = combat.copy(enemies = combat.enemies.map { it.copy(hp = 1) })
+            .updateHero(HeroId.RHEN) { it.copy(hand = listOf(HandStack(card.abilityId, card.cardType, CardRank.BRONZE, listOf(card)))) }
+            .copy(
+                planRhen = HeroTurnPlan(
+                    HeroId.RHEN,
+                    paidActions = listOf(PlannedAction(ActionVerb.PLAY, card.id, ActionTarget.EnemyTarget(combat.enemies.single().instanceId))),
+                    isConfirmed = true
+                ),
+                planIlsa = HeroTurnPlan(HeroId.ILSA, isConfirmed = true)
+            )
+        val adventure = br.com.ressonancia.core.adventure.AdventureEngine.createNewAdventure(
+            "async-adv", "async-sess", 42, GameMode.SOLO_BOT, HeroId.RHEN
+        ).copy(currentNode = AdventureNodeId.COMBATE_KAEL, chosenRoute = RouteChoice.VILA, activeCombat = combat)
+        val seedRepo = SaveRepository(dir)
+        assertTrue(
+            seedRepo.saveAtomic(
+                br.com.ressonancia.prototype.persistence.SaveSnapshot(
+                    lastCommitId = "confirmed_plans_only",
+                    savedAtEpochMs = 0L,
+                    adventure = adventure,
+                    playtestReport = br.com.ressonancia.core.replay.PlaytestReport(
+                        appVersion = BuildConfig.VERSION_NAME,
+                        sessionId = adventure.sessionId,
+                        adventureId = adventure.adventureId,
+                        adventureSeed = adventure.seed,
+                        mode = adventure.mode,
+                        humanHero = adventure.humanHero
+                    )
+                )
+            ).isSuccess
+        )
+
+        val saveAtomicCalls = AtomicInteger(0)
+        val observedLoadingDuringSaveAtomic = AtomicInteger(0)
+        val dispatcher = ManualQueueDispatcher()
+        lateinit var vm: RessonanciaViewModel
+        val repo = object : SaveRepository(dir) {
+            override fun saveAtomic(snapshot: br.com.ressonancia.prototype.persistence.SaveSnapshot): Result<Unit> {
+                saveAtomicCalls.incrementAndGet()
+                if (vm.uiState.value.isStartupLoading) {
+                    observedLoadingDuringSaveAtomic.incrementAndGet()
+                }
+                return super.saveAtomic(snapshot)
+            }
+        }
+
+        vm = RessonanciaViewModel(saveRepository = repo, startupIoDispatcher = dispatcher)
+        assertEquals(0, saveAtomicCalls.get())
+        assertTrue(vm.uiState.value.isStartupLoading)
+
+        awaitHydrated(vm, dispatcher)
+        assertEquals(1, saveAtomicCalls.get())
+        assertEquals("State must remain isStartupLoading until saveAtomic finishes", 1, observedLoadingDuringSaveAtomic.get())
+        assertEquals(CombatPhase.VICTORY, vm.uiState.value.activeCombat?.phase)
+        assertNotNull(vm.uiState.value.activeTurnResolutionModal)
+        assertEquals(1, vm.uiState.value.victoryProgress.victories)
+    }
+
+    @Test
+    fun `async startup preserves collection bak and corrupt recovery`() {
+        val dir = tempFolder.newFolder("async_collection_bak_recovery")
+        val collectionRepo = CollectionRepository(dir)
+        // First save creates v2 file; second save creates .bak with the previous valid copy
+        assertTrue(collectionRepo.saveAtomic(CollectionProfile(collection = br.com.ressonancia.core.collection.PlayerCollection(diamonds = 50))).isSuccess)
+        assertTrue(collectionRepo.saveAtomic(CollectionProfile(collection = br.com.ressonancia.core.collection.PlayerCollection(diamonds = 75))).isSuccess)
+        assertTrue(collectionRepo.backupFile.exists())
+        // Corrupt main v2 file while keeping valid .bak (diamonds = 50)
+        collectionRepo.file.writeText("{corrupted-collection-json", Charsets.UTF_8)
+
+        val dispatcher = ManualQueueDispatcher()
+        val vm = RessonanciaViewModel(
+            saveRepository = SaveRepository(dir),
+            collectionRepository = CollectionRepository(dir),
+            startupIoDispatcher = dispatcher
+        )
+        assertTrue(vm.uiState.value.isStartupLoading)
+        assertEquals(0, vm.uiState.value.diamonds)
+        assertNull(vm.uiState.value.collectionNotice)
+
+        awaitHydrated(vm, dispatcher)
+        assertEquals(50, vm.uiState.value.diamonds)
+        assertNotNull("Restored-from-backup notice must be published after async load", vm.uiState.value.collectionNotice)
+        assertTrue(
+            "Corrupt copy must be preserved during async recovery",
+            dir.listFiles().orEmpty().any { it.name.contains(".corrupt") }
+        )
     }
 }

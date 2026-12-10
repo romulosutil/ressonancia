@@ -32,6 +32,7 @@ import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.ui.*
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import br.com.ressonancia.prototype.remote.RemoteViewModel
 import br.com.ressonancia.prototype.remote.RemoteSessionRepository
 
@@ -48,7 +49,11 @@ class MainActivity : ComponentActivity() {
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
                         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                            return RessonanciaViewModel(saveRepository, collectionRepository) as T
+                            return RessonanciaViewModel(
+                                saveRepository = saveRepository,
+                                collectionRepository = collectionRepository,
+                                startupIoDispatcher = Dispatchers.IO
+                            ) as T
                         }
                     }
                 )
@@ -278,7 +283,7 @@ fun RessonanciaAppRoot(
                     playCue(PlaybackSoundCue.SELECT)
                     viewModel.navigateTo(AppScreen.COLLECTION)
                 },
-                diamonds = uiState.diamonds,
+                diamonds = if (uiState.isStartupLoading) null else uiState.diamonds,
                 playEntrance = playEntrance
             )
         }
