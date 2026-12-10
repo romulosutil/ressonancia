@@ -7,14 +7,18 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import java.net.InetSocketAddress
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /** HTTP behind a TLS reverse proxy for internet use. No public snapshot/debug endpoints. */
 class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int = 8080, private val requestLimit: Int = 240) : AutoCloseable {
     private val executor = Executors.newFixedThreadPool(8)
     private val http = HttpServer.create(InetSocketAddress(host, port), 32)
     val port: Int get() = http.address.port
-    private val limits = mutableMapOf<String, Pair<Long, Int>>()
+    private data class RateWindow(val windowStart: Long, val count: Int)
+    private val limits = ConcurrentHashMap<String, RateWindow>()
+    private val lastCleanup = AtomicLong(System.nanoTime() / 1_000_000_000L)
     init {
         http.executor = executor
         http.createContext("/") { exchange ->
@@ -97,14 +101,42 @@ class RemoteServer(service: RoomService, host: String = "127.0.0.1", port: Int =
             val quality = part.substringAfter(";", "").trim().removePrefix("q=").toDoubleOrNull() ?: 1.0
             name.equals("gzip", ignoreCase = true) && quality > 0.0
         }
-    private companion object { const val GZIP_MIN_BYTES = 1024 }
-    @Synchronized private fun enforceLimit(exchange: HttpExchange) {
+    private companion object {
+        const val GZIP_MIN_BYTES = 1024
+        const val RATE_WINDOW_SECONDS = 60L
+        const val MAX_RATE_ENTRIES = 4096
+    }
+    private fun enforceLimit(exchange: HttpExchange) {
         val now = System.nanoTime() / 1_000_000_000L
-        limits.entries.removeIf { now - it.value.first >= 60 }
+        val last = lastCleanup.get()
+        if (now - last >= RATE_WINDOW_SECONDS && lastCleanup.compareAndSet(last, now)) {
+            limits.entries.removeIf { now - it.value.windowStart >= RATE_WINDOW_SECONDS }
+        }
         val key = exchange.remoteAddress.address.hostAddress
-        val current = limits[key] ?: (now to 0)
-        if (current.second >= requestLimit || limits.size >= 4096) throw RoomException(429, "RATE_LIMIT", "Muitos pedidos. Aguarde um minuto.")
-        limits[key] = current.first to current.second + 1
+        val existing = limits[key]
+        if ((existing == null || now - existing.windowStart >= RATE_WINDOW_SECONDS) && limits.size >= MAX_RATE_ENTRIES) {
+            limits.entries.removeIf { now - it.value.windowStart >= RATE_WINDOW_SECONDS }
+            if (limits.size >= MAX_RATE_ENTRIES) {
+                throw RoomException(429, "RATE_LIMIT", "Muitos pedidos. Aguarde um minuto.")
+            }
+        }
+        var allowed = false
+        limits.compute(key) { _, current ->
+            val active = current?.takeIf { now - it.windowStart < RATE_WINDOW_SECONDS }
+            when {
+                active != null && active.count >= requestLimit -> active
+                active != null -> {
+                    allowed = true
+                    active.copy(count = active.count + 1)
+                }
+                requestLimit <= 0 || limits.size >= MAX_RATE_ENTRIES -> null
+                else -> {
+                    allowed = true
+                    RateWindow(now, 1)
+                }
+            }
+        }
+        if (!allowed) throw RoomException(429, "RATE_LIMIT", "Muitos pedidos. Aguarde um minuto.")
     }
 }
 

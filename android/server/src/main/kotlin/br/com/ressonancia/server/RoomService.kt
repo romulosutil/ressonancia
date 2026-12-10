@@ -25,6 +25,9 @@ import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 class RoomException(val status: Int, val code: String, override val message: String) : RuntimeException(message)
 private fun checkRoom(ok: Boolean, message: String, status: Int = 409, code: String = "CONFLICT") {
@@ -132,81 +135,124 @@ open class RoomStore(val directory: Path) {
 }
 
 class RoomService(private val store: RoomStore, private val random: SecureRandom = SecureRandom()) {
-    private val rooms = mutableMapOf<String, StoredRoom>()
-    /** Codes whose room cannot be served (unreadable or other ruleset); they answer a clear error and stay reserved. */
-    private val unavailable = mutableMapOf<String, String>()
-    /**
-     * Requests answered without a commit (draft equal to the stored plan, Continue/Repeat already done) keep
-     * no durable receipt; this bounded memory still answers "same ID, other content" with CONFLICT. After a
-     * restart such an ID is simply evaluated again: it had no effect, so nothing can be applied twice.
-     */
-    private val answeredWithoutCommit = mutableMapOf<String, LinkedHashMap<String, String>>()
-    init {
-        val load = store.loadReport()
-        unavailable += load.unavailable
-        load.rooms.forEach {
-            // Every supported ruleset keeps being served: a room ends under the rules it was created with.
-            if (RulesetCatalogue.isSupported(it.adventure.rulesetVersion, it.adventure.contentVersion)) rooms[it.code] = it
-            else {
-                unavailable[it.code] = INCOMPATIBLE_ROOM
-                System.err.println("Sala ${it.code} usa regras ${it.adventure.rulesetVersion}/${it.adventure.contentVersion}; mantida em disco e indisponível.")
-            }
+    private class RoomEntry(
+        val creationId: String,
+        val ownerTokenHash: String,
+        val ownerHero: HeroId,
+        initial: StoredRoom? = null
+    ) {
+        val lock = ReentrantLock()
+        @Volatile var state: StoredRoom? = initial
+        /**
+         * Requests answered without a commit (draft equal to the stored plan, Continue/Repeat already done) keep
+         * no durable receipt; this bounded memory still answers "same ID, other content" with CONFLICT. After a
+         * restart such an ID is simply evaluated again: it had no effect, so nothing can be applied twice.
+         */
+        val answeredWithoutCommit = object : LinkedHashMap<String, String>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
         }
     }
 
-    @Synchronized
+    private val rooms = ConcurrentHashMap<String, RoomEntry>()
+    private val creationLock = ReentrantLock()
+    /** Codes whose room cannot be served (unreadable or other ruleset); they answer a clear error and stay reserved. */
+    private val unavailable: Map<String, String>
+    init {
+        val load = store.loadReport()
+        val unavailableMap = linkedMapOf<String, String>()
+        unavailableMap += load.unavailable
+        load.rooms.forEach {
+            // Every supported ruleset keeps being served: a room ends under the rules it was created with.
+            if (RulesetCatalogue.isSupported(it.adventure.rulesetVersion, it.adventure.contentVersion)) {
+                rooms[it.code] = RoomEntry(it.creationId, it.ownerTokenHash, it.ownerHero, initial = it)
+            } else {
+                unavailableMap[it.code] = INCOMPATIBLE_ROOM
+                System.err.println("Sala ${it.code} usa regras ${it.adventure.rulesetVersion}/${it.adventure.contentVersion}; mantida em disco e indisponível.")
+            }
+        }
+        unavailable = unavailableMap
+    }
+
     fun create(token: String, registration: RoomRegistration, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RemoteRoomView {
         validateRegistration(registration); validateToken(token)
         if (isJourneyRuleset(registration.rulesetVersion)) requireJourneyClient(registration, viewLevel)
         val hash = hash(token)
-        rooms.values.firstOrNull { it.creationId == registration.requestId && sameHash(it.ownerTokenHash, hash) }?.let {
-            checkRoom(it.ownerHero == registration.hero, "Pedido de criação reutilizado com outro herói.")
-            requireJourneyClient(it, viewLevel)
-            return project(it, it.ownerHero)
+        while (true) {
+            val (existing, reserved) = creationLock.withLock {
+                val match = rooms.values.firstOrNull { it.creationId == registration.requestId && sameHash(it.ownerTokenHash, hash) }
+                if (match != null) {
+                    checkRoom(match.ownerHero == registration.hero, "Pedido de criação reutilizado com outro herói.")
+                    return@withLock match to null
+                }
+                // Not transient: a client must not keep resending this. 409 is shown as-is by every app version.
+                checkRoom(rooms.size < MAX_ROOMS, "Servidor cheio: o limite de salas foi atingido. Peça a quem cuida do servidor para liberar espaço.",
+                    409, "CAPACITY")
+                val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+                var code: String
+                do { code = (1..8).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("") } while (rooms.containsKey(code) || code in unavailable)
+                val entry = RoomEntry(registration.requestId, hash, registration.hero)
+                entry.lock.lock()
+                rooms[code] = entry
+                null to (code to entry)
+            }
+            if (existing != null) {
+                val committed = existing.state ?: existing.lock.withLock { existing.state }
+                if (committed != null) {
+                    requireJourneyClient(committed, viewLevel)
+                    return project(committed, committed.ownerHero)
+                }
+                // The concurrent creation failed and rolled back; retry reservation cleanly.
+                continue
+            }
+            val (code, entry) = reserved!!
+            val room = try {
+                // The room uses the rules the creating app asked for (validated as supported): an older app keeps creating
+                // rooms it can play, a newer one gets the current default.
+                val config = RulesetCatalogue.rulesetFor(registration.rulesetVersion, registration.contentVersion)!!
+                // A journey room (5.0-J.1) is two humans on the journey engine; the classic ones keep the fixed graph.
+                val adventure = if (isJourneyRuleset(config.rulesetVersion))
+                    AdventureEngine.createNewJourney("remote_${UUID.randomUUID()}", UUID.randomUUID().toString(), random.nextLong(), GameMode.LOCAL_DUO,
+                        config = config)
+                else AdventureEngine.createNewAdventure("remote_${UUID.randomUUID()}", UUID.randomUUID().toString(),
+                    random.nextLong(), GameMode.LOCAL_DUO, config = config)
+                val created = StoredRoom(code, registration.requestId, ownerHero = registration.hero, ownerTokenHash = hash,
+                    adventure = adventure)
+                commit(entry, created)
+                created
+            } catch (t: Throwable) {
+                rooms.remove(code, entry)
+                throw t
+            } finally {
+                entry.lock.unlock()
+            }
+            return project(room, room.ownerHero)
         }
-        // Not transient: a client must not keep resending this. 409 is shown as-is by every app version.
-        checkRoom(rooms.size < MAX_ROOMS, "Servidor cheio: o limite de salas foi atingido. Peça a quem cuida do servidor para liberar espaço.",
-            409, "CAPACITY")
-        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-        var code: String
-        do { code = (1..8).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("") } while (code in rooms || code in unavailable)
-        // The room uses the rules the creating app asked for (validated as supported): an older app keeps creating
-        // rooms it can play, a newer one gets the current default.
-        val config = RulesetCatalogue.rulesetFor(registration.rulesetVersion, registration.contentVersion)!!
-        // A journey room (5.0-J.1) is two humans on the journey engine; the classic ones keep the fixed graph.
-        val adventure = if (isJourneyRuleset(config.rulesetVersion))
-            AdventureEngine.createNewJourney("remote_${UUID.randomUUID()}", UUID.randomUUID().toString(), random.nextLong(), GameMode.LOCAL_DUO,
-                config = config)
-        else AdventureEngine.createNewAdventure("remote_${UUID.randomUUID()}", UUID.randomUUID().toString(),
-            random.nextLong(), GameMode.LOCAL_DUO, config = config)
-        val room = StoredRoom(code, registration.requestId, ownerHero = registration.hero, ownerTokenHash = hash,
-            adventure = adventure)
-        commit(room)
-        return project(room, room.ownerHero)
     }
 
-    @Synchronized
     fun join(code: String, token: String, registration: RoomRegistration, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RemoteRoomView {
         validateRegistration(registration); validateToken(token)
-        val room = getRoom(code)
-        // A journey room never admits (or shows anything to) a protocol-2 client; nothing is stored for it.
-        if (room.adventure.journey != null) requireJourneyClient(registration, viewLevel)
+        val entry = getEntry(code)
         val hash = hash(token)
-        if (sameHash(room.ownerTokenHash, hash)) return project(room, room.ownerHero)
-        room.partnerTokenHash?.let {
-            checkRoom(sameHash(it, hash), "Sala completa.", 409, "ROOM_FULL")
-            return project(room, room.ownerHero.partner())
+        val (roomToProject, hero) = entry.lock.withLock {
+            val room = entry.state ?: throw RoomException(404, "NOT_FOUND", "Sala não encontrada.")
+            // A journey room never admits (or shows anything to) a protocol-2 client; nothing is stored for it.
+            if (room.adventure.journey != null) requireJourneyClient(registration, viewLevel)
+            if (sameHash(room.ownerTokenHash, hash)) return@withLock room to room.ownerHero
+            room.partnerTokenHash?.let {
+                checkRoom(sameHash(it, hash), "Sala completa.", 409, "ROOM_FULL")
+                return@withLock room to room.ownerHero.partner()
+            }
+            // Both seats must play the same rules: the free seat only accepts an app asking for this room's ruleset.
+            val roomRules = room.adventure.rulesetVersion
+            checkRoom(registration.rulesetVersion == roomRules && registration.contentVersion == room.adventure.contentVersion,
+                versionConflictMessage(roomRules, registration.rulesetVersion), 409, "VERSION")
+            val joined = room.copy(partnerTokenHash = hash, revision = room.revision + 1)
+            commit(entry, joined)
+            joined to joined.ownerHero.partner()
         }
-        // Both seats must play the same rules: the free seat only accepts an app asking for this room's ruleset.
-        val roomRules = room.adventure.rulesetVersion
-        checkRoom(registration.rulesetVersion == roomRules && registration.contentVersion == room.adventure.contentVersion,
-            versionConflictMessage(roomRules, registration.rulesetVersion), 409, "VERSION")
-        val joined = room.copy(partnerTokenHash = hash, revision = room.revision + 1)
-        commit(joined)
-        return project(joined, joined.ownerHero.partner())
+        return project(roomToProject, hero)
     }
 
-    @Synchronized
     fun view(code: String, token: String, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RemoteRoomView {
         val room = getRoom(code)
         val hero = authenticate(room, token)
@@ -214,45 +260,51 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
         return project(room, hero)
     }
 
-    @Synchronized
     fun command(code: String, token: String, command: RemoteCommand, viewLevel: Int = RemoteProtocol.VIEW_LEVEL): RemoteRoomView {
-        val room = getRoom(code)
-        val hero = authenticate(room, token)
-        requireJourneyClient(room, viewLevel)
-        checkRoom(command.requestId.matches(Regex("[a-zA-Z0-9_-]{16,80}")), "ID inválido.", 400, "INVALID")
-        room.receipts.firstOrNull { it.hero == hero && it.command.requestId == command.requestId }?.let {
-            checkRoom(it.sameAs(command), "ID de comando reutilizado com outro conteúdo.")
-            return project(room, hero)
+        val entry = getEntry(code)
+        val (roomToProject, hero) = entry.lock.withLock {
+            val room = entry.state ?: throw RoomException(404, "NOT_FOUND", "Sala não encontrada.")
+            val hero = authenticate(room, token)
+            requireJourneyClient(room, viewLevel)
+            checkRoom(command.requestId.matches(Regex("[a-zA-Z0-9_-]{16,80}")), "ID inválido.", 400, "INVALID")
+            room.receipts.firstOrNull { it.hero == hero && it.command.requestId == command.requestId }?.let {
+                checkRoom(it.sameAs(command), "ID de comando reutilizado com outro conteúdo.")
+                return@withLock room to hero
+            }
+            val key = "$hero/${command.requestId}"
+            entry.answeredWithoutCommit[key]?.let {
+                checkRoom(it == commandDigest(command), "ID de comando reutilizado com outro conteúdo.")
+                return@withLock room to hero
+            }
+            checkRoom(room.partnerTokenHash != null, "Aguarde a segunda pessoa.")
+            if (command.context != context(room)) {
+                // Both phones pressed Continue/Repeat: the transition this seat asked for already happened once.
+                if (alreadyTransitioned(room, command)) {
+                    recordAnsweredWithoutCommit(entry, key, command)
+                    return@withLock room to hero
+                }
+                throw RoomException(409, "STALE", "A etapa mudou. Sincronize a sala.")
+            }
+            checkRoom(command.expectedRevision == room.revision || onlyPartnerChangedSince(room, hero, command),
+                "A sala mudou. Revise e tente novamente.", 409, "STALE")
+            checkRoom(room.receipts.size < 10000, "Limite de comandos desta sala atingido.", 409, "CAPACITY")
+            val changed = apply(room, hero, command)
+            // A draft equal to the stored plan changes nothing durable: no revision bump, no rewrite of the room file.
+            if (command.kind == RemoteCommandKind.DRAFT && changed == room) {
+                recordAnsweredWithoutCommit(entry, key, command)
+                return@withLock room to hero
+            }
+            val revision = room.revision + 1
+            val next = changed.copy(revision = revision,
+                receipts = room.receipts + CommandReceipt(hero, command.copy(plan = null), revision, context(changed), commandDigest(command)))
+            commit(entry, next) // Memory changes only after persistence succeeds.
+            next to hero
         }
-        val key = "$hero/${command.requestId}"
-        answeredWithoutCommit[code]?.get(key)?.let {
-            checkRoom(it == commandDigest(command), "ID de comando reutilizado com outro conteúdo.")
-            return project(room, hero)
-        }
-        checkRoom(room.partnerTokenHash != null, "Aguarde a segunda pessoa.")
-        if (command.context != context(room)) {
-            // Both phones pressed Continue/Repeat: the transition this seat asked for already happened once.
-            if (alreadyTransitioned(room, command)) return answeredWithoutCommit(room, hero, key, command)
-            throw RoomException(409, "STALE", "A etapa mudou. Sincronize a sala.")
-        }
-        checkRoom(command.expectedRevision == room.revision || onlyPartnerChangedSince(room, hero, command),
-            "A sala mudou. Revise e tente novamente.", 409, "STALE")
-        checkRoom(room.receipts.size < 10000, "Limite de comandos desta sala atingido.", 409, "CAPACITY")
-        val changed = apply(room, hero, command)
-        // A draft equal to the stored plan changes nothing durable: no revision bump, no rewrite of the room file.
-        if (command.kind == RemoteCommandKind.DRAFT && changed == room) return answeredWithoutCommit(room, hero, key, command)
-        val revision = room.revision + 1
-        val next = changed.copy(revision = revision,
-            receipts = room.receipts + CommandReceipt(hero, command.copy(plan = null), revision, context(changed), commandDigest(command)))
-        commit(next) // Memory changes only after persistence succeeds.
-        return project(next, hero)
+        return project(roomToProject, hero)
     }
 
-    private fun answeredWithoutCommit(room: StoredRoom, hero: HeroId, key: String, command: RemoteCommand): RemoteRoomView {
-        answeredWithoutCommit.getOrPut(room.code) { object : LinkedHashMap<String, String>() {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
-        } }[key] = commandDigest(command)
-        return project(room, hero)
+    private fun recordAnsweredWithoutCommit(entry: RoomEntry, key: String, command: RemoteCommand) {
+        entry.answeredWithoutCommit[key] = commandDigest(command)
     }
 
     /**
@@ -557,8 +609,11 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
             ?: room.adventure.journey?.let { "journey/${it.actIndex}/${it.phase}" } ?: room.adventure.currentNode.name
         return if (room.result != null && room.resultAcks.size < 2) "result/${room.result.resultId}" else stage
     }
-    private fun commit(room: StoredRoom) { store.save(room); rooms[room.code] = room }
-    private fun getRoom(code: String): StoredRoom = rooms[code]
+    private fun commit(entry: RoomEntry, room: StoredRoom) { store.save(room); entry.state = room }
+    private fun getEntry(code: String): RoomEntry = rooms[code]?.takeIf { it.state != null }
+        ?: unavailable[code]?.let { throw RoomException(410, "ROOM_UNAVAILABLE", it) }
+        ?: throw RoomException(404, "NOT_FOUND", "Sala não encontrada.")
+    private fun getRoom(code: String): StoredRoom = rooms[code]?.state
         ?: unavailable[code]?.let { throw RoomException(410, "ROOM_UNAVAILABLE", it) }
         ?: throw RoomException(404, "NOT_FOUND", "Sala não encontrada.")
     private fun authenticate(room: StoredRoom, token: String): HeroId {
