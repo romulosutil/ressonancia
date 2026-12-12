@@ -37,4 +37,27 @@ class CardRankVisualDistinctionTest {
         assertTrue(silverRim.blue >= silverRim.red)
         assertTrue(abs(goldRim.red - goldRim.blue) > 0.4f)
     }
+
+    @Test fun paintedAndRimRankFiltersReturnCachedInstancesPerRank() {
+        for (rank in CardRank.entries) {
+            assertSame(
+                "paintedRankFilter($rank) must return the same cached instance",
+                paintedRankFilter(rank),
+                paintedRankFilter(rank)
+            )
+            assertSame(
+                "rankRimColorFilter($rank) must return the same cached instance",
+                rankRimColorFilter(rank),
+                rankRimColorFilter(rank)
+            )
+        }
+
+        val bronzeRimFilter = rankRimColorFilter(CardRank.BRONZE)
+        val silverRimFilter = rankRimColorFilter(CardRank.SILVER)
+        val goldRimFilter = rankRimColorFilter(CardRank.GOLD)
+
+        assertNotEquals(bronzeRimFilter, silverRimFilter)
+        assertNotEquals(bronzeRimFilter, goldRimFilter)
+        assertNotEquals(silverRimFilter, goldRimFilter)
+    }
 }
