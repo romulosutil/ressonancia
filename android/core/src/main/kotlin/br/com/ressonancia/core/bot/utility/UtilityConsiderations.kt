@@ -60,7 +60,13 @@ internal object UtilityConsiderations {
     class Breakdown(val values: LongArray, val falls: Int, val weights: UtilityWeights = UtilityWeights.CATALOGUE) {
         fun value(c: Consideration): Long = values[c.ordinal]
         fun weighted(c: Consideration): Long = weights.weight(c) * values[c.ordinal]
-        val utility: Long get() = Consideration.entries.sumOf { weighted(it) }
+        val utility: Long = run {
+            var sum = 0L
+            for (c in Consideration.entries) {
+                sum += weights.weight(c) * values[c.ordinal]
+            }
+            sum
+        }
     }
 
     fun evaluate(
