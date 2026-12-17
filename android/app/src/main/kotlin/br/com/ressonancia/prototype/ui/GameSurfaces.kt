@@ -100,7 +100,7 @@ internal fun GameButton(
             contentColor = if (primary) world.onParchment else world.text, disabledContentColor = world.muted), contentPadding = safePadding, border = border,
         content = { Row(Modifier.width(IntrinsicSize.Max), horizontalArrangement = Arrangement.Center,
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = GameDisplayFont,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 1.25.em)) { content() }
         } })
 }

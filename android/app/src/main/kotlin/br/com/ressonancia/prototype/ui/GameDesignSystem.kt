@@ -17,7 +17,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import br.com.ressonancia.core.content.RulesetCatalogue
@@ -391,7 +390,7 @@ private fun FittedCardTitle(title: String, large: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bounds = with(density) { Constraints(maxWidth = maxWidth.roundToPx(), maxHeight = maxHeight.roundToPx()) }
         val fittedStyle = remember(title, large, bounds, density, world.text, measurer) {
-            val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = FontFamily.Serif,
+            val base = androidx.compose.ui.text.TextStyle(color = world.text, fontFamily = GameDisplayFont,
                 fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
             val preferred = if (large) 16 else 12

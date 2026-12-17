@@ -169,8 +169,13 @@ internal fun JourneyMapDialog(adventure: AdventureState, reducedMotion: Boolean,
                         }
                     }
                     if (blessings.isNotEmpty()) {
-                        Text("Bênçãos", color = world.accent, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                        Text(blessings.joinToString(" · ") { it.namePt }, color = world.text, fontSize = 13.sp, lineHeight = 17.sp)
+                        Text("Bênçãos", color = world.accent, fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() })
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            blessings.forEach { PerkEmblem(it, 24.dp, Modifier.testTag("journey-map-blessing:${it.id.name}"), describe = false) }
+                            Text(blessings.joinToString(" · ") { it.namePt }, color = world.text, fontSize = 13.sp, lineHeight = 17.sp,
+                                modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }

@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.ressonancia.core.adventure.AdventureEngine
@@ -241,6 +242,7 @@ private fun ScreenHeader(
     title: String,
     onBack: () -> Unit,
     backTag: String? = null,
+    titleSize: TextUnit = 22.sp,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val world = LocalWorldVisualTheme.current
@@ -251,7 +253,7 @@ private fun ScreenHeader(
         Text(
             title,
             color = world.accent,
-            fontSize = 22.sp,
+            fontSize = titleSize,
             fontWeight = FontWeight.Bold,
             fontFamily = GameDisplayFont,
             modifier = Modifier.weight(1f).padding(end = if (trailingAction == null) 12.dp else 4.dp),
@@ -341,7 +343,7 @@ fun ModeAndHeroSetupScreen(
                     .padding(horizontal = 16.dp).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(if (tallScreen) 10.dp else 6.dp)
             ) {
-                ScreenHeader(if (volteria) VOLTERIA_PILOT_LABEL_PT else "Nova jornada", onBack)
+                ScreenHeader(if (volteria) VOLTERIA_PILOT_LABEL_PT else "Nova jornada", onBack, titleSize = if (tallScreen) 24.sp else 22.sp)
                 if (testRules) Text("Regras de teste ativas (Mais › Regras de teste)", color = world.muted, fontSize = 11.sp,
                     modifier = Modifier.testTag("setup-playtest-note"))
                 if (showDebugTools && j4Rules) Text("Conjunto 5.0-J.4 ativo (Mais › Para sessões de teste)", color = world.muted, fontSize = 11.sp,
@@ -349,7 +351,7 @@ fun ModeAndHeroSetupScreen(
                 if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Como vocês vão jogar?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    Text("Como vocês vão jogar?", color = world.text, fontWeight = FontWeight.Bold, fontSize = if (tallScreen) 18.sp else 16.sp,
                         fontFamily = GameDisplayFont, modifier = Modifier.weight(1f))
                     HelpIconButton("Como funcionam os modos", "setup-help-modes-button") { help = "modes" }
                 }
@@ -373,8 +375,8 @@ fun ModeAndHeroSetupScreen(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(mode.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                                        lineHeight = 18.sp, modifier = Modifier.weight(1f))
+                                    Text(mode.displayName, color = world.text, fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold,
+                                        fontSize = if (tallScreen) 16.sp else 15.sp, lineHeight = if (tallScreen) 20.sp else 18.sp, modifier = Modifier.weight(1f))
                                     UiGlyphIcon(
                                         glyph = if (isSelected) UiGlyph.CHECK else UiGlyph.RADIO_UNSELECTED,
                                         tint = if (isSelected) world.accent else world.muted,
@@ -389,7 +391,7 @@ fun ModeAndHeroSetupScreen(
 
                 if (selectedMode == GameMode.SOLO_BOT) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Quem você vai ser?", color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        Text("Quem você vai ser?", color = world.text, fontWeight = FontWeight.Bold, fontSize = if (tallScreen) 18.sp else 16.sp,
                             fontFamily = GameDisplayFont, modifier = Modifier.weight(1f))
                         HelpIconButton("Ver habilidades dos heróis", "setup-help-heroes-button") { help = "heroes" }
                     }

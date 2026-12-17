@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -914,7 +913,7 @@ internal fun PlanReviewAndConfirmModal(
 private fun PlanReviewButtons(onEdit: () -> Unit, onConfirm: () -> Unit) {
     val world = LocalWorldVisualTheme.current
     val labelStyle = MaterialTheme.typography.labelLarge
-    val confirmStyle = labelStyle.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+    val confirmStyle = labelStyle.copy(fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val editLabel = "Editar"

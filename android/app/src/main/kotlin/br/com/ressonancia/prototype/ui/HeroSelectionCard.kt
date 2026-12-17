@@ -24,8 +24,8 @@ internal fun HeroSelectionCard(hero: HeroId, rules: RulesetConfig, selected: Boo
     val world = LocalWorldVisualTheme.current
     val textDensity = LocalDensity.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val nameStyle = LocalTextStyle.current.copy(color = world.accent, fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 19.sp)
+    val nameStyle = LocalTextStyle.current.copy(color = world.accent, fontFamily = GameDisplayFont,
+        fontWeight = FontWeight.Bold, fontSize = if (compact) 16.sp else 18.sp, lineHeight = if (compact) 19.sp else 24.sp)
     val roleStyle = LocalTextStyle.current.copy(color = world.text, fontSize = 12.sp, lineHeight = 16.sp)
     // Include font metrics and Android's nonlinear scaling, then expose these minima to intrinsics.
     val nameHeight = with(textDensity) { measurer.measure("Ag\nAg", nameStyle).size.height.toDp() }

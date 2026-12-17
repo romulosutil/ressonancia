@@ -61,6 +61,19 @@ class FigmaJornada05RefinementsTest {
     }
 
     @Test
+    fun `nenhuma tela usa a serifa generica do sistema no lugar da Alegreya`() {
+        val offenders = uiFile("GameTypography.kt").parentFile!!.walkTopDown()
+            .filter { it.extension == "kt" && it.readText().contains("FontFamily.Serif") }
+            .map { it.name }.toList()
+        assertEquals("Use GameDisplayFont: no Galaxy a serifa genérica aparece sem serifa", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun `mapa da jornada mostra o emblema pintado de cada bencao`() {
+        assertTrue(uiFile("JourneyMap.kt").readText().contains("blessings.forEach { PerkEmblem(it"))
+    }
+
+    @Test
     fun `HomeAndAdventureScreens e ProvaScreens usam BoxWithConstraints em vez de LocalConfiguration`() {
         val homeText = uiFile("HomeAndAdventureScreens.kt").readText()
         val provaText = uiFile("ProvaScreens.kt").readText()
