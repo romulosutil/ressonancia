@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import kotlin.math.PI
 import kotlin.math.cos
@@ -318,7 +319,9 @@ internal fun bossSpriteBoxHeight(footY: Float, barBottom: Float, scaled: Float, 
  * the stage.
  */
 @Composable
-internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Modifier, compact: Boolean = false, frostTurnsLeft: Int? = null) {
+internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Modifier, compact: Boolean = false, frostTurnsLeft: Int? = null,
+    /** Quebra em Dupla (5.0-J.5): the counter of the charged blow, on its own row so no font size cuts it. */
+    breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null) {
     val world = LocalWorldVisualTheme.current
     val largeFont = LocalDensity.current.fontScale > 1.2f
     val tightLarge = compact && largeFont
@@ -398,9 +401,11 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1, style = tightTextStyle)
             else statusLine(carga, "Geada $frost")
-            val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)
+            val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
             EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f), compactLargeFont = tightLarge)
         }
+        if (breakLine != null) DuoBreakEnemyLine(enemy.instanceId, breakLine, if (tightLarge) 10.5.sp else 12.sp, if (tightLarge) 12.sp else 14.sp,
+            Modifier.fillMaxWidth(), tightTextStyle)
     }
 }
 
@@ -413,10 +418,10 @@ internal fun bossShortName(enemy: EnemyCombatState): String = enemy.kind.display
  */
 @Composable
 internal fun BossBarSlot(enemy: EnemyCombatState, turn: Int, onClick: (() -> Unit)?, modifier: Modifier = Modifier,
-    compact: Boolean = false, frostTurnsLeft: Int? = null) {
+    compact: Boolean = false, frostTurnsLeft: Int? = null, breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null) {
     Box(modifier.testTag("enemy-life:${enemy.instanceId}")
         .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)) {
-        BossBar(enemy, turn, compact = compact, frostTurnsLeft = frostTurnsLeft)
+        BossBar(enemy, turn, compact = compact, frostTurnsLeft = frostTurnsLeft, breakLine = breakLine, rules = rules)
     }
 }
 

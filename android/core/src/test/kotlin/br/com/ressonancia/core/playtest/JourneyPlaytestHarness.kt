@@ -132,7 +132,12 @@ object JourneyPlaytestHarness {
         /** 0.6.0 (opcional, só leitura): observador por turno de cada luta (ato, chave da luta, tentativa, estado antes, eventos). */
         onTurn: ((act: Int, combatKey: String, attempt: Int, before: CombatState, events: List<CombatDomainEvent>) -> Unit)? = null,
         /** 0.6.0 (Etapa 4): a Crônica do perfil, congelada no início da jornada (os ecos a leem); vazia = como antes. */
-        chronicle: br.com.ressonancia.core.chronicle.Chronicle = br.com.ressonancia.core.chronicle.Chronicle()
+        chronicle: br.com.ressonancia.core.chronicle.Chronicle = br.com.ressonancia.core.chronicle.Chronicle(),
+        /**
+         * 5.0-J.5 (opcional): troca o estado inicial e o config de cada tentativa, depois de [fightConfig]. É preciso o estado porque a Vida dos
+         * inimigos e o anúncio do turno 1 já saem prontos da montagem da luta ([LevelTuning]).
+         */
+        fightSetup: ((CombatState, RulesetConfig) -> Pair<CombatState, RulesetConfig>)? = null
     ): JourneyResult {
         val rnd = Random(seed * 1_000_003L + scenario.rngLabel.hashCode())
         val owned: Map<HeroId, Set<CardAbilityId>>? = scenario.ownedOverride ?:
@@ -219,11 +224,11 @@ object JourneyPlaytestHarness {
                     while (true) {
                         attempt++; attemptsTotal++
                         val cfg0 = RulesetCatalogue.configFor(adv.activeCombat!!)
-                        val cfg = fightConfig?.invoke(cfg0) ?: cfg0
-                        val start = adv.activeCombat!!
+                        val cfg1 = fightConfig?.invoke(cfg0) ?: cfg0
+                        val (start, cfg) = fightSetup?.invoke(adv.activeCombat!!, cfg1) ?: (adv.activeCombat!! to cfg1)
                         val att = attempt
                         val observer: ((CombatState, List<CombatDomainEvent>) -> Unit)? = onTurn?.let { o -> { b, e -> o(actNo, fightKey, att, b, e) } }
-                        val f = CoopPlaytestHarness.fight(start, scenario.pair, cfg, Random(seed * 31L + actNo * 7919L + attempt * 104729L + scenario.rngLabel.hashCode()), observer)
+                        val f = CoopPlaytestHarness.fight(start, scenario.pair, cfg, Random(seed * 31L + actNo * 7919L + attempt * 104729L + scenario.rngLabel.hashCode()), onTurn = observer)
                         val firstU = listOfNotNull(f.state.rhen.firstUltimateUsedTurn, f.state.ilsa.firstUltimateUsedTurn).minOrNull()
                         val outcome = when (f.state.phase) { CombatPhase.VICTORY -> "V"; CombatPhase.DEFEAT -> "D"; else -> "T" }
                         val jj = adv.journey!!

@@ -279,15 +279,19 @@ fun ModeAndHeroSetupScreen(
     notice: String? = null,
     j4TechniquesEnabled: Boolean = false,
     showDebugTools: Boolean = false,
-    onReplayPrologue: (() -> Unit)? = null
+    onReplayPrologue: (() -> Unit)? = null,
+    /** "Quebra em Dupla (teste)" (5.0-J.5): só em debug e só nas jornadas novas de Solvarra. */
+    duoBreakEnabled: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val volteria = journey.eraId == br.com.ressonancia.core.content.EraCatalogue.FUTURO_VOLTERIA
     // What the NEW adventure will use (in release: 5.0-J.4 por padrão; in debug, "Regras de teste" podem escolher J.2 ou T.3).
     // Voltéria always runs the local journey ruleset (B4.2).
     val testRules = showDebugTools && playtestRulesEnabled && !j4TechniquesEnabled && !volteria
-    val j4Rules = (!showDebugTools || j4TechniquesEnabled) && !volteria
+    val duoBreakRules = showDebugTools && duoBreakEnabled && !playtestRulesEnabled && !volteria
+    val j4Rules = (!showDebugTools || j4TechniquesEnabled) && !volteria && !duoBreakRules
     val newAdventureRules = when {
+        duoBreakRules -> PlaytestRules.duoBreak
         j4Rules -> PlaytestRules.j4
         testRules -> PlaytestRules.candidate
         else -> br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
@@ -348,6 +352,8 @@ fun ModeAndHeroSetupScreen(
                     modifier = Modifier.testTag("setup-playtest-note"))
                 if (showDebugTools && j4Rules) Text("Conjunto 5.0-J.4 ativo (Mais › Para sessões de teste)", color = world.muted, fontSize = 11.sp,
                     modifier = Modifier.testTag("setup-j4-note"))
+                if (duoBreakRules) Text("${PlaytestRules.DUO_BREAK_TOGGLE_LABEL} ativa · ${PlaytestRules.duoBreak.rulesetVersion}", color = world.muted,
+                    fontSize = 11.sp, modifier = Modifier.testTag("setup-duo-break-note"))
                 if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -468,13 +474,15 @@ fun MoreScreen(
     j4UnlockAllTechniquesForTest: Boolean = true,
     onJ4UnlockAllTechniquesChange: (Boolean) -> Unit = {},
     showRemoteMultiplayer: Boolean = BuildConfig.DEBUG,
-    showDebugTools: Boolean = BuildConfig.DEBUG
+    showDebugTools: Boolean = BuildConfig.DEBUG,
+    duoBreakEnabled: Boolean = false,
+    onDuoBreakChange: (Boolean) -> Unit = {}
 ) {
     val world = LocalWorldVisualTheme.current
     var showGuide by remember { mutableStateOf(false) }
     var showAboutPrivacy by remember { mutableStateOf(false) }
     if (showGuide) HowToPlayGuide(
-        rules = if (showDebugTools) PlaytestRules.forNewAdventure(playtestRulesEnabled, j4TechniquesEnabled)
+        rules = if (showDebugTools) PlaytestRules.forNewAdventure(playtestRulesEnabled, j4TechniquesEnabled, duoBreakEnabled)
         else br.com.ressonancia.core.content.RulesetCatalogue.closedTestJourneyRuleset,
         onDismiss = { showGuide = false }
     )
@@ -550,6 +558,17 @@ fun MoreScreen(
                             onJ4TechniquesChange(it)
                         },
                         tag = PlaytestRules.J4_TOGGLE_TAG,
+                        minHeight = 48.dp
+                    )
+                    SettingToggleRow(
+                        label = PlaytestRules.DUO_BREAK_TOGGLE_LABEL,
+                        detail = PlaytestRules.DUO_BREAK_TOGGLE_DETAIL,
+                        checked = duoBreakEnabled,
+                        onCheckedChange = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onDuoBreakChange(it)
+                        },
+                        tag = PlaytestRules.DUO_BREAK_TOGGLE_TAG,
                         minHeight = 48.dp
                     )
                     SettingToggleRow(

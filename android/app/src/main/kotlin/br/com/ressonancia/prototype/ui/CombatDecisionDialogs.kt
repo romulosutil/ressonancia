@@ -759,7 +759,9 @@ internal fun PlanReviewAndConfirmModal(
     onClearFreeDiscard: () -> Unit,
     onConfirmFinal: () -> Unit,
     onDismiss: () -> Unit,
-    bridgeNotes: List<String> = emptyList()
+    bridgeNotes: List<String> = emptyList(),
+    /** Quebra em Dupla (5.0-J.5): the hits of this plan on the charged blow ([ownBreakPreviewPt]); null hides the line. */
+    breakPreviewPt: String? = null
 ) {
     val world = LocalWorldVisualTheme.current
     var calculationExpanded by remember { mutableStateOf(false) }
@@ -790,6 +792,13 @@ internal fun PlanReviewAndConfirmModal(
                         text = "Prévia pode mudar com a jogada da dupla.",
                         color = world.muted,
                         fontSize = 12.sp
+                    )
+                    if (breakPreviewPt != null) Text(
+                        text = breakPreviewPt,
+                        color = world.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.testTag("review-break-preview")
                     )
 
                     if (currentPlan.freeMove != null || currentPlan.normalizedPaidActions().any { it.verb == ActionVerb.PAID_MOVE }) {

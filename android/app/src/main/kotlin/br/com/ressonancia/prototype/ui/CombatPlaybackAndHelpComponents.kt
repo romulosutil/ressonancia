@@ -262,7 +262,7 @@ fun AnimatedEnemyHudCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            EnemyIntentionLine(enemy, formatAnimatedEnemyIntentionText(enemy), false, Modifier.weight(1f))
+                            EnemyIntentionLine(enemy, formatAnimatedEnemyIntentionText(enemy, rules), false, Modifier.weight(1f))
 
                             if (enemy.kind.isBossOrElite) {
                                 Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -350,8 +350,17 @@ fun AnimatedEnemyHudCard(
     }
 }
 
-fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState): String {
+/**
+ * "40%": the cut of an announced Especial, from the engine's points and the catalogue's percentage. Only where the Quebra em Dupla exists
+ * (5.0-J.5), since there the announced number must show the break; the other rulesets keep their text. Null = nothing to show.
+ */
+internal fun specialCutPctPt(enemy: EnemyCombatState, rules: RulesetConfig?): String? =
+    if (rules?.duoBreak == null || !enemy.currentIntention.isSpecial || enemy.specialMitigationPoints <= 0) null
+    else "${minOf(rules.specialMitigationMaxPoints, enemy.specialMitigationPoints) * rules.specialMitigationPctPerChargeRemoved}%"
+
+fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState, rules: RulesetConfig? = null): String {
     val intention = enemy.currentIntention
+    val cut = specialCutPctPt(enemy, rules)
     if (enemy.isControlledThisTurn || intention.isCancelled) {
         return "${intention.titlePt}: Intenção cancelada neste turno"
     }
@@ -359,7 +368,7 @@ fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState): String {
     if (intention.damageComponents.isNotEmpty()) {
         val hitsDesc = intention.damageComponents.joinToString(" · ") { comp ->
             val shownDmg = "${comp.basePlusFuriaDamage} em ${comp.targetHeroId.displayName}" +
-                if (intention.isSpecial && enemy.specialMitigationPoints > 0) " antes da mitigação" else ""
+                if (cut != null) " com corte de $cut" else if (intention.isSpecial && enemy.specialMitigationPoints > 0) " antes da mitigação" else ""
             if (comp.appliesSoot) "$shownDmg + Fuligem" else shownDmg
         }
         parts.add("${intention.titlePt}: $hitsDesc")
@@ -377,18 +386,19 @@ fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState): String {
 }
 
 /** Versão enxuta para exibição na arena de combate (o texto completo permanece em [formatAnimatedEnemyIntentionText] para TalkBack). */
-fun compactEnemyIntentionPt(enemy: EnemyCombatState): String {
+fun compactEnemyIntentionPt(enemy: EnemyCombatState, rules: RulesetConfig? = null): String {
     val intention = enemy.currentIntention
+    val cut = specialCutPctPt(enemy, rules)
     if (enemy.isControlledThisTurn || intention.isCancelled) return "Cancelado"
     val parts = mutableListOf<String>()
     if (intention.damageComponents.isNotEmpty()) {
         val hits = intention.damageComponents.joinToString(" · ") { comp ->
             val target = comp.targetHeroId.displayName
             val dmg = "${comp.basePlusFuriaDamage} → $target" +
-                if (intention.isSpecial && enemy.specialMitigationPoints > 0) " (mitig.)" else ""
+                if (cut == null && intention.isSpecial && enemy.specialMitigationPoints > 0) " (mitig.)" else ""
             if (comp.appliesSoot) "$dmg + Fuligem" else dmg
         }
-        parts.add(hits)
+        parts.add(if (cut == null) hits else "$hits (-$cut)")
     }
     if (intention.guardGain > 0) parts.add("+${intention.guardGain} Guarda")
     if (intention.permanentAttackBuffGain > 0) parts.add("+${intention.permanentAttackBuffGain} Dano")

@@ -203,6 +203,8 @@ private fun CombatPlanningScreen(
     val planPreview = remember(combat, currentPlan) {
         remote?.data?.preview ?: GameEngine.preview(combat, currentPlan)
     }
+    // Quebra em Dupla (5.0-J.5): the hits of this plan only, simulated by the engine. Null in every other ruleset (remote rooms included).
+    val breakPreviewPt = remember(combat, currentPlan) { ownBreakPreviewPt(combat, currentPlan) }
     fun cardOptions(stack: HandStack): CardActionEvaluation = remote?.data?.cardEvaluations?.firstOrNull {
         stack.containsPhysicalId(it.physicalCardId)
     } ?: if (remote == null) PlanAssistanceRules.evaluateCardOptions(
@@ -534,6 +536,7 @@ private fun CombatPlanningScreen(
                     journeyActLabel = if (adventure.journey != null && remote == null) journeyActHeaderPt(adventure) else null,
                     boss = boss,
                     bossFrostTurnsLeft = boss?.let { enemyFrostTurnsLeft(combat, it) },
+                    bossBreakLine = boss?.let { duoBreakLineFor(combat, it, combatEnemyLabelsPt(combat.enemies)) },
                     onBossClick = boss?.let { b -> { chooseQuickTarget(CombatDropDestination.Enemy(b.instanceId)) } },
                     onOpenOptions = {
                         onPlaySoundCue(PlaybackSoundCue.SELECT)
@@ -642,7 +645,7 @@ private fun CombatPlanningScreen(
                     val projected = selectedPhysicalCardId?.let { id ->
                         planPreview.simulatedHandAfterPlan.firstOrNull { it.containsPhysicalId(id) }
                     } ?: rawStack
-                    val tip = nextCombatTip(uiState)
+                    val tip = duoBreakTip(uiState) ?: nextCombatTip(uiState)
                     if (projected != null) {
                         val options = cardOptions(projected)
                         QuickCardSelection(
@@ -668,7 +671,10 @@ private fun CombatPlanningScreen(
                         )
                     } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            if (tip != null && targetSlot == null) {
+                            if (breakPreviewPt != null && targetSlot == null) {
+                                // Same fixed-height slot as the tips, so the preview never moves the hand.
+                                OwnBreakPreviewLine(breakPreviewPt)
+                            } else if (tip != null && targetSlot == null) {
                                 FirstMatchTipPrompt(tip, viewModel::acknowledgeFirstMatchTip, viewModel::dismissFirstMatchTips)
                             } else if (targetSlot != null && !activeHero.isFallen && (remote?.canEdit ?: true)) {
                                 Text(when (val slot = targetSlot) {
@@ -1038,6 +1044,7 @@ private fun CombatPlanningScreen(
                 rules = rules,
                 currentPlan = currentPlan,
                 planPreview = planPreview,
+                breakPreviewPt = breakPreviewPt,
                 bridgeNotes = remote?.data?.bridgeNotes ?: currentPlan.normalizedPaidActions().mapIndexedNotNull { index, action ->
                     if (action.verb != ActionVerb.BRIDGE) null else {
                         val precedingPlan = currentPlan.copy(paidActions = currentPlan.normalizedPaidActions().mapIndexed { i, a ->
@@ -1067,6 +1074,7 @@ private fun CombatPlanningScreen(
         // 4. Pings & Communication Modal
         if (showPingsModal) {
             PingsSelectionModal(
+                pings = offeredPings(combat),
                 currentPlan = currentPlan,
                 onTogglePing = {
                     onPlaySoundCue(PlaybackSoundCue.SELECT)
@@ -1224,6 +1232,7 @@ private fun TopCombatHeaderBar(
     /** 0.5.1: the boss of the fight; its bar becomes the header row (left of the menu) instead of sitting at the top of the stage. */
     boss: EnemyCombatState? = null,
     bossFrostTurnsLeft: Int? = null,
+    bossBreakLine: DuoBreakLine? = null,
     onBossClick: (() -> Unit)? = null
 ) {
     val theme = LocalWorldVisualTheme.current
@@ -1231,7 +1240,8 @@ private fun TopCombatHeaderBar(
     Row(Modifier.fillMaxWidth().zIndex(1f), horizontalArrangement = Arrangement.spacedBy(if (boss != null) 6.dp else 0.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically) {
         if (boss != null) {
-            BossBarSlot(boss, combat.turnNumber, onBossClick, Modifier.weight(1f), compact = true, frostTurnsLeft = bossFrostTurnsLeft)
+            BossBarSlot(boss, combat.turnNumber, onBossClick, Modifier.weight(1f), compact = true, frostTurnsLeft = bossFrostTurnsLeft,
+                breakLine = bossBreakLine, rules = RulesetCatalogue.configFor(combat))
             // The connection stays one tap away (remote), and the blessings chip (journey); the act label and test rules go to the menu.
             if (networkLabel != null) TextButton(onClick = onOpenOptions, contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("remote-connection")
@@ -1606,6 +1616,8 @@ private fun BottomCombatActionBar(
 /** Optional public pings are edited separately from the card and plan dialogs. */
 @Composable
 private fun PingsSelectionModal(
+    /** The signals that are valid now in this fight ([offeredPings]). */
+    pings: List<PingType>,
     currentPlan: HeroTurnPlan,
     onTogglePing: (PingType) -> Unit,
     onDismiss: () -> Unit
@@ -1634,7 +1646,7 @@ private fun PingsSelectionModal(
                     color = world.muted,
                     fontSize = 12.sp
                 )
-                for (ping in PingType.entries) {
+                for (ping in pings) {
                     val selected = ping in currentPlan.pings
                     GameFilterChip(
                         selected = selected,
@@ -1647,6 +1659,7 @@ private fun PingsSelectionModal(
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("coop-ping:${ping.name}")
+                            .semantics { contentDescription = "Sinal ${ping.coopLabel}. ${ping.coopHint}" }
                     )
                 }
                 GameButton(

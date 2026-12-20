@@ -32,6 +32,10 @@ data class AppPreferencesSnapshot(
     val j4TechniquesEnabled: Boolean = true,
     /** Interruptor do debug para o modo aberto das jornadas. As cartas e Pontes emprestadas ficam em memória. */
     val j4UnlockAllTechniquesForTest: Boolean = true,
+    /** "Quebra em Dupla (teste)" (5.0-J.5) para NOVAS jornadas locais de Solvarra. Desligado por padrão; só em debug. */
+    val duoBreakEnabled: Boolean = false,
+    /** A dica do primeiro golpe carregado já foi vista neste aparelho (uma vez, em qualquer rota). */
+    val seenDuoBreakTip: Boolean = false,
     val seenSolvarraPrologue: Boolean = false,
     val seenVolteriaPrologue: Boolean = false
 )
@@ -215,8 +219,8 @@ open class SaveRepository(
             val currentRuleset = RulesetCatalogue.defaultRuleset.rulesetVersion
             val currentContent = RulesetCatalogue.defaultRuleset.contentVersion
 
-            // Any supported ruleset continues under its own rules (a T.1 save stays T.1), and so does the local test candidate
-            // (5.0-T.3-cand4, chosen on purpose at creation: it never turns into T.2); only unknown ones are refused.
+            // Any supported ruleset continues under its own rules (a T.1 save stays T.1), and so do the local test candidates
+            // (5.0-T.3-cand4 and 5.0-J.5, chosen on purpose at creation: they never turn into another one); only unknown ones are refused.
             if (snapshot.schemaVersion != SaveSnapshot.CURRENT_SCHEMA_VERSION ||
                 !RulesetCatalogue.isLocallyPlayable(snapshot.rulesetVersion, snapshot.contentVersion) ||
                 snapshot.adventure.rulesetVersion != snapshot.rulesetVersion ||

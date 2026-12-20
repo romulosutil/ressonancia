@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import kotlin.math.PI
 import kotlin.math.min
@@ -91,6 +92,9 @@ internal fun EnemySceneSprite(
     deathTimeScale: Float = 1f,
     motionRunning: Boolean = true,
     enemyLabel: String = enemy.kind.displayName,
+    rules: RulesetConfig? = null,
+    /** Quebra em Dupla (5.0-J.5): the announcement of this enemy for screen readers ([DuoBreakLine.descriptionPt]). */
+    extraDescriptionPt: String? = null,
     floor: ArenaGround = ArenaGround.DIRT,
     lighting: ArenaLighting = ArenaLighting.VILLAGE,
     reflection: Color? = null,
@@ -227,6 +231,11 @@ internal fun EnemySceneSprite(
                 listOf(rimTint.copy(alpha = .23f), rimTint.copy(alpha = .096f), Color.Transparent),
                 center = Offset.Zero, radius = 1f
             )
+            // Lobo Alfa (5.0-J.5): the warm light behind the pack's leader; the same painting as the soldier, told apart by size and light.
+            val leaderLight = spec.leaderLight?.let {
+                Brush.radialGradient(0f to it.copy(alpha = .82f), .52f to it.copy(alpha = .44f), 1f to Color.Transparent,
+                    center = Offset.Zero, radius = 1f)
+            }
             val bounce = reflection?.let {
                 Brush.radialGradient(listOf(it.copy(alpha = .46f), Color.Transparent), Offset.Zero, 1f)
             }
@@ -248,6 +257,11 @@ internal fun EnemySceneSprite(
                 val opacity = entry.visibility * if (enemy.isAlive) 1f - maxOf(lift * .72f, (staging.lensScale - 1f) * .88f) else .12f * deadAlpha()
                 val flat = min(baseHeight, radius * .22f)
                 reaction?.draw(this, feet, paintedWidth * .85f, effectProgress())
+                if (leaderLight != null && enemy.isAlive) {
+                    drawArenaLightEllipse(leaderLight, Offset(center.x, center.y - paintedHeight * .46f),
+                        paintedWidth * .74f, paintedHeight * .80f, opacity, BlendMode.Screen)
+                    drawArenaLightEllipse(leaderLight, center, radius * 1.35f, flat * 3f, opacity, BlendMode.Screen)
+                }
                 drawEnemyCastShadow(shadow, center, paintedWidth, paintedHeight, lift, opacity * .84f, lighting.castDirection)
                 if (bounce != null) drawArenaLightEllipse(bounce, center, radius * 1.2f, flat * 2.6f, opacity, BlendMode.Screen)
                 val rimPulse = if (reaction != null) battleImpactPulse(effectProgress()) else 0f
@@ -312,7 +326,8 @@ internal fun EnemySceneSprite(
     }
     Box(modifier.testTag("enemy-sprite:${enemy.instanceId}")
         .semantics { contentDescription = if (!enemy.isAlive) "$enemyLabel, vencido" else
-            "$enemyLabel, ${enemy.hp} de ${enemy.maxHp} Vida, ${enemy.guard} Guarda. ${formatAnimatedEnemyIntentionText(enemy)}" }
+            "$enemyLabel, ${enemy.hp} de ${enemy.maxHp} Vida, ${enemy.guard} Guarda. ${formatAnimatedEnemyIntentionText(enemy, rules)}" +
+                (extraDescriptionPt?.let { ". $it" } ?: "") }
         .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)
         .then(camera)) {
         Image(painter, null,

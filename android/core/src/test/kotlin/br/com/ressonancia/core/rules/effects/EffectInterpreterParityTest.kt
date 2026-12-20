@@ -40,7 +40,8 @@ class EffectInterpreterParityTest {
         RulesetUnderTest("5.0-T.2", RulesetCatalogue.rulesetT2),
         RulesetUnderTest("5.0-J.1", RulesetCatalogue.rulesetJ1)
     ) + RulesetCatalogue.candidateRulesets.values
-        .filter { it.rulesetVersion != RulesetCatalogue.rulesetJ4.rulesetVersion }
+        // J.4 (abaixo) e a candidata 5.0-J.5, que tem exatamente as cartas do J.4 (DuoBreakJourneyTest), ficam fora desta lista e do golden.
+        .filter { !it.baseKitJ4 }
         .map { RulesetUnderTest(it.rulesetVersion, it) } + listOf(
         // A journey fight as the app builds it: J.1 derived for level 3 with blessings (Elo Bronze +2, Estilhaçar 60%...).
         RulesetUnderTest("5.0-J.1@nivel3+bencaos", JourneyBalance.deriveConfig(RulesetCatalogue.rulesetJ1, journeyLevelMods), journeyLevelMods),

@@ -134,6 +134,7 @@ internal object VfxEngine {
                 event.heroId == HeroId.ILSA -> VfxEffectKind.ILSA_RESONANCE_WAVE
                 else -> null
             }
+            is CombatDomainEvent.EnemyBlowBroken -> VfxEffectKind.BLOW_BROKEN
             is CombatDomainEvent.CombatEnded -> if (event.victory) VfxEffectKind.VICTORY_CELEBRATION else null
             else -> null
         }

@@ -141,7 +141,11 @@ enum class PingType(val displayName: String, val description: String) {
     BRIDGE("Ponte", "Vai interagir com a Ponte."),
     DEFEND("Defender", "Vai proteger a dupla."),
     ATTACK("Atacar", "Vai causar dano a um inimigo."),
-    HEAL("Curar", "Reservado para suporte de recuperação.")
+    HEAL("Curar", "Reservado para suporte de recuperação."),
+    /** 5.0-J.5 only (Quebra em Dupla): which rulesets accept it is [br.com.ressonancia.core.rules.availableIn]. Every other one refuses it. */
+    BREAK("Quebrar", "Vou acertar o inimigo do golpe carregado.");
+
+    companion object
 }
 
 @Serializable
@@ -162,7 +166,10 @@ enum class EnemyKind(val code: String, val displayName: String, val isBossOrElit
     /** Voltéria: the Sentinela Ancestral's profile (elite of act 4). */
     EXECUTOR_CROMO("executor_cromo", "Executor Cromo", true),
     /** Voltéria: Kael's profile (boss of act 5); in Fase 2 the Rede rises faster. */
-    AURORA_PERPETUA("aurora_perpetua", "Aurora Perpétua, a Mente da Rede", true)
+    AURORA_PERPETUA("aurora_perpetua", "Aurora Perpétua, a Mente da Rede", true),
+
+    /** 5.0-J.5 only: leads the pack (Mordida / Chamado da Matilha / Mordida). Its numbers are in the ruleset's duoBreak block. */
+    LOBO_ALFA("lobo_alfa", "Lobo Alfa", false)
 }
 
 @Serializable

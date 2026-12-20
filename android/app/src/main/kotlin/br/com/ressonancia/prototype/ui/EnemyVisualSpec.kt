@@ -137,7 +137,9 @@ data class EnemyVisualSpec(
     /** Full-screen key art of the entrance (lote 5); null = the resting sprite enlarged over the dark arena. */
     val introArtRes: Int? = null,
     /** Tint of a skin of another era over its profile's paintings (B4.9: Voltéria's palette); null = the painting as it is. */
-    val tint: EnemyTint? = null
+    val tint: EnemyTint? = null,
+    /** Light behind the leader of a pack (Lobo Alfa, 5.0-J.5); null = none. */
+    val leaderLight: Color? = null
 ) {
     init { require(EnemyPose.ESPERA in poses) { "$kind needs the mandatory ESPERA pose" } }
 
@@ -270,7 +272,14 @@ object EnemyVisualRegistry {
         introArtRes = R.drawable.bg_kael_entrada
     )
 
-    private val profiles: Map<EnemyKind, EnemyVisualSpec> = listOf(wolf, lasca, ancestral, kael).associateBy { it.kind }
+    /** 5.0-J.5: the Lobo Alfa is the Eco-Lobo's sheet under its own kind, larger (wider box and taller figure) and with the leader's light. */
+    private val alpha = wolf.copy(
+        kind = EnemyKind.LOBO_ALFA,
+        framing = wolf.framing.copy(displayScale = 1.55f, widthFraction = 1.14f),
+        leaderLight = Color(0xFFFFB45A)
+    )
+
+    private val profiles: Map<EnemyKind, EnemyVisualSpec> = listOf(wolf, lasca, ancestral, kael, alpha).associateBy { it.kind }
 
     /**
      * The sheet of each skin of Voltéria (B4.4, B4.9): its profile's paintings, framing and motion under its own kind, so no kind brings the

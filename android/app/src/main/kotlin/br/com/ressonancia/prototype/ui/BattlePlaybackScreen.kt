@@ -322,7 +322,9 @@ internal fun BattlePlaybackScreen(
                 } else {
                     Row(Modifier.fillMaxWidth().zIndex(BattleLayer.HUD).background(world.background.copy(alpha = .55f), GameShapes.Panel), verticalAlignment = Alignment.CenterVertically) {
                         if (boss != null && bossInHeader) BossBarSlot(boss, state.turnNumber, null, Modifier.weight(1f), compact = true,
-                            frostTurnsLeft = enemyFrostTurnsLeft(state, boss))
+                            frostTurnsLeft = enemyFrostTurnsLeft(state, boss),
+                            breakLine = duoBreakLineFor(state, boss, combatEnemyLabelsPt(state.enemies), playback = true),
+                            rules = RulesetCatalogue.configFor(state))
                         else Text(
                             if (displayFrame == null) "Turno ${result.turnNumber} · Concluído"
                             else "Turno ${result.turnNumber} · Em combate",

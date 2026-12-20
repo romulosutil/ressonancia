@@ -85,6 +85,10 @@ data class RessonanciaUiState(
     val j4TechniquesEnabled: Boolean = true,
     /** Modo aberto do Teste Fechado: empréstimo em memória das cartas e Pontes do ruleset da jornada. */
     val j4UnlockAllTechniquesForTest: Boolean = true,
+    /** "Quebra em Dupla (teste)": a próxima jornada nova de Solvarra neste aparelho usa o 5.0-J.5 (só em debug, desligado por padrão). */
+    val duoBreakEnabled: Boolean = false,
+    /** A dica do primeiro golpe carregado já foi vista neste aparelho ([duoBreakTip]). */
+    val seenDuoBreakTip: Boolean = false,
     /** False em builds release: oculta controles internos de debug e trava regras padrão do Teste Fechado #1. */
     val debugToolsEnabled: Boolean = BuildConfig.DEBUG,
     val statusToastMessage: String? = null,
@@ -382,6 +386,7 @@ class RessonanciaViewModel(
         val effectivePlaytest = debugToolsEnabled && prefs.playtestRulesEnabled
         val effectiveJ4 = if (debugToolsEnabled) prefs.j4TechniquesEnabled else true
         val effectiveJ4Loan = if (debugToolsEnabled) prefs.j4UnlockAllTechniquesForTest else true
+        val effectiveDuoBreak = debugToolsEnabled && prefs.duoBreakEnabled
         when (val outcome = saveRepository.load()) {
             is SaveLoadOutcome.NoSaveFound -> {
                 _uiState.value = RessonanciaUiState(
@@ -396,6 +401,8 @@ class RessonanciaViewModel(
                     playtestRulesEnabled = effectivePlaytest,
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
+                    duoBreakEnabled = effectiveDuoBreak,
+                    seenDuoBreakTip = prefs.seenDuoBreakTip,
                     debugToolsEnabled = debugToolsEnabled,
                     victoryProgress = progress,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
@@ -529,6 +536,8 @@ class RessonanciaViewModel(
                     playtestRulesEnabled = effectivePlaytest,
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
+                    duoBreakEnabled = effectiveDuoBreak,
+                    seenDuoBreakTip = prefs.seenDuoBreakTip,
                     debugToolsEnabled = debugToolsEnabled,
                     statusToastMessage = reloadToast,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
@@ -552,6 +561,8 @@ class RessonanciaViewModel(
                     playtestRulesEnabled = effectivePlaytest,
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
+                    duoBreakEnabled = effectiveDuoBreak,
+                    seenDuoBreakTip = prefs.seenDuoBreakTip,
                     debugToolsEnabled = debugToolsEnabled,
                     victoryProgress = progress,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
@@ -573,6 +584,8 @@ class RessonanciaViewModel(
                     playtestRulesEnabled = effectivePlaytest,
                     j4TechniquesEnabled = effectiveJ4,
                     j4UnlockAllTechniquesForTest = effectiveJ4Loan,
+                    duoBreakEnabled = effectiveDuoBreak,
+                    seenDuoBreakTip = prefs.seenDuoBreakTip,
                     debugToolsEnabled = debugToolsEnabled,
                     victoryProgress = progress,
                     seenSolvarraPrologue = prefs.seenSolvarraPrologue,
@@ -594,7 +607,17 @@ class RessonanciaViewModel(
         _uiState.value = _uiState.value.copy(statusToastMessage = null)
     }
 
+    /** Quebra em Dupla: a dica única foi vista. Só o arquivo de preferências muda, então vale para toda jornada deste aparelho. */
+    private fun markDuoBreakTipSeen() {
+        val current = _uiState.value
+        if (current.seenDuoBreakTip) return
+        val next = current.copy(seenDuoBreakTip = true)
+        _uiState.value = next
+        saveRepository.savePreferencesAtomic(preferencesSnapshotOf(next))
+    }
+
     fun acknowledgeFirstMatchTip(key: String) {
+        if (key == DUO_BREAK_TIP_KEY) return markDuoBreakTipSeen()
         val current = _uiState.value
         persistAndCommitUiState("tip_$key", current.copy(firstMatchTips = current.firstMatchTips.copy(
             acknowledged = current.firstMatchTips.acknowledged + key
@@ -602,6 +625,7 @@ class RessonanciaViewModel(
     }
 
     fun dismissFirstMatchTips() {
+        if (duoBreakTip(_uiState.value) != null) markDuoBreakTipSeen()
         val current = _uiState.value
         persistAndCommitUiState("dismiss_tips", current.copy(firstMatchTips = current.firstMatchTips.copy(
             dismissed = true
@@ -612,8 +636,10 @@ class RessonanciaViewModel(
         val current = _uiState.value
         val adventure = current.adventure
         val id = adventure?.takeUnless { it.activeCombat?.isReferenceScenario == true || it.adventureId.startsWith("ref_adv_") }?.adventureId
-        persistAndCommitUiState("restart_tips", current.copy(firstMatchTips = FirstMatchTipsProgress(adventureId = id)),
+        val restarted = persistAndCommitUiState("restart_tips", current.copy(firstMatchTips = FirstMatchTipsProgress(adventureId = id), seenDuoBreakTip = false),
             "Não foi possível reiniciar as dicas.")
+        // A dica da Quebra em Dupla mora só nas preferências, que o save de uma jornada não grava.
+        if (restarted && current.seenDuoBreakTip) saveRepository.savePreferencesAtomic(preferencesSnapshotOf(_uiState.value))
     }
 
     fun setReducedMotion(enabled: Boolean) {
@@ -731,14 +757,30 @@ class RessonanciaViewModel(
             restored
         }
         if (current.playtestRulesEnabled == enabled && current.j4TechniquesEnabled == nextJ4) return
+        // Duas regras de teste nunca valem juntas: ligar o T.3 desliga a Quebra em Dupla.
+        val nextDuoBreak = current.duoBreakEnabled && !enabled
         val result = saveRepository.savePreferencesAtomic(
-            preferencesSnapshotOf(current).copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4)
+            preferencesSnapshotOf(current).copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4, duoBreakEnabled = nextDuoBreak)
         )
         _uiState.value = if (result.isSuccess) {
-            current.copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4, statusToastMessage = null)
+            current.copy(playtestRulesEnabled = enabled, j4TechniquesEnabled = nextJ4, duoBreakEnabled = nextDuoBreak, statusToastMessage = null)
         } else {
             current.copy(statusToastMessage = "Falha ao salvar a preferência de regras de teste.")
         }
+    }
+
+    /**
+     * "Quebra em Dupla (teste)": a próxima jornada NOVA de Solvarra (solo ou dupla no mesmo aparelho) começa no 5.0-J.5. Só em debug e só no
+     * arquivo de preferências: a jornada em andamento segue nas regras dela. Ligar desliga o T.3 (e devolve o J.4 como estava antes dele).
+     */
+    fun setDuoBreakEnabled(enabled: Boolean) {
+        if (!debugToolsEnabled) return
+        if (_uiState.value.duoBreakEnabled == enabled) return
+        if (enabled && _uiState.value.playtestRulesEnabled) setPlaytestRulesEnabled(false)
+        val current = _uiState.value
+        val result = saveRepository.savePreferencesAtomic(preferencesSnapshotOf(current).copy(duoBreakEnabled = enabled))
+        _uiState.value = if (result.isSuccess) current.copy(duoBreakEnabled = enabled, statusToastMessage = null)
+            else current.copy(statusToastMessage = "Falha ao salvar a preferência da Quebra em Dupla.")
     }
 
     /** Liga/desliga "Conjunto 5.0-J.4" para novas jornadas locais em debug; mutuamente exclusiva com T.3. */
@@ -976,6 +1018,8 @@ class RessonanciaViewModel(
                     setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
             }
             debugToolsEnabled && current.playtestRulesEnabled -> startNewAdventure(mode, humanHero, effectiveSeed)
+            debugToolsEnabled && current.duoBreakEnabled ->
+                startNewJourney(mode, humanHero, effectiveSeed, definition, PlaytestRules.duoBreak)
             !debugToolsEnabled || current.j4TechniquesEnabled ->
                 startNewJourney(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset)
             else -> startNewJourney(mode, humanHero, effectiveSeed, definition)
@@ -1641,6 +1685,9 @@ class RessonanciaViewModel(
     }
 
     fun togglePing(ping: PingType) {
+        val combat = _uiState.value.activeCombat ?: return
+        // Um sinal que não vale agora (Quebrar sem golpe carregado) nunca entra no plano; tirar um que ficou é sempre possível.
+        if (ping !in combat.planFor(_uiState.value.activeHumanPlannerHero()).pings && ping !in offeredPings(combat)) return
         updateActiveHeroPlan { plan ->
             val currentPings = plan.pings.toMutableList()
             if (ping in currentPings) {
@@ -1676,22 +1723,25 @@ class RessonanciaViewModel(
         val candidateRhenDurationMs = if (activeHero == HeroId.RHEN) elapsedMs else rhenLastPlanningDurationMs
         val candidateIlsaDurationMs = if (activeHero == HeroId.ILSA) elapsedMs else ilsaLastPlanningDurationMs
 
-        val confirmedHumanPlan = combat.planFor(activeHero).copy(isConfirmed = true)
+        // Quebra em Dupla: um sinal Quebrar que deixou de valer não segue com o plano.
+        val confirmedHumanPlan = combat.planFor(activeHero).withOfferedPings(combat).copy(isConfirmed = true)
+        val showedDuoBreakTip = duoBreakTip(current) != null
         var updatedCombat = combat.updatePlan(activeHero) { confirmedHumanPlan }
 
         if (adv.mode == GameMode.SOLO_BOT) {
             val botHero = activeHero.partner()
-            // 0.6.0 Etapa 8 (B8.10): the solo bot plans with BotPolicies.SOLO_DEFAULT (bridge-8-utilidade); the trace (B8.12) goes to the
-            // report only, never to the plan (wire) nor on screen.
+            // 0.6.0 Etapa 8 (B8.10): the solo bot plans with the policy of the fight's ruleset (bridge-8-utilidade; bridge-9-quebra in the
+            // 5.0-J.5); the trace (B8.12) goes to the report only, never to the plan (wire) nor on screen.
+            val botPolicy = BotPolicies.soloDefaultFor(RulesetCatalogue.configFor(updatedCombat))
             val botOutcome = if (updatedCombat.hero(botHero).isFallen) {
                 null
             } else {
                 // Bot receives only its own state and the public view of the human (including human's public pings/promotion request, NEVER secret actions!)
                 val publicHumanState = updatedCombat.publicPartnerStateFor(botHero)
-                BotPolicies.planWithTrace(BotPolicies.SOLO_DEFAULT, updatedCombat, botHero, publicHumanState)
+                BotPolicies.planWithTrace(botPolicy, updatedCombat, botHero, publicHumanState)
             }
             val botPlan = botOutcome?.plan
-                ?: HeroTurnPlan(heroId = botHero, isConfirmed = true, botPolicyVersion = BotPolicies.SOLO_DEFAULT.version)
+                ?: HeroTurnPlan(heroId = botHero, isConfirmed = true, botPolicyVersion = botPolicy.version)
             updatedCombat = updatedCombat.updatePlan(botHero) { botPlan }
             resolveAndPersistTurn(
                 adventure = adv.copy(activeCombat = updatedCombat),
@@ -1738,6 +1788,8 @@ class RessonanciaViewModel(
                 }
             }
         }
+        // A dica é única: quem resolveu o turno com ela na tela já a viu (na dupla local, só depois que os dois planejaram).
+        if (showedDuoBreakTip && _uiState.value.activeTurnResolutionModal != null) markDuoBreakTipSeen()
     }
 
     /**
@@ -1751,8 +1803,8 @@ class RessonanciaViewModel(
         if (!combat.hero(humanHero).isFallen) return
 
         val botHero = humanHero.partner()
-        // B8.10: same policy as confirmActiveHeroPlan (bridge-8-utilidade in solo), with its trace for the report (B8.12).
-        val botOutcome = BotPolicies.planWithTrace(BotPolicies.SOLO_DEFAULT, combat, botHero)
+        // B8.10: same policy as confirmActiveHeroPlan (the solo policy of the fight's ruleset), with its trace for the report (B8.12).
+        val botOutcome = BotPolicies.planWithTrace(BotPolicies.soloDefaultFor(RulesetCatalogue.configFor(combat)), combat, botHero)
         val updatedCombat = combat
             .updatePlan(humanHero) { HeroTurnPlan(humanHero, isConfirmed = true) }
             .updatePlan(botHero) { botOutcome.plan }
@@ -1983,13 +2035,15 @@ class RessonanciaViewModel(
         val adv = _uiState.value.adventure ?: return
         val journey = adv.journey
         if (journey != null) {
-            // The same journey again (Voltéria stays Voltéria, J.4 stays J.4), from the definition and ruleset the save names.
+            // The same journey again (Voltéria stays Voltéria, J.4 stays J.4), from the definition and ruleset the save names. A release build
+            // finishes a save of a test candidate (5.0-J.5), but never starts a new journey with it.
+            val saved = RulesetCatalogue.configFor(adv)
             startNewJourney(
                 adv.mode,
                 adv.humanHero,
                 adv.seed,
                 JourneyCatalogue.definitionOrNull(journey.definitionId) ?: JourneyCatalogue.world1,
-                config = RulesetCatalogue.configFor(adv)
+                config = if (!debugToolsEnabled && PlaytestRules.isActive(adv.rulesetVersion)) RulesetCatalogue.closedTestJourneyRuleset else saved
             )
             return
         }
@@ -2011,6 +2065,8 @@ class RessonanciaViewModel(
         playtestRulesEnabled = state.playtestRulesEnabled,
         j4TechniquesEnabled = state.j4TechniquesEnabled,
         j4UnlockAllTechniquesForTest = state.j4UnlockAllTechniquesForTest,
+        duoBreakEnabled = state.duoBreakEnabled,
+        seenDuoBreakTip = state.seenDuoBreakTip,
         seenSolvarraPrologue = state.seenSolvarraPrologue,
         seenVolteriaPrologue = state.seenVolteriaPrologue
     )
@@ -2099,11 +2155,11 @@ class RessonanciaViewModel(
     }
 
     /**
-     * 0.6.0 Etapa 8 (B8.9, B8.10): the policy of the bot's post-fight loan pick. Only the solo has a bot ([BotPolicies.SOLO_DEFAULT]);
+     * 0.6.0 Etapa 8 (B8.9, B8.10): the policy of the bot's post-fight loan pick. Only the solo has a bot ([BotPolicies.soloDefaultFor]);
      * the local duo keeps the engine's default (it never picks for a hero there).
      */
     private fun soloBotPolicyOf(adventure: AdventureState): BotPolicyId =
-        if (adventure.mode == GameMode.SOLO_BOT) BotPolicies.SOLO_DEFAULT else BotPolicyId.BRIDGE_7
+        if (adventure.mode == GameMode.SOLO_BOT) BotPolicies.soloDefaultFor(RulesetCatalogue.configFor(adventure)) else BotPolicyId.BRIDGE_7
 
     private fun syncReportWithAdventure(
         existing: PlaytestReport?,

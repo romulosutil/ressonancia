@@ -348,6 +348,30 @@ data class SyncHitLog(val turnNumber: Int = 0, val hits: List<SyncHit> = emptyLi
     }
 }
 
+/** How many cards (or Supremos) of [heroId] hit the enemy this turn (5.0-J.5; an action counts at most 1 per enemy). */
+@Serializable
+data class BreakHit(val heroId: HeroId, val enemyInstanceId: String, val count: Int)
+
+/**
+ * Quebra em Dupla (5.0-J.5), one turn of it: it belongs to [turnNumber], and one of an older turn reads as empty. Written and read only
+ * through [br.com.ressonancia.core.rules.DuoBreakRules]. The three maps are the announcement (they would be fields of [EnemyIntention],
+ * which is frozen in the 0.2.2 wire schema). All maps and sets are keyed by enemy instance id.
+ */
+@Serializable
+data class DuoBreakState(
+    val turnNumber: Int = 0,
+    val hits: List<BreakHit> = emptyList(),
+    /** Enemies hit by the action being resolved; always empty between actions. */
+    val pendingEnemyIds: Set<String> = emptySet(),
+    val brokenEnemyIds: Set<String> = emptySet(),
+    /** "Golpe carregado · Quebra N": the N of each charged blow announced this turn. */
+    val breakThresholds: Map<String, Int> = emptyMap(),
+    /** Enemies answering the Chamado da Matilha this turn, each with the Lobo Alfa that called it. */
+    val calledByEnemyId: Map<String, String> = emptyMap(),
+    /** Who each Cobrir protects (absent: the Sentinela itself). */
+    val guardTargetEnemyId: Map<String, String> = emptyMap()
+)
+
 @Serializable
 data class DeterministicRngSnapshot(
     val version: String = "splitmix64-v1",
@@ -447,7 +471,13 @@ data class CombatState(
      * turn with such a card, so every other save, remote room and digest stays byte-identical.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val delayedStrikesMarkedThisTurn: Int = 0
+    val delayedStrikesMarkedThisTurn: Int = 0,
+    /**
+     * Quebra em Dupla (5.0-J.5): what was announced this turn on top of each enemy's intention, and who hit whom. Stays at the default
+     * (never serialized) in every ruleset without [RulesetConfig.duoBreak], so their saves, rooms and digests are byte-identical.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val duoBreak: DuoBreakState = DuoBreakState()
 ) {
     fun hero(heroId: HeroId): HeroCombatState =
         when (heroId) { HeroId.RHEN -> rhen; HeroId.ILSA -> ilsa }

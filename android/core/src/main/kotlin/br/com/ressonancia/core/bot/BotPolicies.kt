@@ -18,7 +18,10 @@ enum class BotPolicyId(val version: String) {
     BRIDGE_7("bridge-7-elo-janela"),
 
     /** [UtilityBotPlanner]: the same coordination, paid actions chosen by the utility of the state simulated in the engine. */
-    UTILITY_8("bridge-8-utilidade");
+    UTILITY_8("bridge-8-utilidade"),
+
+    /** 5.0-J.5: the bridge-8 that also answers the partner's signal to break a charged blow ([UtilityBotPlanner.Variant.BRIDGE_9]). */
+    UTILITY_9("bridge-9-quebra");
 
     companion object {
         /** The policy of a recorded version, or null for an unknown or absent one (old saves: "legacy-unknown"). */
@@ -26,13 +29,16 @@ enum class BotPolicyId(val version: String) {
     }
 }
 
-/** A plan and, for [BotPolicyId.UTILITY_8], the short trace of each paid decision (B8.12; empty for the bridge-7). */
+/** A plan and, for the utility policies, the short trace of each paid decision (B8.12; empty for the bridge-7). */
 data class BotPlanOutcome(val plan: HeroTurnPlan, val traces: List<BotDecisionTrace>)
 
 /** Pure selector of the bot policy (B8.1). Same inputs as [BotPlanner.plan]: own state, public partner view and announced intentions. */
 object BotPolicies {
     /** Policy of the solo bot in the app (B8.10). Harnesses and goldens of before keep [BotPolicyId.BRIDGE_7]. */
     val SOLO_DEFAULT: BotPolicyId = BotPolicyId.UTILITY_8
+
+    /** Policy of the solo bot in a fight under [config]: the bridge-9 where the Quebra em Dupla exists, else [SOLO_DEFAULT]. */
+    fun soloDefaultFor(config: RulesetConfig): BotPolicyId = if (config.duoBreak != null) BotPolicyId.UTILITY_9 else SOLO_DEFAULT
 
     fun plan(
         id: BotPolicyId,
@@ -43,6 +49,7 @@ object BotPolicies {
     ): HeroTurnPlan = when (id) {
         BotPolicyId.BRIDGE_7 -> BotPlanner.plan(state, botHeroId, publicPartnerState, config)
         BotPolicyId.UTILITY_8 -> UtilityBotPlanner.plan(state, botHeroId, publicPartnerState, config)
+        BotPolicyId.UTILITY_9 -> UtilityBotPlanner.plan(state, botHeroId, publicPartnerState, config, UtilityBotPlanner.Variant.BRIDGE_9)
     }
 
     /** [plan] with the decision trace (B8.12): the bridge-7 has none. */
@@ -57,5 +64,9 @@ object BotPolicies {
         BotPolicyId.UTILITY_8 -> UtilityBotPlanner.planDetailed(state, botHeroId, publicPartnerState, config).let {
             BotPlanOutcome(it.plan, it.traces)
         }
+        BotPolicyId.UTILITY_9 ->
+            UtilityBotPlanner.planDetailed(state, botHeroId, publicPartnerState, config, UtilityBotPlanner.Variant.BRIDGE_9).let {
+                BotPlanOutcome(it.plan, it.traces)
+            }
     }
 }

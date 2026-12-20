@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
+import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.ui.diorama.DioramaMidPropsLayer
 import br.com.ressonancia.prototype.ui.diorama.DioramaNearFrameLayer
@@ -333,7 +334,8 @@ internal fun BattlefieldStage(
                             val naturalFitHeight = spriteWidth / restAspect + BossStageTuning.SPRITE_FLOOR_PADDING_DP.dp
                             minOf(scaledHeight, naturalFitHeight).coerceIn(0.dp, (footY - enemyArtTop).coerceAtLeast(0.dp))
                         }
-                        val villagePack = lighting == ArenaLighting.VILLAGE && state.enemies.size == 2 && enemy.kind == EnemyKind.ECO_LOBO
+                        val villagePack = lighting == ArenaLighting.VILLAGE && state.enemies.size == 2 &&
+                            (enemy.kind == EnemyKind.ECO_LOBO || enemy.kind == EnemyKind.LOBO_ALFA)
                         val inset = if (villagePack) .092f * (1f - ground.depth) else 0f
                         val artX = .5f + (ground.x - .5f) * (.76f + .24f * ground.depth) - inset
                         val x = (artWidth * artX - spriteWidth / 2).coerceIn(0.dp, (artWidth - spriteWidth).coerceAtLeast(0.dp))
@@ -370,6 +372,9 @@ internal fun BattlefieldStage(
                             read
                         }
                         val enemyLabel = enemyLabels.getValue(enemy.instanceId)
+                        val breakLine = remember(state, enemy, enemyLabels, playbackMode, frame == null) {
+                            duoBreakLineFor(state, enemy, enemyLabels, playback = playbackMode || frame != null)
+                        }
                         val y = footY - spriteHeight
                         val placement = Modifier.offset(x = x, y = y)
                             .wrapContentSize(Alignment.TopStart, unbounded = true).size(spriteWidth, spriteHeight)
@@ -410,7 +415,8 @@ internal fun BattlefieldStage(
                             },
                             reducedMotion = reducedMotionEnabled, hurtSeconds = hurtSeconds, hurtSeed = (frame?.index ?: 0).toLong(),
                             staging = staging, deathTimeScale = slowMotion, motionRunning = motionRunning,
-                            enemyLabel = enemyLabel, floor = groundMaterial, lighting = lighting,
+                            enemyLabel = enemyLabel, rules = rules, extraDescriptionPt = breakLine?.descriptionPt,
+                            floor = groundMaterial, lighting = lighting,
                             reflection = draggedElement.takeIf { enemy.isAlive && highlightedEnemyId == enemy.instanceId && isValidHover },
                             arrivalProgress = {
                                 if (arrivalEnabled && enemy.isAlive)
@@ -432,7 +438,7 @@ internal fun BattlefieldStage(
                         if (isBoss) {
                             if (bossBarInStage) BossBarSlot(enemy, state.turnNumber, onEnemyClick?.let { { it(enemy.instanceId) } },
                                 Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(BattleLayer.HUD).onSizeChanged { bossBarHeightPx = it.height },
-                                frostTurnsLeft = enemyFrostTurnsLeft(state, enemy))
+                                frostTurnsLeft = enemyFrostTurnsLeft(state, enemy), breakLine = breakLine, rules = rules)
                         } else {
                             val measuredPx = labelHeights[enemy.instanceId] ?: 0
                             val measuredDp = if (measuredPx > 0) with(displayDensity) { measuredPx.toDp() }
@@ -453,7 +459,9 @@ internal fun BattlefieldStage(
                                     tight = tight,
                                     frostTurnsLeft = enemyFrostTurnsLeft(state, enemy),
                                     reducedMotion = reducedMotionEnabled,
-                                    maxVisualWidth = if (state.enemies.size == 1) 188.dp else 168.dp
+                                    maxVisualWidth = if (state.enemies.size == 1) 188.dp else 168.dp,
+                                    rules = rules,
+                                    breakLine = breakLine
                                 )
                             }
                         }
@@ -681,7 +689,10 @@ private fun EnemyBattleLabel(
     tight: Boolean,
     frostTurnsLeft: Int?,
     reducedMotion: Boolean,
-    maxVisualWidth: Dp
+    maxVisualWidth: Dp,
+    rules: RulesetConfig,
+    /** Quebra em Dupla (5.0-J.5): counter, "respondendo ao Chamado" or who the Cobrir protects. Wraps; the label grows with it. */
+    breakLine: DuoBreakLine? = null
 ) {
     val world = LocalWorldVisualTheme.current
     val hudShadow = remember { Shadow(Color(0xFF020408), Offset(0f, 1.5f), 6f) }
@@ -811,8 +822,10 @@ private fun EnemyBattleLabel(
             }
             drawRoundRect(rimColor, cornerRadius = radius, style = Stroke(0.6.dp.toPx()))
         }
-        val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy)
+        val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
         EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true)
+        if (breakLine != null) DuoBreakEnemyLine(enemy.instanceId, breakLine, if (tight) 11.sp else 12.sp, if (tight) 13.sp else 14.sp,
+            Modifier.fillMaxWidth(), labelTextStyle)
         val plainStatuses = buildList {
             if (enemy.scorchStacks > 0) add("Brasa ${enemy.scorchStacks}")
             if (enemy.hasShatter) add("Estilhaçar")

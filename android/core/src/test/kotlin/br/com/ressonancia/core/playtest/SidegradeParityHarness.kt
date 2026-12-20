@@ -203,8 +203,14 @@ object SidegradeParity {
         /** B9.6: a Crônica da jornada (tag de `volteriaGoldenChronicles()`); null = vazia. */
         val chronicleTag: String? = null,
         /** Pasta de saída relativa à raiz; null = a da era ([SidegradeParityEvidence.outputDir]). */
-        val outDir: String? = null
+        val outDir: String? = null,
+        /** 5.0-J.5: outro ruleset nas mesmas jornadas e pares da era (só por código, [DuoBreakMeasurementHarness]); null = o da era. */
+        val rulesetOverride: RulesetConfig? = null,
+        /** 5.0-J.5 (só por código): números da Quebra em Dupla trocados em cada luta, nos dois braços ([LevelTuning]); null = os do ruleset. */
+        val fightSetup: ((CombatState, RulesetConfig) -> Pair<CombatState, RulesetConfig>)? = null
     ) {
+        val ruleset: RulesetConfig get() = rulesetOverride ?: era.ruleset
+
         /** O perfil do bot nas duplas com bot: a variante da P19 ou o da política. */
         val botProfile: Profile get() = botVariant?.profile ?: if (competentPolicy == BotPolicyId.UTILITY_8) Profile.BOT_UTILITY else Profile.BOT
 
@@ -524,14 +530,15 @@ object SidegradeParity {
         for (seed in seedStart until seedStart + seeds) {
             val extras = HashMap<String, FightExtras>()
             val r = JourneyPlaytestHarness.runJourney(
-                seed, scenario, definition = era.definition, config = era.ruleset,
+                seed, scenario, definition = era.definition, config = settings.ruleset,
                 fightConfig = adjustment?.let { a -> { cfg: RulesetConfig -> a.apply(cfg) } },
                 onTurn = { act, key, attempt, before, ev ->
                     if (measureLimit) limit.observe(ev)
                     val k = "$act/$key/$attempt"
                     extras[k] = (extras[k] ?: FightExtras()) + FightExtras.ofTurn(before, ev)
                 },
-                chronicle = chronicle
+                chronicle = chronicle,
+                fightSetup = settings.fightSetup
             )
             violations += r.violations
             r.finalAdventure.journey?.let { j ->
@@ -565,7 +572,7 @@ object SidegradeParity {
         val t0 = System.currentTimeMillis()
         checkBotProfiles(settings)
         val all = pairs(settings.era)
-        val owned = ownedFor(collectionPairs(settings.era), settings.era.ruleset)
+        val owned = ownedFor(collectionPairs(settings.era), settings.ruleset)
         val chosen = adjustment?.let { a -> all.filter { it.alt == a.card } }
             ?: settings.pairFilter?.let { f -> all.filter { it.alt in f } } ?: all
         require(chosen.isNotEmpty()) { "nenhum par para medir (era ${settings.era.code})" }

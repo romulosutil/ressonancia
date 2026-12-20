@@ -71,7 +71,7 @@ internal data class BattleFrame(
             // Sentença em Contagem (0.6.0 Etapa 5): the mark and its detonation. The Carga cut of the Gaiola stays a projected
             // BossChargeChanged (like the Supremo's): the bar shows it from the next beat on.
             ev is CombatDomainEvent.DelayedStrikeMarked || ev is CombatDomainEvent.DelayedStrikeDetonated ||
-            ev is CombatDomainEvent.MultiHitOverflow
+            ev is CombatDomainEvent.MultiHitOverflow || ev is CombatDomainEvent.EnemyBlowBroken || ev is CombatDomainEvent.PackDispersed
     }
     fun concealsHandCardFor(viewer: HeroId): Boolean = card?.heroId != viewer && when (val ev = event) {
         is CombatDomainEvent.CardDrawn, is CombatDomainEvent.HandMerged,
@@ -101,7 +101,8 @@ internal data class BattleFrame(
         is CombatDomainEvent.PlayedStackDiscarded, is CombatDomainEvent.CardDiscarded,
         is CombatDomainEvent.StackExiled -> 150
         is CombatDomainEvent.SparkGained -> 280
-        is CombatDomainEvent.CombatEnded, is CombatDomainEvent.BossPhase2Entered, is CombatDomainEvent.OverloadStarted -> 850
+        is CombatDomainEvent.CombatEnded, is CombatDomainEvent.BossPhase2Entered, is CombatDomainEvent.OverloadStarted,
+        is CombatDomainEvent.EnemyBlowBroken, is CombatDomainEvent.PackDispersed -> 850
         is CombatDomainEvent.GridMeterRose, is CombatDomainEvent.GuardReducedByOverload -> 600
         is CombatDomainEvent.DelayedStrikeMarked, is CombatDomainEvent.DelayedStrikeDetonated -> 650
         is CombatDomainEvent.MultiHitOverflow -> 420
@@ -143,6 +144,8 @@ internal data class BattleFrame(
         is CombatDomainEvent.DelayedStrikeMarked -> "${ev.ownerHeroId.displayName} marca ${ev.targetNamePt}"
         is CombatDomainEvent.DelayedStrikeDetonated -> "${ev.sourceLabelPt.substringBefore(" (")} detona"
         is CombatDomainEvent.MultiHitOverflow -> "Golpes seguem para ${ev.toEnemyNamePt}"
+        is CombatDomainEvent.EnemyBlowBroken -> "Golpe quebrado"
+        is CombatDomainEvent.PackDispersed -> "Matilha dispersa"
         else -> step.causeTitlePt
     }
 
@@ -198,6 +201,13 @@ internal data class BattleFrame(
         is CombatDomainEvent.DelayedStrikeMarked -> "Detona no fim do turno."
         is CombatDomainEvent.DelayedStrikeDetonated -> null
         is CombatDomainEvent.MultiHitOverflow -> "${ev.remainingHits} golpes seguem."
+        is CombatDomainEvent.PackDispersed -> "Sem o Lobo Alfa, ninguém responde ao Chamado."
+        is CombatDomainEvent.EnemyBlowBroken -> when {
+            ev.isSpecial && ev.wasAlreadyCancelled -> "O golpe já estava cancelado."
+            ev.isSpecial -> "O golpe perde força: -${rules.specialMitigationMaxPoints * rules.specialMitigationPctPerChargeRemoved}% de dano."
+            ev.dispersedEnemyIds.isNotEmpty() -> "A matilha se dispersa."
+            else -> "${ev.enemyNamePt} perde o golpe deste turno."
+        }
         else -> null
     }
 }
@@ -316,7 +326,24 @@ internal object CombatPresentation {
             is CombatDomainEvent.StatusAppliedToEnemy -> if (step.cancelledIntention) enemy(ev.enemyId) {
                 it.copy(isControlledThisTurn = true, currentIntention = it.currentIntention.copy(isCancelled = true))
             } else state
+            // Quebra em Dupla (5.0-J.5): the break weakens the Especial without touching the Carga (no BossChargeChanged), or cancels the blow.
+            is CombatDomainEvent.EnemyBlowBroken -> {
+                val cut = RulesetCatalogue.configFor(state).specialMitigationMaxPoints
+                state.copy(
+                    duoBreak = state.duoBreak.copy(brokenEnemyIds = state.duoBreak.brokenEnemyIds + ev.enemyId),
+                    enemies = state.enemies.map { when {
+                        it.instanceId == ev.enemyId && ev.isSpecial ->
+                            if (it.currentIntention.isCancelled) it else it.copy(specialMitigationPoints = cut)
+                        it.instanceId == ev.enemyId || it.instanceId in ev.dispersedEnemyIds ->
+                            it.copy(currentIntention = it.currentIntention.copy(isCancelled = true))
+                        else -> it
+                    } }
+                )
+            }
             is CombatDomainEvent.EnemyDefeated -> enemy(ev.enemyId) { it.copy(hp = 0) }
+            is CombatDomainEvent.PackDispersed -> state.copy(enemies = state.enemies.map {
+                if (it.instanceId in ev.dispersedEnemyIds) it.copy(currentIntention = it.currentIntention.copy(isCancelled = true)) else it
+            })
             is CombatDomainEvent.HeroFallen -> state.updateHero(ev.heroId) { it.copy(hp = 0) }
             is CombatDomainEvent.SparkGained -> state.updateHero(ev.heroId) { it.copy(sparks = ev.newSparks, careerSparksGained = ev.careerSparks) }
             is CombatDomainEvent.ActionExecuted -> state.updateHero(ev.heroId) { hero ->

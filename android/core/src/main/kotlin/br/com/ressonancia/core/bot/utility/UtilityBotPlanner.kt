@@ -5,10 +5,12 @@ import br.com.ressonancia.core.bot.utility.UtilityConsiderations.PlanMarks
 import br.com.ressonancia.core.bot.utility.UtilityCoordination.isEligibleBridge
 import br.com.ressonancia.core.content.BotUtilityCatalogue
 import br.com.ressonancia.core.content.BotUtilityCatalogue.Consideration
+import br.com.ressonancia.core.content.BreakCoordinationCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.CardPlayTargets
+import br.com.ressonancia.core.rules.DuoBreakRules
 import br.com.ressonancia.core.rules.GameEngine
 import br.com.ressonancia.core.rules.PlayTargetKind
 import br.com.ressonancia.core.rules.effects.EffectOp
@@ -31,10 +33,21 @@ import br.com.ressonancia.core.rules.effects.usesInspirationLimit
  *   the stable key decides: more actions on the same enemy, then the lower position of that enemy, then the total order ([comparePlans]).
  *   The margin never enters a comparator. Between turns there is no hysteresis (the state keeps no previous target; B8.6(2)).
  *
+ * [Variant.BRIDGE_9] (5.0-J.5, docs/quebra-em-dupla-5.0-J.5.md §7) is the same search with one more goal, read only from
+ * [DuoBreakRules.progress] of each simulated state: with a charged blow announced and "Quebrar" among the partner's signals, the own hits
+ * still missing for the bot's half ([BreakCoordinationCatalogue.ownShare]) enter the order right after falls and coordination; with only
+ * "Atacar", they weigh in the utility. With neither signal, or outside that ruleset, there is no goal and the plan is the bridge-8's.
+ *
  * No card id, no damage formula, no random source, clock or hash order; integers only. Same state, version and intentions → same plan.
  */
 object UtilityBotPlanner {
     const val POLICY_VERSION = "bridge-8-utilidade"
+
+    /** The policies this search serves. [BRIDGE_8] is frozen: it never reads the Quebra em Dupla, whatever the ruleset. */
+    enum class Variant(val policyVersion: String, internal val coordinatesBreak: Boolean) {
+        BRIDGE_8(POLICY_VERSION, coordinatesBreak = false),
+        BRIDGE_9("bridge-9-quebra", coordinatesBreak = true)
+    }
 
     /** One evaluated plan, for tests and the report: its actions (padded with passes), falls, class and utility with every consideration. */
     data class PlanSummary(
@@ -44,7 +57,9 @@ object UtilityBotPlanner {
         val promotionDelay: Int,
         val utility: Long,
         /** Value (0..1000) of each consideration, in [Consideration] order. */
-        val values: List<Long>
+        val values: List<Long>,
+        /** [Variant.BRIDGE_9] with "Quebrar": hits still missing for the bot's half of the charged blow; 0 otherwise. */
+        val breakShortfall: Int = 0
     ) {
         fun value(c: Consideration): Long = values[c.ordinal]
         /**
@@ -73,21 +88,23 @@ object UtilityBotPlanner {
         state: CombatState,
         botHeroId: HeroId,
         publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
-        config: RulesetConfig = RulesetCatalogue.configFor(state)
+        config: RulesetConfig = RulesetCatalogue.configFor(state),
+        variant: Variant = Variant.BRIDGE_8
     ): HeroTurnPlan {
         if (state.hero(botHeroId).isFallen) {
-            return HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = POLICY_VERSION)
+            return HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion)
         }
         val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
-        return Search(root, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE).runPlan()
+        return Search(root, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, variant).runPlan()
     }
 
     fun planDetailed(
         state: CombatState,
         botHeroId: HeroId,
         publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
-        config: RulesetConfig = RulesetCatalogue.configFor(state)
-    ): Result = planDetailedWithWeights(state, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE)
+        config: RulesetConfig = RulesetCatalogue.configFor(state),
+        variant: Variant = Variant.BRIDGE_8
+    ): Result = planDetailedWithWeights(state, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, variant)
 
     /**
      * 0.6.0 Etapa 9 (B9.10, regra de ouro 2): [planDetailed] with the weights and hysteresis margin of [weights] instead of the catalogue.
@@ -99,14 +116,15 @@ object UtilityBotPlanner {
         botHeroId: HeroId,
         publicPartnerState: PartnerPublicState,
         config: RulesetConfig,
-        weights: UtilityWeights
+        weights: UtilityWeights,
+        variant: Variant = Variant.BRIDGE_8
     ): Result {
         if (state.hero(botHeroId).isFallen) {
-            return Result(HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = POLICY_VERSION), emptyList(), 0, false, null, emptyList())
+            return Result(HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion), emptyList(), 0, false, null, emptyList())
         }
         // The partner's secret plan is blanked on the copy; the public view keeps its signals and promotion request.
         val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
-        return Search(root, botHeroId, publicPartnerState, config, weights).run()
+        return Search(root, botHeroId, publicPartnerState, config, weights, variant).run()
     }
 
     /**
@@ -119,7 +137,7 @@ object UtilityBotPlanner {
         publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
         config: RulesetConfig = RulesetCatalogue.configFor(state)
     ): Comparator<List<PlannedAction>> {
-        val search = Search(state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA)), botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE)
+        val search = Search(state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA)), botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, Variant.BRIDGE_8)
         return Comparator { a, b -> search.comparePlans(a, b) }
     }
 
@@ -140,12 +158,19 @@ object UtilityBotPlanner {
         val marks: PlanMarks,
         val breakdown: Breakdown,
         val inspirationPlanned: Boolean,
-        val edgeBridgeReserved: Boolean
+        val edgeBridgeReserved: Boolean,
+        /** "Quebrar": own hits still missing for the bot's half ([BreakGoal]); 0 without that goal. */
+        val breakShortfall: Int,
+        /** "Atacar": weighted value of the own hits on the charged enemy ([BreakGoal]); 0 without that goal. */
+        val breakBonus: Long
     ) {
         val coordinationMissing: Int get() = (if (sendOwed != null) 1 else 0) + (if (promotionOwedSince != null) 1 else 0)
-        val utility: Long get() = breakdown.utility
+        val utility: Long get() = breakdown.utility + breakBonus
         val depth: Int get() = actions.size
     }
+
+    /** What [Variant.BRIDGE_9] wants on the charged [enemyId]: [share] own hits, owed when [called] ("Quebrar"), only weighed otherwise. */
+    private class BreakGoal(val enemyId: String, val share: Int, val called: Boolean)
 
     private class Search(
         val root: CombatState,
@@ -153,8 +178,10 @@ object UtilityBotPlanner {
         val partner: PartnerPublicState,
         val config: RulesetConfig,
         /** Etapa 9 (B9.10): weights and hysteresis margin of this planning; the catalogue everywhere but in the measurement. */
-        val weights: UtilityWeights
+        val weights: UtilityWeights,
+        val variant: Variant
     ) {
+        val breakGoal: BreakGoal? = if (variant.coordinatesBreak) findBreakGoal() else null
         val paid = config.paidActionsPerTurn
         val lastSlot = paid - 1
         val ctx = UtilityConsiderations.Context(root, bot, config, weights, partner)
@@ -178,7 +205,9 @@ object UtilityBotPlanner {
                 promotionOwedSince = null, promotionDelay = 0, marks = PlanMarks(),
                 breakdown = UtilityConsiderations.evaluate(ctx, rootEnd.state, rootEnd.events, PlanMarks(), opening.stateAfterFreeMove),
                 inspirationPlanned = false,
-                edgeBridgeReserved = false
+                edgeBridgeReserved = false,
+                breakShortfall = breakShortfall(opening.stateAfterFreeMove),
+                breakBonus = breakBonus(opening.stateAfterFreeMove)
             )
             evaluated += rootNode
             var beam = listOf(rootNode)
@@ -210,6 +239,33 @@ object UtilityBotPlanner {
                 }
             }
             return kept
+        }
+
+        // ---- 5.0-J.5: the charged blow. The rule itself (who is charged, what counts) is only [DuoBreakRules]'.
+        private fun findBreakGoal(): BreakGoal? {
+            if (config.duoBreak == null) return null
+            val called = PingType.BREAK in partner.pings
+            if (!called && PingType.ATTACK !in partner.pings) return null
+            val enemy = DuoBreakRules.chargedEnemy(root) ?: return null
+            val progress = DuoBreakRules.progress(root, enemy.instanceId) ?: return null
+            if (progress.broken || !progress.available) return null
+            return BreakGoal(enemy.instanceId, BreakCoordinationCatalogue.ownShare(progress.threshold), called)
+        }
+
+        /** Own hits of [goal] already made in [state], up to its share; the whole share when the blow no longer stands (enemy dead or broken). */
+        private fun hitsTowards(goal: BreakGoal, state: CombatState): Int {
+            val progress = DuoBreakRules.progress(state, goal.enemyId) ?: return goal.share
+            return if (progress.broken) goal.share else minOf(progress.byHero.getValue(bot), goal.share)
+        }
+
+        private fun breakShortfall(state: CombatState): Int {
+            val goal = breakGoal ?: return 0
+            return if (goal.called) goal.share - hitsTowards(goal, state) else 0
+        }
+
+        private fun breakBonus(state: CombatState): Long {
+            val goal = breakGoal ?: return 0L
+            return if (goal.called) 0L else BreakCoordinationCatalogue.BREAK_WEIGHT * BotUtilityCatalogue.SCALE * hitsTowards(goal, state) / goal.share
         }
 
         // ---- B8.14: the cards of the partner's public promotion request and its action number, or null (no request, invalid, Caído).
@@ -310,7 +366,8 @@ object UtilityBotPlanner {
             sendOwed = owedSend, promotionOwedSince = owedSince, promotionDelay = node.promotionDelay, marks = node.marks,
             breakdown = node.breakdown,
             inspirationPlanned = node.inspirationPlanned,
-            edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state
+            edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state,
+            breakShortfall = node.breakShortfall, breakBonus = node.breakBonus
         ).also { evaluated += it }
 
         /** A coordination action: placed as the bridge-7 places it (no extra validation, so the coordination stays the calibrated one). */
@@ -388,7 +445,9 @@ object UtilityBotPlanner {
                 sendOwed = owedSend, promotionOwedSince = owedSince, promotionDelay = promotionDelay, marks = marks,
                 breakdown = UtilityConsiderations.evaluate(ctx, end.state, events + end.events, marks, step.state),
                 inspirationPlanned = childInspirationPlanned,
-                edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state
+                edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state,
+                breakShortfall = breakShortfall(step.state),
+                breakBonus = breakBonus(step.state)
             )
             evaluated += child
             return child
@@ -441,6 +500,7 @@ object UtilityBotPlanner {
             val promotionDelay: Int,
             val marks: PlanMarks,
             val falls: Int,
+            val breakShortfall: Int,
             val utility: Long,
             val eloResolvedThisTurn: Boolean,
             val inspirationResolvedBy: Set<HeroId>,
@@ -484,7 +544,8 @@ object UtilityBotPlanner {
                 promotionDelay = node.promotionDelay,
                 marks = node.marks,
                 falls = node.breakdown.falls,
-                utility = node.breakdown.utility,
+                breakShortfall = node.breakShortfall,
+                utility = node.utility,
                 eloResolvedThisTurn = st.eloResolvedThisTurn,
                 inspirationResolvedBy = st.inspirationResolvedBy,
                 ultimatesResolvedThisTurn = st.ultimatesResolvedThisTurn,
@@ -555,6 +616,8 @@ object UtilityBotPlanner {
             if (c != 0) return@Comparator c
             c = a.coordinationMissing.compareTo(b.coordinationMissing)
             if (c != 0) return@Comparator c
+            c = a.breakShortfall.compareTo(b.breakShortfall)
+            if (c != 0) return@Comparator c
             c = a.promotionDelay.compareTo(b.promotionDelay)
             if (c != 0) return@Comparator c
             c = b.utility.compareTo(a.utility)
@@ -564,8 +627,12 @@ object UtilityBotPlanner {
 
         fun padded(n: Node): List<PlannedAction> = n.actions + List(paid - n.actions.size) { PASS_ACTION }
 
-        /** The class of a plan (B8.2): falls, then coordination not placed, then promotion delay; the utility only orders inside it. */
-        val selectionClass: Comparator<Node> = compareBy<Node> { it.breakdown.falls }.thenBy { it.coordinationMissing }.thenBy { it.promotionDelay }
+        /**
+         * The class of a plan (B8.2): falls, then coordination not placed, then the called break not covered (always 0 in the bridge-8), then
+         * promotion delay; the utility only orders inside it.
+         */
+        val selectionClass: Comparator<Node> =
+            compareBy<Node> { it.breakdown.falls }.thenBy { it.coordinationMissing }.thenBy { it.breakShortfall }.thenBy { it.promotionDelay }
 
         fun selectWithHysteresis(pool: List<Node>): Node {
             val best = pool.minWith(selectionClass)
@@ -669,7 +736,8 @@ object UtilityBotPlanner {
 
         fun summary(n: Node): PlanSummary = PlanSummary(
             paidActions = padded(n), falls = n.breakdown.falls, coordinationMissing = n.coordinationMissing,
-            promotionDelay = n.promotionDelay, utility = n.utility, values = n.breakdown.values.toList()
+            promotionDelay = n.promotionDelay, utility = n.utility, values = n.breakdown.values.toList(),
+            breakShortfall = n.breakShortfall
         )
 
         fun buildPlan(chosen: Node): HeroTurnPlan {
@@ -684,7 +752,7 @@ object UtilityBotPlanner {
                 pings = UtilityCoordination.pings(initialBot, paidActions, playedStacks, config),
                 promotionRequest = UtilityCoordination.promotionRequest(bot, paidActions, playedStacks, config),
                 isConfirmed = true,
-                botPolicyVersion = POLICY_VERSION
+                botPolicyVersion = variant.policyVersion
             )
         }
 
@@ -699,8 +767,8 @@ object UtilityBotPlanner {
                 val prev = path[i - 1]
                 val slot = i - 1
                 val action = node.actions[slot]
-                val shares = Consideration.entries
-                    .map { c -> ConsiderationShare(c.code, node.breakdown.weighted(c) - prev.breakdown.weighted(c)) }
+                val shares = (Consideration.entries.map { c -> ConsiderationShare(c.code, node.breakdown.weighted(c) - prev.breakdown.weighted(c)) } +
+                    ConsiderationShare(BotDecisionTrace.BREAK_SHARE, node.breakBonus - prev.breakBonus))
                     .filter { it.value != 0L }
                     .sortedWith(compareByDescending<ConsiderationShare> { if (it.value < 0) -it.value else it.value })
                     .take(BotUtilityCatalogue.TRACE_TOP_CONSIDERATIONS)
@@ -716,6 +784,7 @@ object UtilityBotPlanner {
                     utility = chosen.utility,
                     topConsiderations = shares,
                     marginOverSecond = second?.let { chosen.utility - it.utility },
+                    policyVersion = variant.policyVersion,
                     prefixUtility = node.utility
                 )
             }

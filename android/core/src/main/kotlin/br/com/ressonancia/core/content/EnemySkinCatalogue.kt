@@ -76,7 +76,7 @@ object EnemySkinCatalogue {
     fun shortNamePt(kind: EnemyKind): String = byKind[kind]?.shortNamePt ?: kind.displayName.substringBefore(",")
 
     /** "Eco-Lobos", "Drones de Varredura" ([EnemyKind.displayName] + "s", for a kind without a skin: the text of before). */
-    fun pluralPt(kind: EnemyKind): String = byKind[kind]?.pluralPt ?: "${kind.displayName}s"
+    fun pluralPt(kind: EnemyKind): String = byKind[kind]?.pluralPt ?: if (kind == EnemyKind.LOBO_ALFA) "Lobos Alfa" else "${kind.displayName}s"
 
     /** The name on screen of the profile's intention [intentionId] for [kind]: the skin's, or [profileTitlePt]. */
     fun intentionTitlePt(kind: EnemyKind, intentionId: String, profileTitlePt: String): String =

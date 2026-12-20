@@ -36,7 +36,9 @@ class FinishLayoutTest {
         capture("arena")
         compose.onNodeWithTag("combat-menu").performClick()
         compose.onNodeWithText("Combinar").performClick()
-        for (ping in PingType.entries) {
+        // "Quebrar" is a signal of the 5.0-J.5 only (DuoBreakCaptureTest): this fight offers the others, all of them.
+        compose.onNodeWithTag("coop-ping:${PingType.BREAK.name}").assertDoesNotExist()
+        for (ping in PingType.entries - PingType.BREAK) {
             val row = compose.onNodeWithTag("coop-ping:${ping.name}")
             row.performScrollTo().assertIsDisplayed()
             val text = compose.onNodeWithText(ping.coopHint, useUnmergedTree = true)

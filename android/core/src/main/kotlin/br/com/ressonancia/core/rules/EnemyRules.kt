@@ -132,9 +132,56 @@ object EnemyRules {
                 ) to rng
             }
 
+            // 5.0-J.5 only: Mordida / Chamado da Matilha / Mordida. The answers of the pack are announced afterwards (DuoBreakRules.announce).
+            EnemyKind.LOBO_ALFA -> {
+                val rule = requireNotNull(config.duoBreak) { "Lobo Alfa fora do 5.0-J.5" }
+                val step = enemy.cycleStep % 3
+                val calls = step == 1
+                val targetRule = if (calls) IntentionTargetRule.LOWEST_HP else IntentionTargetRule.HIGHEST_HP
+                val target = selectHeroByRule(targetRule, rhen, ilsa, initiative) ?: HeroId.RHEN
+                enemy.copy(
+                    cycleStep = (step + 1) % 3,
+                    currentIntention = EnemyIntention(
+                        intentionId = if (calls) DuoBreakRules.ALPHA_CALL else DuoBreakRules.ALPHA_BITE,
+                        titlePt = if (calls) "Chamado da Matilha" else "Mordida",
+                        targetRule = targetRule,
+                        damageComponents = listOf(
+                            AnnouncedDamageComponent(
+                                targetHeroId = target,
+                                basePlusFuriaDamage = if (calls) DuoBreakRules.packBlowDamage(enemy, turnNumber, config)
+                                    else rule.alphaBiteDamage + enemy.permanentAttackBonus + furia
+                            )
+                        )
+                    ),
+                    isControlledThisTurn = false,
+                    specialMitigationPoints = 0
+                ) to rng
+            }
+
             EnemyKind.SENTINELA_LASCA -> {
                 val step = enemy.cycleStep % 3
-                val intention = if (step == 0) {
+                val duoBreak = config.duoBreak
+                val intention = if (duoBreak != null && step == 0) {
+                    // 5.0-J.5: Cobrir / Golpe / Golpe Pesado. Who the Cobrir protects is announced afterwards (DuoBreakRules.announce).
+                    EnemyIntention(
+                        intentionId = DuoBreakRules.SENTINELA_COVER,
+                        titlePt = "Cobrir",
+                        targetRule = IntentionTargetRule.NONE,
+                        guardGain = config.sentinelaGuardGain
+                    )
+                } else if (duoBreak != null && step == 2) {
+                    EnemyIntention(
+                        intentionId = DuoBreakRules.SENTINELA_HEAVY_STRIKE,
+                        titlePt = "Golpe Pesado",
+                        targetRule = IntentionTargetRule.HIGHEST_HP,
+                        damageComponents = listOf(
+                            AnnouncedDamageComponent(
+                                targetHeroId = selectHeroByHighestHp(rhen, ilsa, initiative) ?: HeroId.RHEN,
+                                basePlusFuriaDamage = duoBreak.sentinelaHeavyStrikeDamage + furia
+                            )
+                        )
+                    )
+                } else if (step == 0) {
                     EnemyIntention(
                         intentionId = "sentinela_guarda",
                         titlePt = "Erguer Lasca",
@@ -414,7 +461,21 @@ object EnemyRules {
             }
 
             // 1. Immediate Guard gain
-            if (intention.guardGain > 0) {
+            val coveredIdx = DuoBreakRules.guardTargetOf(currentState, enemyId)
+                ?.let { id -> currentState.enemies.indexOfFirst { it.instanceId == id && it.isAlive } } ?: -1
+            if (intention.guardGain > 0 && coveredIdx != -1) {
+                // Cobrir (5.0-J.5): the Guarda goes to the enemy fixed at the announcement; if that one fell, the branch below (itself).
+                val covered = currentState.enemies[coveredIdx].let { it.copy(guard = it.guard + intention.guardGain) }
+                currentState = currentState.copy(enemies = currentState.enemies.toMutableList().also { it[coveredIdx] = covered })
+                eventsOut.add(
+                    CombatDomainEvent.GuardGainedByEnemy(
+                        enemyId = covered.instanceId,
+                        enemyNamePt = covered.kind.displayName,
+                        amount = intention.guardGain,
+                        newGuard = covered.guard
+                    )
+                )
+            } else if (intention.guardGain > 0) {
                 enemy = enemy.copy(guard = enemy.guard + intention.guardGain)
                 val list = currentState.enemies.toMutableList()
                 list[idx] = enemy

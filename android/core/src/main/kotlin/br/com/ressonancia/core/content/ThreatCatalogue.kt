@@ -23,7 +23,8 @@ object ThreatCatalogue {
         EnemyKind.SENTINELA_ANCESTRAL to 8,
         EnemyKind.EXECUTOR_CROMO to 8,
         EnemyKind.KAEL to 20,
-        EnemyKind.AURORA_PERPETUA to 20
+        EnemyKind.AURORA_PERPETUA to 20,
+        EnemyKind.LOBO_ALFA to 3
     )
 
     val MODIFIER_COST: Map<String, Int> = mapOf(

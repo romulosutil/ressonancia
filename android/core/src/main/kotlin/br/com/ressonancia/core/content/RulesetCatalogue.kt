@@ -107,6 +107,29 @@ enum class RhenImpetoMode {
     EVERY_OTHER_TURN
 }
 
+/**
+ * Quebra em Dupla (docs/quebra-em-dupla-5.0-J.5.md; numbers T). The xBreak fields are the N of "Quebra N": how many cards of the pair, at
+ * least one of each hero, break that enemy's charged blow. The numbers of each group level come from [JourneyBalance.duoBreakScales]
+ * (applied by [JourneyBalance.levelConfig]); [encounters] replaces the composition of a fight of the journey by its combat key.
+ */
+@Serializable
+data class DuoBreakConfig(
+    val alphaMaxHp: Int,
+    val alphaBiteDamage: Int,
+    /** Added to the own Mordida/Golpe of each enemy that attacks in the Chamado da Matilha, the Alfa included. */
+    val packCallBonus: Int,
+    val alphaBreak: Int,
+    val sentinelaHeavyStrikeDamage: Int,
+    val sentinelaBreak: Int,
+    val ancestralBreak: Int,
+    val kaelBreak: Int,
+    val encounters: Map<String, JourneyEncounterOverride>
+)
+
+/** One fight of a journey under a ruleset with [RulesetConfig.duoBreak]: who fights and, when given, its title and the text of the option. */
+@Serializable
+data class JourneyEncounterOverride(val enemies: List<EnemyKind>, val titlePt: String? = null, val scenePt: String? = null)
+
 @Serializable
 data class RulesetConfig(
     val rulesetVersion: String = "5.0-B.3",
@@ -238,7 +261,9 @@ data class RulesetConfig(
     /** B6: extensões EXT-1, EXT-3, EXT-4 e EXT-5 do compilador aceitas apenas no J.4. */
     val compilerJ4Extensions: Boolean = false,
     /** R2: textos e UI referem-se ao "parceiro" sem nome fixo de herói. */
-    val partnerNeutralCopy: Boolean = false
+    val partnerNeutralCopy: Boolean = false,
+    /** Quebra em Dupla (5.0-J.5): charged blows, the Lobo Alfa, the new cycle of the Sentinela and the encounters. null everywhere else. */
+    val duoBreak: DuoBreakConfig? = null
 ) {
     /** Abilities beyond the base three that a deck of this ruleset may carry once unlocked: for sale + kept-but-unsold. */
     /** J.4 also allows the four abilities that its new starter decks replaced. */
@@ -2392,6 +2417,27 @@ object RulesetCatalogue {
         }
     )
 
+    /**
+     * 5.0-J.5 "Quebra em Dupla" (docs/quebra-em-dupla-5.0-J.5.md): the J.4 with charged blows, the Lobo Alfa and new encounters of Solvarra.
+     * A local test candidate: not supported by the server, not the default of any mode, until it passes §9 of the contract.
+     */
+    val rulesetJ5 = rulesetJ4.copy(
+        rulesetVersion = "5.0-J.5",
+        contentVersion = "0.8.0",
+        duoBreak = JourneyBalance.duoBreakConfig(
+            level = 1,
+            encounters = mapOf(
+                "vila" to JourneyEncounterOverride(listOf(EnemyKind.LOBO_ALFA, EnemyKind.ECO_LOBO)),
+                "caravana" to JourneyEncounterOverride(listOf(EnemyKind.LOBO_ALFA, EnemyKind.ECO_LOBO, EnemyKind.ECO_LOBO)),
+                "ravinas" to JourneyEncounterOverride(
+                    enemies = listOf(EnemyKind.LOBO_ALFA, EnemyKind.SENTINELA_LASCA),
+                    titlePt = "O Alfa e a Sentinela nas ravinas",
+                    scenePt = "Descer pelas ravinas e evitar a elite. Um Lobo Alfa caça ali sob a guarda de uma Sentinela de Lasca, e Kael já estará alerta."
+                )
+            )
+        )
+    )
+
     /** Local journeys (solo with bot, duo on same device) baseline 5.0-J.2 (saves e Voltéria). */
     val localJourneyRuleset: RulesetConfig get() = rulesetJ2
 
@@ -2409,13 +2455,13 @@ object RulesetCatalogue {
         listOf(rulesetT1, rulesetT2, rulesetJ1, rulesetJ2, rulesetJ4).associateBy { it.rulesetVersion }
 
     /**
-     * Candidate rulesets (5.0-T.3-cand..cand4, under study): the engine, bot, harness and tests resolve them
+     * Candidate rulesets (5.0-T.3-cand..cand4 and 5.0-J.5, under study): the engine, bot, harness and tests resolve them
      * by version like any other, but they are NOT in [supportedRulesets], so [isSupported]/[rulesetFor] refuse them: they can't create
      * an adventure/room through the app or server, and nothing announces them to a client. A version can't be
      * in both registries.
      */
     val candidateRulesets: Map<String, RulesetConfig> =
-        listOf(rulesetT3Cand, rulesetT3Cand2, rulesetT3Cand3, rulesetT3Cand4).associateBy { it.rulesetVersion }
+        listOf(rulesetT3Cand, rulesetT3Cand2, rulesetT3Cand3, rulesetT3Cand4, rulesetJ5).associateBy { it.rulesetVersion }
 
     init {
         require(candidateRulesets.keys.none { it in supportedRulesets }) { "candidateRulesets não pode repetir versão suportada" }
@@ -2423,10 +2469,10 @@ object RulesetCatalogue {
 
     /**
      * Candidate a person may choose on purpose in debug for a LOCAL session (solo with bot, pair on one device) to test by hand:
-     * 5.0-T.3-cand4. Stays out of [supportedRulesets], so [isSupported], [rulesetFor] and [defaultRuleset] are unchanged and the
+     * 5.0-T.3-cand4 and 5.0-J.5. Stays out of [supportedRulesets], so [isSupported], [rulesetFor] and [defaultRuleset] are unchanged and the
      * server, remote rooms and remote client keep refusing it. Only the app's local save/resume path asks [isLocallyPlayable].
      */
-    val localPlaytestRulesets: Map<String, RulesetConfig> = listOf(rulesetT3Cand4).associateBy { it.rulesetVersion }
+    val localPlaytestRulesets: Map<String, RulesetConfig> = listOf(rulesetT3Cand4, rulesetJ5).associateBy { it.rulesetVersion }
 
     init {
         require(localPlaytestRulesets.keys.all { it in candidateRulesets && it !in supportedRulesets }) {

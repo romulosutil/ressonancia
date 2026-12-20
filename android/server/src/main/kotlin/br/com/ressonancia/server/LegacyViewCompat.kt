@@ -50,8 +50,12 @@ object LegacyViewCompat {
             "DRONE_VARREDURA" to "ECO_LOBO",
             "SEGURANCA_CROMADO" to "SENTINELA_LASCA",
             "EXECUTOR_CROMO" to "SENTINELA_LASCA",
-            "AURORA_PERPETUA" to "KAEL"
+            "AURORA_PERPETUA" to "KAEL",
+            // 5.0-J.5 (local candidate only; the server refuses the ruleset, so no room spawns it).
+            "LOBO_ALFA" to "ECO_LOBO"
         ),
+        // 5.0-J.5 (local candidate only): the server refuses the signal in every ruleset it plays.
+        "br.com.ressonancia.core.model.PingType" to mapOf("BREAK" to "ATTACK"),
         // 0.3.0 journey cards (ruleset 5.0-J.1 only; remote pairs play T.1/T.2). The closest 0.2.2 card of the same hero.
         "br.com.ressonancia.core.model.CardAbilityId" to mapOf(
             "LAMINA_ASCENDENTE" to "IMPACTO_ALVORECER",

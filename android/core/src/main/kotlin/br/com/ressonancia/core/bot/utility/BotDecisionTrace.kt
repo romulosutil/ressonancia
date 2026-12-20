@@ -59,5 +59,7 @@ data class BotDecisionTrace(
     companion object {
         const val CHOSEN_BY_UTILITY = "utilidade"
         const val CHOSEN_BY_COORDINATION = "coordenação"
+        /** `bridge-9-quebra`: id of the share of the own hits on a charged enemy (partner's "Atacar"), next to the considerations `a`…`h`. */
+        const val BREAK_SHARE = "quebra"
     }
 }

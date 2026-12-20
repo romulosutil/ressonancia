@@ -106,6 +106,7 @@ internal fun DrawScope.drawVfxCue(cue: VfxCue, kit: VfxRenderKit) {
         VfxEffectKind.HEAL_RESTORE -> drawHealRestoreVfx(cue, kit)
         VfxEffectKind.VICTORY_CELEBRATION -> drawVictoryCelebrationVfx(cue, kit)
         VfxEffectKind.SEQUENCE_COMPLETE -> drawSequenceCompleteVfx(cue, kit)
+        VfxEffectKind.BLOW_BROKEN -> drawBlowBroken(cue, kit)
     }
 }
 
@@ -800,6 +801,35 @@ private fun DrawScope.drawCrystalStrike(cue: VfxCue, kit: VfxRenderKit) {
         val point = cue.target + Offset(cos(angle) * spread, sin(angle) * spread * .74f)
         drawSoftLightMote(kit, point, 4.2f * dp, kit.softMoteCyan, VfxPalette.IlsaCore, alpha * 0.72f)
     }
+}
+
+/**
+ * Quebra em Dupla (5.0-J.5): a luz de Rhen e a de Ilsa se encontram no inimigo e o golpe carregado estilhaça. Só sprites pintados e luzes
+ * macias do [kit]; com movimento reduzido, um único quadro do estilhaço.
+ */
+private fun DrawScope.drawBlowBroken(cue: VfxCue, kit: VfxRenderKit) {
+    val dp = kit.density
+    if (!cue.reducedMotion && cue.progress < cue.impactProgress) {
+        val flight = vfxEaseInOutCubic(cue.progress / cue.impactProgress)
+        val rhen = vfxArcSample25D(cue.origin, cue.target, cue.groundOriginY, cue.groundTargetY, flight, 30f * dp, -14f * dp)
+        drawSoftLightMote(kit, rhen.screen, 9f * dp * rhen.scale, kit.softMoteEmber, VfxPalette.RhenCore, 0.94f)
+        val partner = cue.secondaryOrigin ?: return
+        val ilsa = vfxArcSample25D(partner, cue.target, cue.groundOriginY, cue.groundTargetY, flight, 30f * dp, 14f * dp)
+        drawSoftLightMote(kit, ilsa.screen, 9f * dp * ilsa.scale, kit.softMoteCyan, VfxPalette.IlsaCore, 0.94f)
+        return
+    }
+    val t = ((cue.progress - cue.impactProgress) / (1f - cue.impactProgress)).coerceIn(0f, 1f)
+    val exp = if (cue.reducedMotion) 0.5f else vfxEaseOutExpo(t)
+    val alpha = if (cue.reducedMotion) .8f else 1f - t * t
+    drawUnitRadial(kit.goldRadial, cue.target, (62f + 46f * exp) * dp, (50f + 40f * exp) * dp, alpha * 0.66f, BlendMode.Screen)
+    val sprites = kit.sprites ?: return
+    val rot = (vfxHashUnit(cue.seed, 1, 71) - 0.5f) * 24f
+    drawVfxSprite(image = sprites.emberBurst, center = cue.target, widthPx = (120f + 66f * exp) * dp, rotationDeg = rot - 12f,
+        alpha = alpha * 0.74f, blendMode = BlendMode.Screen)
+    drawVfxSprite(image = sprites.iceShatter, center = cue.target, widthPx = (148f + 72f * exp) * dp, rotationDeg = rot,
+        alpha = alpha * 0.96f)
+    drawVfxSprite(image = sprites.hitSparks, center = cue.target, widthPx = (104f + 92f * exp) * dp, rotationDeg = rot + 31f,
+        alpha = alpha * 0.82f, blendMode = BlendMode.Screen)
 }
 
 private fun DrawScope.drawBridgeArc(cue: VfxCue, kit: VfxRenderKit) {

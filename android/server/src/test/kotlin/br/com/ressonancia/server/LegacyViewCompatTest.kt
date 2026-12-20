@@ -69,7 +69,8 @@ class LegacyViewCompatTest {
      * The four Sobrecarga events (0.6.0 Etapa 4, B4.12) are only emitted in fights with an era rule (Voltéria, offline): no remote room
      * emits them (remote journeys are Presente only), and the legacy projection would drop them too. The two OP-3 events (0.6.0 Etapa 5,
      * B5.4) come only from the Sentença em Contagem, a card of J.2 (local only; the remote stays J.1): the projection drops them as well
-     * ([delayedStrikeEventsAndMarksAreDroppedForOldClients]).
+     * ([delayedStrikeEventsAndMarksAreDroppedForOldClients]). EnemyBlowBroken and PackDispersed (Quebra em Dupla) come only from the
+     * 5.0-J.5, a local candidate that the server refuses; the projection would drop them too.
      */
     private val reviewedNewSubtypes = setOf(
         "br.com.ressonancia.core.model.CombatDomainEvent.PerkTriggered",
@@ -79,7 +80,9 @@ class LegacyViewCompatTest {
         "br.com.ressonancia.core.model.CombatDomainEvent.GuardReducedByOverload",
         "br.com.ressonancia.core.model.CombatDomainEvent.DelayedStrikeMarked",
         "br.com.ressonancia.core.model.CombatDomainEvent.DelayedStrikeDetonated",
-        "br.com.ressonancia.core.model.CombatDomainEvent.MultiHitOverflow"
+        "br.com.ressonancia.core.model.CombatDomainEvent.MultiHitOverflow",
+        "br.com.ressonancia.core.model.CombatDomainEvent.EnemyBlowBroken",
+        "br.com.ressonancia.core.model.CombatDomainEvent.PackDispersed"
     )
 
     @Test fun everyWireChangeSince022IsHandled() {
@@ -133,7 +136,10 @@ class LegacyViewCompatTest {
     @Test fun commandsKeepThe022Shape() {
         val sent = WireSchema.describe(RemoteCommand.serializer().descriptor, RoomRegistration.serializer().descriptor).getValue("types").jsonObject
         val extended = setOf("br.com.ressonancia.core.remote.RemoteCommand", "br.com.ressonancia.core.remote.RemoteCommandKind",
-            "br.com.ressonancia.core.model.CardAbilityId")
+            "br.com.ressonancia.core.model.CardAbilityId", "br.com.ressonancia.core.model.PingType")
+        // The only new signal is "Quebrar" (5.0-J.5, local only): neither the app nor the server accepts it in a ruleset a room plays.
+        val ping = "br.com.ressonancia.core.model.PingType"
+        assertEquals(setOf("BREAK"), sent.getValue(ping).jsonObject.strings("values").toSet() - LegacyViewCompat.frozenTypes.getValue(ping).jsonObject.strings("values").toSet())
         for ((name, def) in sent) {
             val frozen = LegacyViewCompat.frozenTypes[name]?.jsonObject
             if (name !in extended) { assertEquals("comando mudou: $name", frozen, def); continue }

@@ -165,6 +165,37 @@ data class JourneyAct(
     val eraId: String? = null
 )
 
+private fun List<JourneyConsequence>.withEncounters(encounters: Map<String, JourneyEncounterOverride>): List<JourneyConsequence> = map { c ->
+    val o = (c as? JourneyConsequence.Combat)?.let { encounters[it.combatKey] } ?: return@map c
+    c.copy(enemies = o.enemies, encounterTitlePt = o.titlePt ?: c.encounterTitlePt)
+}
+
+/**
+ * This option with the fights of [encounters] (5.0-J.5; by combat key) in place of its own, in every branch. Keys, rewards and every other
+ * consequence stay; the option itself when none of its fights is there.
+ */
+fun JourneyOption.withEncounters(encounters: Map<String, JourneyEncounterOverride>): JourneyOption {
+    val branches = listOf(consequences) + listOfNotNull(prova?.onSuccess, prova?.onFailure, prova?.onRelic)
+    val mine = branches.flatten().filterIsInstance<JourneyConsequence.Combat>().mapNotNull { encounters[it.combatKey] }
+    if (mine.isEmpty()) return this
+    return copy(
+        narrativePt = mine.firstNotNullOfOrNull { it.scenePt } ?: narrativePt,
+        consequences = consequences.withEncounters(encounters),
+        prova = prova?.let {
+            it.copy(
+                onSuccess = it.onSuccess.withEncounters(encounters), onFailure = it.onFailure.withEncounters(encounters),
+                onRelic = it.onRelic.withEncounters(encounters)
+            )
+        }
+    )
+}
+
+/** This act with the fights of [encounters]; the act itself when none of them is fought here. */
+fun JourneyAct.withEncounters(encounters: Map<String, JourneyEncounterOverride>): JourneyAct {
+    val changed = options.map { it.withEncounters(encounters) }
+    return if (changed.indices.all { changed[it] === options[it] }) this else copy(options = changed)
+}
+
 /**
  * The end of a journey: [titlePt], then "[leadPt]Com N atos vencidos (Vida final …), [closingPt]". [DEFAULT] is the first world's text,
  * unchanged.
@@ -943,6 +974,39 @@ object JourneyBalance {
     fun enemyScale(level: Int): EnemyScale = enemyScales[level.coerceIn(1, enemyScales.size) - 1]
 
     /**
+     * Numbers of the Quebra em Dupla by group level (5.0-J.5, §5 of docs/quebra-em-dupla-5.0-J.5.md; T, not simulated yet): the Lobo Alfa and
+     * the Sentinela's new cycle. Only a ruleset with [RulesetConfig.duoBreak] reads them; every other number of the level stays [enemyScales].
+     */
+    data class DuoBreakScale(
+        val level: Int,
+        val alphaMaxHp: Int, val alphaBiteDamage: Int, val packCallBonus: Int, val alphaBreak: Int,
+        val coverGuard: Int, val strikeDamage: Int, val heavyStrikeDamage: Int, val sentinelaBreak: Int
+    )
+
+    val duoBreakScales: List<DuoBreakScale> = listOf(
+        DuoBreakScale(1, 120, 12, 4, 2, 14, 14, 20, 2),
+        DuoBreakScale(2, 120, 12, 3, 3, 15, 15, 21, 2),
+        DuoBreakScale(3, 130, 16, 4, 3, 16, 16, 23, 3),
+        DuoBreakScale(4, 144, 22, 4, 3, 18, 17, 25, 3),
+        DuoBreakScale(5, 155, 24, 4, 3, 20, 18, 26, 3)
+    )
+
+    /** "Quebra N" of the Especiais (T): Marco Ancestral and Juízo das Cinzas, at any level. */
+    const val ANCESTRAL_BREAK = 3
+    const val KAEL_BREAK = 5
+
+    fun duoBreakScale(level: Int): DuoBreakScale = duoBreakScales[level.coerceIn(1, duoBreakScales.size) - 1]
+
+    fun duoBreakConfig(level: Int, encounters: Map<String, JourneyEncounterOverride>): DuoBreakConfig {
+        val s = duoBreakScale(level)
+        return DuoBreakConfig(
+            alphaMaxHp = s.alphaMaxHp, alphaBiteDamage = s.alphaBiteDamage, packCallBonus = s.packCallBonus, alphaBreak = s.alphaBreak,
+            sentinelaHeavyStrikeDamage = s.heavyStrikeDamage, sentinelaBreak = s.sentinelaBreak,
+            ancestralBreak = ANCESTRAL_BREAK, kaelBreak = KAEL_BREAK, encounters = encounters
+        )
+    }
+
+    /**
      * Kael at group level 5 (the boss of the first world); other levels keep the ruleset's Kael. Phase 2 is at half the Vida (the engine's rule,
      * `maxHp / 2`). Calibrated: about 6 turns for competent pairs and 8 for nov+nov, nov+nov first-attempt defeat about 7-9%.
      */
@@ -972,13 +1036,17 @@ object JourneyBalance {
     /** [base] with the enemy numbers of group [level]. The Kael Fase 2 threshold is always half of his Vida máx. (the engine's rule). */
     fun levelConfig(base: RulesetConfig, level: Int): RulesetConfig {
         val s = enemyScale(level)
-        val withEnemies = base.copy(
+        val ofLevel = base.copy(
             ecoLoboMaxHp = s.ecoLoboMaxHp, ecoLoboBiteDamage = s.ecoLoboBiteDamage, ecoLoboHowlBuff = s.ecoLoboHowlBuff,
             sentinelaMaxHp = s.sentinelaMaxHp, sentinelaGuardGain = s.sentinelaGuardGain, sentinelaStrikeDamage = s.sentinelaStrikeDamage,
             ancestralMaxHp = s.ancestralMaxHp, ancestralGuardGain = s.ancestralGuardGain, ancestralStrikeDamage = s.ancestralStrikeDamage,
             ancestralMarkPrimaryDamage = s.ancestralMarkPrimaryDamage, ancestralMarkSecondaryDamage = s.ancestralMarkSecondaryDamage,
             kaelPhase2ThresholdHp = base.kaelMaxHp / 2
         )
+        val withEnemies = base.duoBreak?.let { rule ->
+            val d = duoBreakScale(level)
+            ofLevel.copy(sentinelaGuardGain = d.coverGuard, sentinelaStrikeDamage = d.strikeDamage, duoBreak = duoBreakConfig(level, rule.encounters))
+        } ?: ofLevel
         if (level < KAEL_LEVEL) return withEnemies
         val k = kaelLevel5
         return withEnemies.copy(

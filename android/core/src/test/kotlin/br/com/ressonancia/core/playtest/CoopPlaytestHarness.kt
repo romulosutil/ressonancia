@@ -210,16 +210,24 @@ object CoopPlaytestHarness {
         return AdvRec(pc, seed, route, camp, won, encAttempts, kaelAttempts, totalTurns, hpR, hpI) to recs
     }
 
-    /** Planning order: solo (exactly one BOT) = human first; otherwise initiative first (dupla local). */
-    fun planTurn(state: CombatState, pair: Pair<Profile, Profile>, config: RulesetConfig, rnd: Random): Pair<HeroTurnPlan, HeroTurnPlan> {
+    /**
+     * Planning order: solo (exactly one BOT) = human first; otherwise initiative first (dupla local).
+     * Só a ablação da Quebra em Dupla usa os dois últimos: [coopBreaks] ([PlayerProfiles.plan]) e [standingPings], os sinais que cada herói
+     * já vê no plano público do parceiro antes de planejar (dentro do limite de dois).
+     */
+    fun planTurn(
+        state: CombatState, pair: Pair<Profile, Profile>, config: RulesetConfig, rnd: Random,
+        coopBreaks: Boolean = true, standingPings: List<PingType> = emptyList()
+    ): Pair<HeroTurnPlan, HeroTurnPlan> {
         val prof = mapOf(HeroId.RHEN to pair.first, HeroId.ILSA to pair.second)
         val bots = prof.filterValues { it.isBot }.keys
         val first = if (bots.size == 1) bots.first().partner() else state.initiative
         val second = first.partner()
-        var s = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
-        val p1 = PlayerProfiles.plan(prof.getValue(first), s, first, config, rnd)
-        s = s.updatePlan(first) { HeroTurnPlan(first, pings = p1.pings, promotionRequest = p1.promotionRequest, isConfirmed = true) }
-        val p2 = PlayerProfiles.plan(prof.getValue(second), s, second, config, rnd)
+        var s = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN, pings = standingPings), planIlsa = HeroTurnPlan(HeroId.ILSA, pings = standingPings))
+        val p1 = PlayerProfiles.plan(prof.getValue(first), s, first, config, rnd, coopBreaks = coopBreaks)
+        val publicPings = if (standingPings.isEmpty()) p1.pings else (standingPings + p1.pings).distinct().take(2)
+        s = s.updatePlan(first) { HeroTurnPlan(first, pings = publicPings, promotionRequest = p1.promotionRequest, isConfirmed = true) }
+        val p2 = PlayerProfiles.plan(prof.getValue(second), s, second, config, rnd, coopBreaks = coopBreaks)
         return if (first == HeroId.RHEN) p1 to p2 else p2 to p1
     }
 
@@ -262,9 +270,11 @@ object CoopPlaytestHarness {
     /**
      * [onTurn] (opcional, só leitura): recebe o estado antes de cada turno e os eventos do turno, em ordem. Não muda nada da luta
      * (nenhum sorteio, nenhum estado); o harness de paridade de sidegrade o usa para medir casos-limite.
+     * [planner] (opcional): quem planeja cada turno no lugar de [planTurn] (as ablações da Quebra em Dupla).
      */
     fun fight(
         initial: CombatState, pair: Pair<Profile, Profile>, config: RulesetConfig, rnd: Random,
+        planner: ((state: CombatState, config: RulesetConfig, rnd: Random) -> Pair<HeroTurnPlan, HeroTurnPlan>)? = null,
         onTurn: ((before: CombatState, events: List<CombatDomainEvent>) -> Unit)? = null
     ): Fight {
         var state = initial
@@ -274,7 +284,7 @@ object CoopPlaytestHarness {
         val sootRun = IntArray(2)
         var prevTopTarget: HeroId? = null
         while (state.phase == CombatPhase.PLANNING && turns < TURN_CAP) {
-            val (pr, pi) = planTurn(state, pair, config, rnd)
+            val (pr, pi) = planner?.invoke(state, config, rnd) ?: planTurn(state, pair, config, rnd)
             for (h in HeroId.entries) {
                 val hs = state.hero(h)
                 if (hs.isFallen) continue

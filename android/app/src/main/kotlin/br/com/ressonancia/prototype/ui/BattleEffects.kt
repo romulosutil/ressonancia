@@ -151,8 +151,9 @@ private fun BoxScope.BattleEffects(
     val ilsa = center("portrait:ILSA", center("hero:ILSA", Offset(w * .75f, h * .82f)))
     val guard = posture || event is CombatDomainEvent.GuardGainedByHero || event is CombatDomainEvent.GuardGainedByEnemy
     val absorbs = frame.step.damageToGuard > 0
-    val resonance = (event as? CombatDomainEvent.DamageDealtToEnemy)?.isResonance == true
-    val showsImpact = (frame.isHit || event is CombatDomainEvent.BridgeTransferred || isMove || guard ||
+    // Both heroes' lights meet on the enemy: the Ressonância Dupla and the Quebra em Dupla (5.0-J.5).
+    val resonance = (event as? CombatDomainEvent.DamageDealtToEnemy)?.isResonance == true || event is CombatDomainEvent.EnemyBlowBroken
+    val showsImpact = (frame.isHit || event is CombatDomainEvent.EnemyBlowBroken || event is CombatDomainEvent.BridgeTransferred || isMove || guard ||
         event is CombatDomainEvent.DelayedStrikeMarked || event is CombatDomainEvent.DelayedStrikeDetonated ||
         event is CombatDomainEvent.MultiHitOverflow || event is CombatDomainEvent.CardPromoted || event is CombatDomainEvent.HandMerged ||
         event is CombatDomainEvent.CombatEnded || status != null)

@@ -6,10 +6,12 @@ import br.com.ressonancia.core.bot.BotPolicyId
 import br.com.ressonancia.core.bot.utility.UtilityBotPlanner
 import br.com.ressonancia.core.bot.utility.UtilityWeights
 import br.com.ressonancia.core.content.BotUtilityCatalogue
+import br.com.ressonancia.core.content.BreakCoordinationCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.CardPlayTargets
+import br.com.ressonancia.core.rules.DuoBreakRules
 import br.com.ressonancia.core.rules.EloPromotionRules
 import br.com.ressonancia.core.rules.EnemyRules
 import br.com.ressonancia.core.rules.GameEngine
@@ -96,15 +98,19 @@ internal object UtilityWeightVariants {
 
 object PlayerProfiles {
 
-    fun plan(profile: Profile, state: CombatState, hero: HeroId, config: RulesetConfig, rnd: Random, noise: Double = profile.noise): HeroTurnPlan {
+    /** [coopBreaks] = false (só a ablação da Quebra em Dupla): o cooperativo joga como sempre, sem o sinal nem o alvo carregado. */
+    fun plan(
+        profile: Profile, state: CombatState, hero: HeroId, config: RulesetConfig, rnd: Random, noise: Double = profile.noise, coopBreaks: Boolean = true
+    ): HeroTurnPlan {
         if (state.hero(hero).isFallen) return HeroTurnPlan(hero, isConfirmed = true)
         if (profile == Profile.BOT) return BotPlanner.plan(state, hero, config = config)
-        if (profile == Profile.BOT_UTILITY) return BotPolicies.plan(BotPolicyId.UTILITY_8, state, hero, config = config)
+        // O bot do solo do app no ruleset da luta: bridge-8 em todos de antes, bridge-9 no 5.0-J.5. BOT_UTILITY_CAT é sempre a bridge-8.
+        if (profile == Profile.BOT_UTILITY) return BotPolicies.plan(BotPolicies.soloDefaultFor(config), state, hero, config = config)
         // Etapa 9 (B9.10): as variantes de medição planejam pelo parâmetro interno; BotPolicies não as conhece.
         profile.utilityWeights?.let { w ->
             return UtilityBotPlanner.planDetailedWithWeights(state, hero, state.publicPartnerStateFor(hero), config, w).plan
         }
-        return HumanLikePlanner(profile, state, hero, config, rnd, Profile.noiseOverride ?: noise).build()
+        return HumanLikePlanner(profile, state, hero, config, rnd, Profile.noiseOverride ?: noise, coopBreaks).build()
     }
 
     // ---------- helpers shared with the runner ----------
@@ -135,7 +141,8 @@ private class HumanLikePlanner(
     val hero: HeroId,
     val config: RulesetConfig,
     val rnd: Random,
-    val noise: Double
+    val noise: Double,
+    val coopBreaks: Boolean = true
 ) {
     val profile = variantProfile.base
     val noElo = variantProfile == Profile.COOP_NE
@@ -159,7 +166,22 @@ private class HumanLikePlanner(
     private fun mainEnemy() = living().minWith(compareByDescending<EnemyCombatState> { it.hp }.thenBy { it.positionIndex })
     private fun lowestEnemy() = living().minWith(compareBy<EnemyCombatState> { it.hp }.thenBy { it.positionIndex })
 
+    /**
+     * 5.0-J.5, só o cooperativo: acertos próprios que ainda faltam para a sua metade (arredondada para cima) do golpe carregado deste turno,
+     * contados por [DuoBreakRules.progress] no estado simulado. 0 sem golpe carregado (sempre, fora do 5.0-J.5), com um herói Caído ou cumprida.
+     */
+    private fun breakHitsMissing(): Int {
+        if (!coopBreaks || profile != Profile.COOP || config.duoBreak == null) return 0
+        val p = DuoBreakRules.chargedEnemy(sim)?.let { DuoBreakRules.progress(sim, it.instanceId) } ?: return 0
+        if (p.broken || !p.available) return 0
+        return maxOf(0, BreakCoordinationCatalogue.ownShare(p.threshold) - p.byHero.getValue(hero))
+    }
+
+    /** O inimigo carregado enquanto o cooperativo ainda lhe deve acertos; null = os alvos de sempre. */
+    private fun breakTarget(): EnemyCombatState? = if (breakHitsMissing() > 0) DuoBreakRules.chargedEnemy(sim) else null
+
     fun build(): HeroTurnPlan {
+        val callsBreak = breakHitsMissing() > 0
         val pings = mutableListOf<PingType>()
         var freeMove: PlannedAction? = null
         val soot = state.hero(hero).hasSootCurrentTurn
@@ -229,6 +251,8 @@ private class HumanLikePlanner(
         if (actions.any { it.verb == ActionVerb.ULTIMATE } || state.hero(hero).ultimateState == UltimateState.READY) {
             if (profile == Profile.COOP || profile == Profile.CAUT) pings.add(0, PingType.ULTIMATE_READY)
         }
+        // O golpe carregado é deste turno: o sinal dele vem primeiro no limite de dois.
+        if (callsBreak) pings.add(0, PingType.BREAK)
         return HeroTurnPlan(hero, freeMove = freeMove, paidActions = actions, pings = pings.distinct().take(2),
             promotionRequest = if (profile == Profile.COOP) promotionRequest else null, isConfirmed = true)
     }
@@ -346,14 +370,19 @@ private class HumanLikePlanner(
         val partnerPinged = PingType.ULTIMATE_READY in partner.pings
         val expires = me().ultimateTurnsRemaining <= 1
         val low = main.hp * 5 <= main.maxHp
-        return if (partnerReady || partnerPinged || expires || low || partner.isFallen) ult(main) else null
+        return if (partnerReady || partnerPinged || expires || low || partner.isFallen) ult(breakTarget() ?: main) else null
     }
 
-    /** Cooperativo: U coordenado, Elo, Ponte, proteção do parceiro, depois dano. */
+    /**
+     * Cooperativo: U coordenado, Elo, Ponte, proteção do parceiro, depois dano. 5.0-J.5: até cumprir a sua metade da quebra, o U e o dano vão
+     * ao inimigo carregado; quando só restam as ações que ele deve, o golpe passa à frente de tudo, menos da defesa que evita uma queda.
+     */
     private fun chooseCoop(slot: Int): PlannedAction? {
-        if (uNow && ultimateReady()) return ult(mainEnemy())
+        if (uNow && ultimateReady()) return ult(breakTarget() ?: mainEnemy())
         coordinatedUltimate()?.let { return it }
         if (defensesPlayed == 0 && PlayerProfiles.expectedFalls(sim, config)) bestDefense(includeControl = true)?.let { return it }
+        val charged = breakTarget()
+        if (charged != null && config.paidActionsPerTurn - slot <= breakHitsMissing()) bestDamage(preferLowest = true, target = charged)?.let { return it }
         if (hero == HeroId.ILSA && !noElo && !eloUsed && !GameEngine.inspirationSpentBy(sim, hero, config) && !partner.isFallen) coopElo(slot)?.let { return it }
         if (role == "SEND" && !bridgeSent) {
             val b = playable().firstOrNull { it.eligibleBridgeX() }
@@ -375,9 +404,9 @@ private class HumanLikePlanner(
             // promotion should have landed: play promoted card first if still in hand
             val target = req.targetPhysicalCardIds.mapNotNull { me().findStackByPhysicalId(it) }
                 .firstOrNull { !it.inTransit && PlayerProfiles.printedDamage(it, config) > 0 && !(noInvestida && it.abilityId == CardAbilityId.INVESTIDA_RUBRA) }
-            if (target != null) return play(target, ActionTarget.EnemyTarget(lowestEnemy().instanceId))
+            if (target != null) return play(target, ActionTarget.EnemyTarget((charged ?: lowestEnemy()).instanceId))
         }
-        return bestDamage(preferLowest = true, exclude = hold)
+        return bestDamage(preferLowest = true, exclude = hold, target = charged)
     }
 
     private fun coopElo(slot: Int): PlannedAction? {
@@ -415,9 +444,9 @@ private class HumanLikePlanner(
     }
 
     // ---------------- building blocks ----------------
-    private fun bestDamage(preferLowest: Boolean, exclude: Set<String> = emptySet()): PlannedAction? {
+    private fun bestDamage(preferLowest: Boolean, exclude: Set<String> = emptySet(), target: EnemyCombatState? = null): PlannedAction? {
         data class C(val stack: HandStack, val idx: Int, val enemy: EnemyCombatState, val dmg: Int)
-        val enemies = if (preferLowest) listOf(lowestEnemy()) else living()
+        val enemies = if (target != null) listOf(target) else if (preferLowest) listOf(lowestEnemy()) else living()
         val cands = playable().withIndex().filter { (_, s) ->
             s.members.none { it.id in exclude } &&
                 s.abilityId != CardAbilityId.ELO_INSPIRACAO &&

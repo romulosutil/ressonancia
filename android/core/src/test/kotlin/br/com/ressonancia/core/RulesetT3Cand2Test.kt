@@ -39,7 +39,7 @@ class RulesetT3Cand2Test {
         assertSame(v2, RulesetCatalogue.configForVersion("5.0-T.3-cand2"))
         assertSame(v2, RulesetCatalogue.candidateRulesets.getValue("5.0-T.3-cand2"))
         assertSame(t3, RulesetCatalogue.candidateRulesets.getValue("5.0-T.3-cand")) // v1 is still there, untouched
-        assertEquals(setOf("5.0-T.3-cand", "5.0-T.3-cand2", "5.0-T.3-cand3", "5.0-T.3-cand4"), RulesetCatalogue.candidateRulesets.keys)
+        assertEquals(setOf("5.0-T.3-cand", "5.0-T.3-cand2", "5.0-T.3-cand3", "5.0-T.3-cand4", "5.0-J.5"), RulesetCatalogue.candidateRulesets.keys)
         assertNull(RulesetCatalogue.rulesetFor("5.0-T.3-cand2"))
         assertNull(RulesetCatalogue.rulesetFor("5.0-T.3-cand2", v2.contentVersion))
         assertFalse(RulesetCatalogue.isSupported("5.0-T.3-cand2", v2.contentVersion))

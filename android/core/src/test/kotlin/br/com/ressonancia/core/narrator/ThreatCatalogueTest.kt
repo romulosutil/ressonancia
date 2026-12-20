@@ -33,7 +33,9 @@ class ThreatCatalogueTest {
         assertEquals(
             mapOf(
                 EnemyKind.ECO_LOBO to 2, EnemyKind.DRONE_VARREDURA to 2, EnemyKind.SENTINELA_LASCA to 3, EnemyKind.SEGURANCA_CROMADO to 3,
-                EnemyKind.SENTINELA_ANCESTRAL to 8, EnemyKind.EXECUTOR_CROMO to 8, EnemyKind.KAEL to 20, EnemyKind.AURORA_PERPETUA to 20
+                EnemyKind.SENTINELA_ANCESTRAL to 8, EnemyKind.EXECUTOR_CROMO to 8, EnemyKind.KAEL to 20, EnemyKind.AURORA_PERPETUA to 20,
+                // 5.0-J.5 (docs/quebra-em-dupla-5.0-J.5.md, §4).
+                EnemyKind.LOBO_ALFA to 3
             ),
             ThreatCatalogue.ENEMY_POINTS
         )

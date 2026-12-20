@@ -64,7 +64,9 @@ internal enum class VfxEffectKind {
     GUARD_SHIELD,
     HEAL_RESTORE,
     VICTORY_CELEBRATION,
-    SEQUENCE_COMPLETE
+    SEQUENCE_COMPLETE,
+    /** Quebra em Dupla (5.0-J.5): a dupla quebra o golpe carregado de um inimigo. */
+    BLOW_BROKEN
 }
 
 /**

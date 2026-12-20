@@ -16,8 +16,8 @@ class LocalPlaytestRulesetsTest {
     private val cand4 = RulesetCatalogue.rulesetT3Cand4
     private val j4 = RulesetCatalogue.rulesetJ4
 
-    @Test fun onlyCand4IsLocallyPlayableBesidesTheSupportedOnes() {
-        assertEquals(setOf("5.0-T.3-cand4"), RulesetCatalogue.localPlaytestRulesets.keys)
+    @Test fun onlyCand4AndJ5AreLocallyPlayableBesidesTheSupportedOnes() {
+        assertEquals(setOf("5.0-T.3-cand4", "5.0-J.5"), RulesetCatalogue.localPlaytestRulesets.keys)
         assertSame(cand4, RulesetCatalogue.localPlaytestRulesets.getValue("5.0-T.3-cand4"))
         assertTrue(RulesetCatalogue.isLocallyPlayable(cand4.rulesetVersion, cand4.contentVersion))
         assertTrue(RulesetCatalogue.isLocallyPlayable(j4.rulesetVersion, j4.contentVersion))

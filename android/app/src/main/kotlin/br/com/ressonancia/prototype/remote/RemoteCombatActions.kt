@@ -35,7 +35,8 @@ class RemoteCombatActions(private val remote: RemoteViewModel, private val prefe
         promotionRequest = null) } }
     override fun toggleFreeDiscardCard(physicalCardId: String) { edit { it.copy(freeDiscardPhysicalCardId = physicalCardId.takeUnless { id -> id == it.freeDiscardPhysicalCardId }) } }
     // Same as offline: at most two signals, the oldest gives way.
-    override fun togglePing(ping: PingType) { edit { it.copy(pings = if (ping in it.pings) it.pings - ping else (it.pings + ping).takeLast(2)) } }
+    // "Quebrar" belongs to the local 5.0-J.5 and the server refuses it: it never enters a remote draft.
+    override fun togglePing(ping: PingType) { if (ping != PingType.BREAK) edit { it.copy(pings = if (ping in it.pings) it.pings - ping else (it.pings + ping).takeLast(2)) } }
     override fun confirmActiveHeroPlan() = remote.requestConfirm()
     override fun chooseMandatoryExcessDiscard(physicalCardId: String) = remote.send(RemoteCommandKind.DISCARD, card = physicalCardId)
     override fun confirmVictoryAndContinueAdventure() = remote.send(RemoteCommandKind.ADVANCE)

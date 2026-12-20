@@ -431,6 +431,10 @@ object DamageAndEffectsRules {
                 partnerHitsThisTurn = currentState.partnerHitsThisTurn.with(currentState.turnNumber, SyncHit(sourceHeroId, enemy.instanceId))
             )
         }
+        // Quebra em Dupla (5.0-J.5): the same hits count for the break, whatever the decks carry.
+        if (countsForSync && config.duoBreak != null && sourceHeroId != null && hit.receivedDamage >= 1) {
+            currentState = DuoBreakRules.recordHit(currentState, enemy.instanceId)
+        }
 
         eventsOut.add(
             CombatDomainEvent.DamageDealtToEnemy(

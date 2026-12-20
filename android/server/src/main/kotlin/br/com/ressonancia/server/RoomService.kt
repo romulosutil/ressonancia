@@ -12,6 +12,7 @@ import br.com.ressonancia.core.remote.*
 import br.com.ressonancia.core.rules.GameEngine
 import br.com.ressonancia.core.rules.PlanAssistanceRules
 import br.com.ressonancia.core.rules.TurnPlaybackBuilder
+import br.com.ressonancia.core.rules.availableIn
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -389,8 +390,8 @@ class RoomService(private val store: RoomStore, private val random: SecureRandom
 
     private fun validatePlan(state: CombatState, hero: HeroId, candidate: HeroTurnPlan): HeroTurnPlan {
         checkRoom(candidate.heroId == hero && candidate.paidActions.size == 3, "Plano de outro herói ou tamanho inválido.", 400, "INVALID")
-        checkRoom(candidate.pings.size <= PingType.entries.size && candidate.pings.distinct() == candidate.pings,
-            "Sinais inválidos.", 400, "INVALID")
+        checkRoom(candidate.pings.size <= PingType.entries.size && candidate.pings.distinct() == candidate.pings &&
+            PingType.availableIn(RulesetCatalogue.configFor(state)).containsAll(candidate.pings), "Sinais inválidos.", 400, "INVALID")
         checkRoom(candidate.freeMove?.verb == null || candidate.freeMove?.verb == ActionVerb.FREE_MOVE || candidate.freeMove?.verb == ActionVerb.PASS,
             "Movimento grátis inválido.", 400, "INVALID")
         checkRoom(candidate.paidActions.none { it.verb == ActionVerb.FREE_MOVE }, "Movimento grátis em ação paga.", 400, "INVALID")

@@ -626,6 +626,37 @@ object TurnPlaybackBuilder {
                     )
                 )
 
+                is CombatDomainEvent.PackDispersed -> entries.add(
+                    CauseAndEffectEntry(
+                        stepIndex = stepIdx++,
+                        actorHeroId = ev.heroId,
+                        targetEnemyId = ev.dispersedEnemyIds.first(),
+                        causeTitlePt = "Matilha dispersa",
+                        effectSummaryPt = "Sem o Lobo Alfa, a matilha não ataca neste turno.",
+                        cancelledIntention = true,
+                        soundCue = PlaybackSoundCue.CONTROL,
+                        enemyAnimationState = EnemyVisualAnimationState.CONTROLLED
+                    )
+                )
+
+                // Quebra em Dupla (5.0-J.5): shown after the card that completed the count; its Estilhaçar follows.
+                is CombatDomainEvent.EnemyBlowBroken -> entries.add(
+                    CauseAndEffectEntry(
+                        stepIndex = stepIdx++,
+                        actorHeroId = ev.finishingHeroId,
+                        targetEnemyId = ev.enemyId,
+                        causeTitlePt = "${ev.intentionTitlePt} · Golpe quebrado",
+                        effectSummaryPt = when {
+                            ev.isSpecial && !ev.wasAlreadyCancelled -> "A dupla quebrou o golpe de ${ev.enemyNamePt}: ele perde força."
+                            ev.dispersedEnemyIds.isNotEmpty() -> "A dupla quebrou o golpe de ${ev.enemyNamePt}: a matilha se dispersa."
+                            else -> "A dupla quebrou o golpe de ${ev.enemyNamePt}."
+                        },
+                        cancelledIntention = !ev.isSpecial,
+                        soundCue = PlaybackSoundCue.CONTROL,
+                        enemyAnimationState = if (ev.isSpecial) EnemyVisualAnimationState.PREPARE_INTENTION else EnemyVisualAnimationState.CONTROLLED
+                    )
+                )
+
                 else -> Unit
             }
             if (entries.size > previousSize) {

@@ -286,7 +286,8 @@ fun RessonanciaAppRoot(
         AppScreen.COLLECTION -> {
             val collectionRules = when {
                 uiState.playtestRulesEnabled && uiState.debugToolsEnabled -> br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
-                uiState.j4TechniquesEnabled || !uiState.debugToolsEnabled -> br.com.ressonancia.core.content.RulesetCatalogue.closedTestJourneyRuleset
+                // O 5.0-J.5 tem o mesmo catálogo de cartas do 5.0-J.4.
+                uiState.j4TechniquesEnabled || uiState.duoBreakEnabled || !uiState.debugToolsEnabled -> br.com.ressonancia.core.content.RulesetCatalogue.closedTestJourneyRuleset
                 else -> br.com.ressonancia.core.content.RulesetCatalogue.localJourneyRuleset
             }
             CollectionScreen(
@@ -332,6 +333,8 @@ fun RessonanciaAppRoot(
                 onJ4TechniquesChange = viewModel::setJ4TechniquesEnabled,
                 j4UnlockAllTechniquesForTest = uiState.j4UnlockAllTechniquesForTest,
                 onJ4UnlockAllTechniquesChange = viewModel::setJ4UnlockAllTechniquesForTest,
+                duoBreakEnabled = uiState.duoBreakEnabled,
+                onDuoBreakChange = viewModel::setDuoBreakEnabled,
                 showRemoteMultiplayer = uiState.debugToolsEnabled,
                 showDebugTools = uiState.debugToolsEnabled
             )
@@ -356,6 +359,7 @@ fun RessonanciaAppRoot(
                 journey = uiState.setupJourney,
                 notice = uiState.setupNoticePt,
                 j4TechniquesEnabled = uiState.j4TechniquesEnabled,
+                duoBreakEnabled = uiState.duoBreakEnabled,
                 showDebugTools = uiState.debugToolsEnabled,
                 onReplayPrologue = {
                     playCue(PlaybackSoundCue.SELECT)
@@ -441,7 +445,7 @@ fun RessonanciaAppRoot(
             uiState.victoryProgress,
             // Profile screen: the bestiary quotes the ruleset of the adventure in progress, or the one a new adventure would use.
             uiState.adventure?.let { RulesetCatalogue.configFor(it) }
-                ?: PlaytestRules.forNewAdventure(uiState.playtestRulesEnabled, uiState.j4TechniquesEnabled)
+                ?: PlaytestRules.forNewAdventure(uiState.playtestRulesEnabled, uiState.j4TechniquesEnabled, uiState.duoBreakEnabled)
         ) {
             viewModel.navigateTo(AppScreen.HOME)
         }

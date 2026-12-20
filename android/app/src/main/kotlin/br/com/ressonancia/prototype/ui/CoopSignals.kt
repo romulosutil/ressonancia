@@ -13,6 +13,7 @@ internal val PingType.coopLabel: String
         PingType.BRIDGE -> "Vamos de Ponte?"
         PingType.ULTIMATE_READY -> "Meu Supremo está pronto!"
         PingType.HEAL -> "Cura · em breve"
+        PingType.BREAK -> displayName
     }
 
 internal val PingType.coopHint: String
@@ -23,6 +24,7 @@ internal val PingType.coopHint: String
         PingType.BRIDGE -> "Deixe uma Ponte na borda para receber."
         PingType.ULTIMATE_READY -> "Se o seu também estiver pronto, vamos juntos!"
         PingType.HEAL -> "Ainda não há cartas de cura nesta aventura."
+        PingType.BREAK -> description
     }
 
 /** [bridgeNamePt]: the Ponte the pair plays in this fight (the Ponte topic is titled by it); null keeps the catalogue title. */

@@ -66,9 +66,9 @@ class PresentCatalogueAndBridgeTest {
             }
         }
         assertTrue("nenhuma carta comprável verificada", checked > 0)
-        // The three Presente cards are purchasable/present in J.2 and J.4 only.
+        // The three Presente cards are purchasable/present in J.2, J.4 and J.5 only.
         val present = setOf(CardAbilityId.BIGORNA_FIRME, CardAbilityId.RUNA_DA_FISSURA, CardAbilityId.PONTE_DE_GEADA)
-        val presentRulesets = setOf(RulesetCatalogue.rulesetJ2.rulesetVersion, RulesetCatalogue.rulesetJ4.rulesetVersion)
+        val presentRulesets = setOf(RulesetCatalogue.rulesetJ2.rulesetVersion, RulesetCatalogue.rulesetJ4.rulesetVersion, RulesetCatalogue.rulesetJ5.rulesetVersion)
         for (config in RulesetCatalogue.supportedRulesets.values + RulesetCatalogue.candidateRulesets.values) {
             val listed = present.filter { it in RulesetCatalogue.cardsFor(config) }
             assertEquals(config.rulesetVersion, if (config.rulesetVersion in presentRulesets) present.toList() else emptyList(), listed.sortedBy { it.ordinal })

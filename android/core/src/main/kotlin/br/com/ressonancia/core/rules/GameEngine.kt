@@ -118,11 +118,13 @@ object GameEngine {
                 EnemyKind.SENTINELA_LASCA -> config.sentinelaMaxHp
                 EnemyKind.KAEL -> config.kaelMaxHp
                 EnemyKind.SENTINELA_ANCESTRAL -> config.ancestralMaxHp
+                EnemyKind.LOBO_ALFA -> requireNotNull(config.duoBreak) { "Lobo Alfa fora do 5.0-J.5" }.alphaMaxHp
                 else -> error("Inimigo sem perfil calibrado: $kind")
             }
             val isSecondWolf = profile == EnemyKind.ECO_LOBO && (wolfOrdinal % 2 == 1)
             val wolfTargetsLowest = isSecondWolf && config.ecoLoboComplementaryTargets
-            if (profile == EnemyKind.ECO_LOBO) wolfOrdinal++
+            // The Lobo Alfa (5.0-J.5) is a wolf of the pack: the Eco-Lobos take their roles after it.
+            if (profile == EnemyKind.ECO_LOBO || profile == EnemyKind.LOBO_ALFA) wolfOrdinal++
             EnemyCombatState(
                 instanceId = "${kind.code}_${index + 1}",
                 kind = kind,
@@ -186,12 +188,13 @@ object GameEngine {
             updatedEnemy
         }
 
-        return state.copy(
+        val revealed = state.copy(
             rng = currentRng,
             enemies = revealedEnemies,
             // Sobrecarga: Rede 0 in a fight with the era rule (turn 1 never overloads); null otherwise, so the state is unchanged.
             gridMeter = OverloadRules.initialMeter(config)
         )
+        return DuoBreakRules.announce(state.enemies, revealed, config)
     }
 
     /**
@@ -439,7 +442,8 @@ object GameEngine {
         // GDD: up to two pings per hero. Both UIs (offline and remote) cap it at two since 0.2.3, but clients
         // from before that cap can still reach a server of this protocol and stored plans may hold more, so the
         // engine and the server only refuse duplicates (A1-05 left open on purpose; see I1 report).
-        if (plan.pings.size > PingType.entries.size || plan.pings.distinct().size != plan.pings.size) return fail(null, "Sinais inválidos.")
+        if (plan.pings.size > PingType.entries.size || plan.pings.distinct().size != plan.pings.size ||
+            !PingType.availableIn(config).containsAll(plan.pings)) return fail(null, "Sinais inválidos.")
         val free = plan.freeMove
         if (free != null && free.verb != ActionVerb.FREE_MOVE && free.verb != ActionVerb.PASS) return fail(null, "Movimento grátis inválido.")
         val paid = plan.normalizedPaidActions()
@@ -1081,7 +1085,7 @@ object GameEngine {
             return currentState
         }
 
-        return when (action.verb) {
+        val afterAction = when (action.verb) {
             ActionVerb.FREE_MOVE, ActionVerb.PAID_MOVE -> executeMoveAction(currentState, heroId, slotLabel, action, eventsOut, config)
 
             ActionVerb.BRIDGE -> executeBridgeAction(currentState, heroId, slotLabel, action, eventsOut, config, isPreviewSimulation)
@@ -1092,6 +1096,8 @@ object GameEngine {
 
             ActionVerb.PASS -> currentState
         }
+        // Quebra em Dupla (5.0-J.5): counted and settled once the action ended. Any other ruleset gets the state back untouched.
+        return DuoBreakRules.settleAction(afterAction, heroId, eventsOut, config)
     }
 
     private fun executeMoveAction(
@@ -2078,7 +2084,7 @@ object GameEngine {
                 OverloadRules.withIntentionTwist(revealed, nextTurnIsOverload, config)
             }
         }
-        currentState = currentState.copy(rng = rng, enemies = nextEnemies)
+        currentState = DuoBreakRules.announce(currentState.enemies, currentState.copy(rng = rng, enemies = nextEnemies), config)
 
         // 4. Start of Next Turn (§7.1 step 1):
         eventsOut.add(CombatDomainEvent.TurnStarted(nextTurnNumber, nextInitiative))
@@ -2247,6 +2253,15 @@ object GameEngine {
                         if (ev.appliesShatter) ", e depois Estilhaçar." else "."
                 )
                 is CombatDomainEvent.DelayedStrikeDetonated -> lines.add("${ev.sourceLabelPt} se cumpriu em ${ev.targetNamePt}.")
+                // Quebra em Dupla (only the 5.0-J.5 emits it).
+                is CombatDomainEvent.PackDispersed -> lines.add("Sem o Lobo Alfa, a matilha se dispersa.")
+                is CombatDomainEvent.EnemyBlowBroken -> lines.add(
+                    "A dupla quebrou ${ev.intentionTitlePt} de ${ev.enemyNamePt}" + when {
+                        ev.isSpecial && !ev.wasAlreadyCancelled -> ": o golpe perde força."
+                        ev.dispersedEnemyIds.isNotEmpty() -> ": a matilha se dispersa."
+                        else -> "."
+                    }
+                )
                 is CombatDomainEvent.CombatEnded -> {
                     lines.add(if (ev.victory) "Vitória da dupla!" else "A dupla caiu em combate.")
                 }

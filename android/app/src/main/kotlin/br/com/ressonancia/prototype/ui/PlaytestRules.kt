@@ -28,6 +28,9 @@ internal object PlaytestRules {
     const val J4_LOAN_TOGGLE_TAG = "setting-toggle:j4-unlock-all"
     const val J4_LOAN_TOGGLE_LABEL = "Liberar cartas e Pontes para teste"
     const val J4_LOAN_TOGGLE_DETAIL = "Ativo por padrão no Teste Fechado; só em memória, nunca vira posse."
+    const val DUO_BREAK_TOGGLE_TAG = "setting-toggle:duo-break"
+    const val DUO_BREAK_TOGGLE_LABEL = "Quebra em Dupla (teste)"
+    const val DUO_BREAK_TOGGLE_DETAIL = "Regras novas, só em jornadas novas de Solvarra neste aparelho."
     const val BADGE_LABEL = "Regras de teste"
 
     /** A candidata original T.3 que fica selecionável na tela Regras de teste. */
@@ -49,6 +52,13 @@ internal object PlaytestRules {
         j4TechniquesEnabled -> j4
         else -> RulesetCatalogue.defaultRuleset
     }
+
+    /** A candidata "Quebra em Dupla" (docs/quebra-em-dupla-5.0-J.5.md): mesmo catálogo de cartas do J.4. */
+    val duoBreak: RulesetConfig get() = RulesetCatalogue.rulesetJ5
+
+    /** O mesmo com a Quebra em Dupla, que vale sobre o J.4 (e nunca fica ligada junto do T.3). */
+    fun forNewAdventure(playtestRulesEnabled: Boolean, j4TechniquesEnabled: Boolean, duoBreakEnabled: Boolean): RulesetConfig =
+        if (duoBreakEnabled && !playtestRulesEnabled) duoBreak else forNewAdventure(playtestRulesEnabled, j4TechniquesEnabled)
 
     /**
      * "Recomeçar a aventura" starts over under the SAME rules as the adventure being restarted: a test-candidate adventure stays

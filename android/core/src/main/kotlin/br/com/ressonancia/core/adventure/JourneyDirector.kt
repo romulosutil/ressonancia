@@ -491,6 +491,7 @@ object JourneyDirector {
                 EnemyKind.SENTINELA_LASCA -> cfg.sentinelaMaxHp
                 EnemyKind.SENTINELA_ANCESTRAL -> cfg.ancestralMaxHp
                 EnemyKind.KAEL -> cfg.kaelMaxHp
+                EnemyKind.LOBO_ALFA -> requireNotNull(cfg.duoBreak) { "Lobo Alfa fora do 5.0-J.5" }.alphaMaxHp
                 else -> error("Inimigo sem perfil calibrado: $kind")
             }
             when {

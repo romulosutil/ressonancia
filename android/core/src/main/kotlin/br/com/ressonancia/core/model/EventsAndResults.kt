@@ -399,6 +399,34 @@ sealed class CombatDomainEvent {
         val toEnemyNamePt: String,
         val remainingHits: Int
     ) : CombatDomainEvent()
+
+    /**
+     * Quebra em Dupla (5.0-J.5 only, local): the pair broke the charged blow [intentionTitlePt] of [enemyId]; [finishingHeroId] played the
+     * card that completed the count. A common enemy loses the blow; a Especial ([isSpecial]) loses part of its damage. The enemies of the
+     * Chamado da Matilha whose answer was undone are [dispersedEnemyIds]. With [wasAlreadyCancelled] (a control came first) there was no blow
+     * left to weaken. The Estilhaçar follows as its own event.
+     */
+    @Serializable
+    data class EnemyBlowBroken(
+        val enemyId: String,
+        val enemyNamePt: String,
+        val intentionTitlePt: String,
+        val finishingHeroId: HeroId,
+        val isSpecial: Boolean,
+        val dispersedEnemyIds: List<String>,
+        val wasAlreadyCancelled: Boolean = false
+    ) : CombatDomainEvent()
+
+    /**
+     * 5.0-J.5 only, local: [heroId] brought down the Lobo Alfa [alphaId] before the enemies' turn, so the [dispersedEnemyIds] that answered
+     * its Chamado no longer attack. An Alfa that falls during the enemies' turn disperses nobody.
+     */
+    @Serializable
+    data class PackDispersed(
+        val alphaId: String,
+        val heroId: HeroId,
+        val dispersedEnemyIds: List<String>
+    ) : CombatDomainEvent()
 }
 
 @Serializable

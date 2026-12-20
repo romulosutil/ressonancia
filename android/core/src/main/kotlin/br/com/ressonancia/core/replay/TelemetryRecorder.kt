@@ -6,6 +6,7 @@ import br.com.ressonancia.core.content.OverloadCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.content.ThreatCatalogue
+import br.com.ressonancia.core.content.withEncounters
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.narrator.NarratorContext
 import br.com.ressonancia.core.narrator.NarratorDecisionKind
@@ -208,7 +209,10 @@ object TelemetryRecorder {
         val definition = JourneyCatalogue.definitionOrNull(contentVersion.substringAfterLast('/')) ?: return emptyMap()
         if (actIndex !in definition.acts.indices) return emptyMap()
         val options = definition.act(actIndex).options + EchoRules.echoesAt(definition, actIndex).mapNotNull { it.option }
-        return options.flatMap { o -> NarratorContext.authoredCombatsOf(o, provaPlayed = true) }
+        // The fights of the ruleset the record was written under (5.0-J.5 replaces some); an unknown ruleset keeps the definition's.
+        val version = contentVersion.substringBeforeLast('/')
+        val encounters = (RulesetCatalogue.supportedRulesets[version] ?: RulesetCatalogue.candidateRulesets[version])?.duoBreak?.encounters.orEmpty()
+        return options.flatMap { o -> NarratorContext.authoredCombatsOf(o.withEncounters(encounters), provaPlayed = true) }
             .associate { NarratorContext.encounterIdOf(it) to ThreatCatalogue.encounterCost(it.enemies) }
     }
 

@@ -231,7 +231,7 @@ object SolvarraVisualAssets : WorldVisualAssets {
 
     /** A skin of Voltéria shows its profile's portrait, drawn in its era's tint by the screens ([EnemyVisualSpec.tint], B4.9). */
     override fun enemyPortraitRes(kind: EnemyKind): Int = when (EnemySkinCatalogue.profileOf(kind)) {
-        EnemyKind.ECO_LOBO -> R.drawable.enemy_eco_lobo
+        EnemyKind.ECO_LOBO, EnemyKind.LOBO_ALFA -> R.drawable.enemy_eco_lobo
         EnemyKind.SENTINELA_LASCA -> R.drawable.enemy_sentinela_lasca
         EnemyKind.SENTINELA_ANCESTRAL -> R.drawable.enemy_sentinela_ancestral_portrait // 0.3.3: head and chest of the final sprite on a dimmed act-4 backdrop
         else -> R.drawable.enemy_kael_portrait

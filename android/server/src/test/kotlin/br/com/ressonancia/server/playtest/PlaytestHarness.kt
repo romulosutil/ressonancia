@@ -405,7 +405,8 @@ class PlaytestGame(val cfg: GameConfig, val stats: Stats) {
         if (open >= 0 && combat.ownHero.ultimateState == UltimateState.READY && plan.paidActions.none { it.verb == ActionVerb.ULTIMATE }) {
             combat.enemies.filter { it.hp > 0 }.randomOrNull(rnd)?.let { en -> options += { withSlot(plan, open, PlannedAction(ActionVerb.ULTIMATE, null, ActionTarget.EnemyTarget(en.instanceId))) } }
         }
-        options += { val p = PingType.entries.random(rnd); plan.copy(pings = if (p in plan.pings) plan.pings - p else plan.pings + p) }
+        // Os sinais que uma sala aceita: "Quebrar" só existe no 5.0-J.5, que o servidor recusa.
+        options += { val p = (PingType.entries - PingType.BREAK).random(rnd); plan.copy(pings = if (p in plan.pings) plan.pings - p else plan.pings + p) }
         plan.normalizedPaidActions().withIndex().filter { it.value.verb != ActionVerb.PASS }.randomOrNull(rnd)?.let { (i, _) ->
             options += { plan.copy(paidActions = plan.normalizedPaidActions().mapIndexed { j, a -> if (j == i) PlannedAction.pass() else a },
                 promotionRequest = plan.promotionRequest?.takeUnless { it.actionSlotNumber == i + 1 }) } }

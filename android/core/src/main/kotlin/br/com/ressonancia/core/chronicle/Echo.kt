@@ -8,7 +8,9 @@ import br.com.ressonancia.core.content.JourneyCatalogue
 import br.com.ressonancia.core.content.JourneyConsequence
 import br.com.ressonancia.core.content.JourneyDefinition
 import br.com.ressonancia.core.content.JourneyOption
+import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.SiteCatalogue
+import br.com.ressonancia.core.content.withEncounters
 import br.com.ressonancia.core.model.AdventureState
 import br.com.ressonancia.core.model.CardAbilityId
 
@@ -234,10 +236,12 @@ object EchoRules {
         return if (active.isEmpty()) act else applyEchoes(act, active)
     }
 
-    /** The effective act [actIndex] of the journey [adventure], read from its own frozen Crônica. */
+    /** The effective act [actIndex] of the journey [adventure], read from its own frozen Crônica, with the fights of its ruleset (5.0-J.5). */
     fun effectiveAct(adventure: AdventureState, actIndex: Int): JourneyAct {
         val j = requireNotNull(adventure.journey) { "Não é uma jornada." }
-        return effectiveAct(JourneyCatalogue.definition(j.definitionId), actIndex, j.chronicleSnapshot)
+        val act = effectiveAct(JourneyCatalogue.definition(j.definitionId), actIndex, j.chronicleSnapshot)
+        val encounters = RulesetCatalogue.configFor(adventure).duoBreak?.encounters ?: return act
+        return act.withEncounters(encounters)
     }
 
     /** The active echo that created or changed option [optionId] of act [actIndex], or null (a definition option, untouched). */
