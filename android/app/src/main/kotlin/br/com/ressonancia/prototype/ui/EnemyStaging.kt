@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -321,7 +322,9 @@ internal fun bossSpriteBoxHeight(footY: Float, barBottom: Float, scaled: Float, 
 @Composable
 internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Modifier, compact: Boolean = false, frostTurnsLeft: Int? = null,
     /** Quebra em Dupla (5.0-J.5): the counter of the charged blow, on its own row so no font size cuts it. */
-    breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null) {
+    breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null,
+    /** L1-2: what the own plan does to the boss (ghost on the life line, struck intention). L1-6 never reaches Kael (EnemyForecast leaves him out). */
+    plan: EnemyPlanFieldPt? = null, forecast: ForecastLinePt? = null) {
     val world = LocalWorldVisualTheme.current
     val largeFont = LocalDensity.current.fontScale > 1.2f
     val tightLarge = compact && largeFont
@@ -379,7 +382,8 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
             if (enemy.isAlive) {
                 LinearProgressIndicator(progress = { (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f) },
                     color = if (enemy.isPhase2) world.attack else world.secondary, trackColor = world.track,
-                    modifier = Modifier.weight(1f).height(if (tightLarge) 5.dp else 6.dp).testTag("boss-life-line"))
+                    modifier = Modifier.weight(1f).height(if (tightLarge) 5.dp else 6.dp).testTag("boss-life-line")
+                        .planGhost(enemy, plan))
                 Text("${enemy.hp}/${enemy.maxHp}", color = world.text,
                     fontSize = if (tightLarge) 9.5.sp else 12.sp,
                     lineHeight = if (tightLarge) 11.5.sp else 14.sp,
@@ -402,8 +406,13 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
                 maxLines = 1, style = tightTextStyle)
             else statusLine(carga, "Geada $frost")
             val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
-            EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f), compactLargeFont = tightLarge)
+            EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f), compactLargeFont = tightLarge,
+                struckThrough = plan?.strikesIntention == true)
         }
+        if (plan != null) EnemyPlanLine(enemy.instanceId, plan, if (tightLarge) 10.sp else 11.5.sp, if (tightLarge) 12.sp else 13.5.sp,
+            Modifier.fillMaxWidth(), tightTextStyle)
+        if (forecast != null) EnemyForecastLine(enemy.instanceId, forecast, if (tightLarge) 10.sp else 11.sp, if (tightLarge) 12.sp else 13.sp,
+            Modifier.fillMaxWidth(), tightTextStyle)
         if (breakLine != null) DuoBreakEnemyLine(enemy.instanceId, breakLine, if (tightLarge) 10.5.sp else 12.sp, if (tightLarge) 12.sp else 14.sp,
             Modifier.fillMaxWidth(), tightTextStyle)
     }
@@ -413,15 +422,39 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
 internal fun bossShortName(enemy: EnemyCombatState): String = enemy.kind.displayName.substringBefore(',').trim()
 
 /**
+ * The ghost of the Vida and Guarda the own plan takes away: ivory ("Marfim" of the art direction), so on device it reads apart from the
+ * life left (amber) and from the empty track (dark). A darker wash, tried first, looked like Vida already lost.
+ */
+internal val PlanGhostColor = Color(0xFFF4E7C9).copy(alpha = 0.86f)
+
+/**
+ * L1-2: over a life line drawn from 0 to the current Vida, paints in [PlanGhostColor] the stretch the own plan takes away (from `hpAfter`
+ * to `hp`) and tags it `enemy-projected:<id>`. TalkBack reads the plan from its own line ([EnemyPlanLine]), not twice. No plan: the
+ * original line, untagged.
+ */
+internal fun Modifier.planGhost(enemy: EnemyCombatState, plan: EnemyPlanFieldPt?): Modifier {
+    if (plan == null) return this
+    val maxHp = enemy.maxHp.coerceAtLeast(1)
+    val from = plan.outcome.hpAfter.coerceIn(0, maxHp).toFloat() / maxHp
+    val to = enemy.hp.coerceIn(0, maxHp).toFloat() / maxHp
+    return testTag("enemy-projected:${enemy.instanceId}")
+        .drawWithContent {
+            drawContent()
+            if (from < to) drawRect(PlanGhostColor, topLeft = Offset(size.width * from, 0f), size = Size(size.width * (to - from), size.height))
+        }
+}
+
+/**
  * The boss bar with its life box (`enemy-life`, tappable to target the boss like the sprite). In the stage until 0.5.0; from 0.5.1 the combat
  * and playback screens put it in their header row ([compact]), so the boss gets the whole height of the stage.
  */
 @Composable
 internal fun BossBarSlot(enemy: EnemyCombatState, turn: Int, onClick: (() -> Unit)?, modifier: Modifier = Modifier,
-    compact: Boolean = false, frostTurnsLeft: Int? = null, breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null) {
+    compact: Boolean = false, frostTurnsLeft: Int? = null, breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null,
+    plan: EnemyPlanFieldPt? = null, forecast: ForecastLinePt? = null) {
     Box(modifier.testTag("enemy-life:${enemy.instanceId}")
         .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)) {
-        BossBar(enemy, turn, compact = compact, frostTurnsLeft = frostTurnsLeft, breakLine = breakLine, rules = rules)
+        BossBar(enemy, turn, compact = compact, frostTurnsLeft = frostTurnsLeft, breakLine = breakLine, rules = rules, plan = plan, forecast = forecast)
     }
 }
 

@@ -606,6 +606,9 @@ fun PassDeviceScreen(
     subtitlePt: String,
     leaderNotePt: String? = null,
     skippedFallenHeroNotePt: String? = null,
+    /** L1-3 (UX-3): the public signals of whoever just planned ("Rhen sinalizou"); the plan itself stays secret. Empty: no panel. */
+    signalsFromHero: HeroId? = null,
+    signalLinesPt: List<String> = emptyList(),
     onReadyClick: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
@@ -665,6 +668,27 @@ fun PassDeviceScreen(
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
+                    }
+                    if (signalsFromHero != null && signalLinesPt.isNotEmpty()) {
+                        GameSurface(
+                            color = world.surface,
+                            shape = GameShapes.Panel,
+                            border = BorderStroke(1.dp, world.accent.copy(alpha = .7f)),
+                            modifier = Modifier.fillMaxWidth().testTag("pass-device-signals")
+                                .semantics(mergeDescendants = true) {}
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "${signalsFromHero.displayName} sinalizou",
+                                    color = world.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                signalLinesPt.forEach { line ->
+                                    Text(text = line, color = world.text, fontSize = 14.sp)
+                                }
+                            }
+                        }
                     }
                     if (skippedFallenHeroNotePt != null) {
                         GameSurface(

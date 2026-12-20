@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.persistence.SaveRepository
@@ -34,8 +35,7 @@ class FinishLayoutTest {
         compose.setContent { val state by vm.uiState.collectAsState(); RessonanciaTheme { CombatScreen(state, vm) } }
         val before = vm.uiState.value.activeCombat!!
         capture("arena")
-        compose.onNodeWithTag("combat-menu").performClick()
-        compose.onNodeWithText("Combinar").performClick()
+        compose.onNodeWithTag("combat-signals").assertHeightIsAtLeast(48.dp).performClick()
         // "Quebrar" is a signal of the 5.0-J.5 only (DuoBreakCaptureTest): this fight offers the others, all of them.
         compose.onNodeWithTag("coop-ping:${PingType.BREAK.name}").assertDoesNotExist()
         for (ping in PingType.entries - PingType.BREAK) {

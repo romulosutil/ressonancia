@@ -6,19 +6,36 @@ import android.content.Context
 import android.content.Intent
 import br.com.ressonancia.core.replay.PlaytestReport
 import br.com.ressonancia.prototype.economy.EconomyReport
+import br.com.ressonancia.core.replay.ProductTelemetrySummary
 import br.com.ressonancia.core.replay.TelemetryRecorder
+import br.com.ressonancia.prototype.telemetry.ProductTelemetryStore
 import java.io.File
 
 object ReportExporter {
 
+    /**
+     * L1-4: o relatório exportado leva o resumo de ritmo e retenção do aparelho ([PlaytestReport.productTelemetry]); só aqui, nunca no
+     * save. [product] null (sem registro: testes, prévias) deixa o relatório como era.
+     */
+    private fun withProduct(report: PlaytestReport, product: ProductTelemetrySummary?): PlaytestReport =
+        if (product == null) report else report.copy(productTelemetry = product)
+
     /** The core report as JSON, plus the top-level "economia" object (balance, totals, ledger) when [economy] is given. */
-    fun reportJson(report: PlaytestReport, economy: EconomyReport? = null): String {
-        val base = TelemetryRecorder.exportReportAsJson(report)
+    fun reportJson(
+        report: PlaytestReport,
+        economy: EconomyReport? = null,
+        product: ProductTelemetrySummary? = ProductTelemetryStore.currentSummary()
+    ): String {
+        val base = TelemetryRecorder.exportReportAsJson(withProduct(report, product))
         return economy?.mergeIntoJson(base) ?: base
     }
 
-    fun reportMarkdown(report: PlaytestReport, economy: EconomyReport? = null): String {
-        val base = TelemetryRecorder.exportReportAsMarkdownSummary(report)
+    fun reportMarkdown(
+        report: PlaytestReport,
+        economy: EconomyReport? = null,
+        product: ProductTelemetrySummary? = ProductTelemetryStore.currentSummary()
+    ): String {
+        val base = TelemetryRecorder.exportReportAsMarkdownSummary(withProduct(report, product))
         return if (economy == null) base else base.trimEnd() + "\n\n" + economy.markdownSection()
     }
 
@@ -31,8 +48,9 @@ object ReportExporter {
 
     fun writeExportFiles(storageDir: File, report: PlaytestReport, economy: EconomyReport? = null): ExportedReportFiles {
         val exportsDir = File(storageDir, "exports").apply { mkdirs() }
-        val jsonContent = reportJson(report, economy)
-        val markdownContent = reportMarkdown(report, economy)
+        val product = ProductTelemetryStore.currentSummary()
+        val jsonContent = reportJson(report, economy, product)
+        val markdownContent = reportMarkdown(report, economy, product)
 
         val jsonFile = File(exportsDir, "relatorio_${report.sessionId}.json")
         val mdFile = File(exportsDir, "relatorio_${report.sessionId}.md")
@@ -48,11 +66,29 @@ object ReportExporter {
         )
     }
 
-    fun shareReportAsText(context: Context, report: PlaytestReport, economy: EconomyReport? = null) {
-        val jsonContent = reportJson(report, economy)
-        val mdContent = reportMarkdown(report, economy)
-        val combined = "$mdContent\n\n---\n\n```json\n$jsonContent\n```"
+    /**
+     * C-1: teto do texto posto no `EXTRA_TEXT` (bytes UTF-8), bem abaixo do limite de ~1 MB da transação do Binder, que é dividido com o
+     * resto do Intent. Acima dele, o texto leva só o Markdown e aponta para o JSON completo gravado em `exports/`.
+     */
+    const val SHARE_TEXT_MAX_BYTES = 400_000
 
+    /** O texto compartilhado: Markdown + JSON; se passar de [SHARE_TEXT_MAX_BYTES], só o Markdown com o aviso. */
+    fun shareText(report: PlaytestReport, economy: EconomyReport? = null, product: ProductTelemetrySummary? = null): String {
+        val mdContent = reportMarkdown(report, economy, product)
+        val combined = "$mdContent\n\n---\n\n```json\n${reportJson(report, economy, product)}\n```"
+        if (combined.toByteArray(Charsets.UTF_8).size <= SHARE_TEXT_MAX_BYTES) return combined
+        val note = "\n\n---\n\nO JSON completo ficou grande demais para compartilhar como texto; ele está em " +
+            "`exports/relatorio_${report.sessionId}.json` no aparelho."
+        val md = mdContent.trimEnd()
+        val limit = SHARE_TEXT_MAX_BYTES - note.toByteArray(Charsets.UTF_8).size
+        // Um Markdown que sozinho passe do teto (não acontece hoje) é cortado por caracteres, com folga para os de vários bytes.
+        val safeMd = if (md.toByteArray(Charsets.UTF_8).size <= limit) md else md.take(limit / 4)
+        return safeMd + note
+    }
+
+    /** Abre o compartilhamento. Uma falha (texto grande demais, nenhum app, sistema recusou) nunca derruba o jogo: devolve false. */
+    fun shareReportAsText(context: Context, report: PlaytestReport, economy: EconomyReport? = null): Boolean = runCatching {
+        val combined = shareText(report, economy, ProductTelemetryStore.currentSummary())
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Relatório de Teste Ressonância (${report.rulesetVersion})")
@@ -62,7 +98,8 @@ object ReportExporter {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
-    }
+        true
+    }.getOrDefault(false)
 
     fun copyReportToClipboard(context: Context, report: PlaytestReport, economy: EconomyReport? = null): Boolean {
         return runCatching {

@@ -3,6 +3,7 @@ package br.com.ressonancia.prototype.ui
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.persistence.SaveRepository
@@ -49,10 +50,15 @@ class ApprovedCombatLayoutTest {
             compose.onNodeWithTag("card-role:${card.primaryPhysicalId}",useUnmergedTree=true).assertIsDisplayed()
         }
         compose.onNodeWithTag("action-budget",useUnmergedTree=true).assertContentDescriptionEquals("3 ações disponíveis")
+        // L1-3: "Combinar" sits on the main screen (48 dp) and the empty plan's button is the quiet "Passar a vez".
+        compose.onNodeWithTag("combat-signals").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("combat-confirm").assertTextContains("Passar a vez", substring = true)
+            .assert(SemanticsMatcher.expectValue(CombatConfirmEmphasisKey, GameActionEmphasis.SECONDARY))
         capture("natural-wolves")
         compose.onNodeWithTag("combat-menu").performClick()
         compose.onNodeWithTag("combat-menu-move").assertIsDisplayed()
-        compose.onNodeWithText("Combinar").assertIsDisplayed()
+        compose.onNodeWithText("Mão em lista").assertIsDisplayed()
+        assertEquals("Combinar left the ☰ menu", 1, compose.onAllNodesWithText("Combinar", substring = true).fetchSemanticsNodes().size)
         capture("single-menu")
         assertEquals(before,vm.uiState.value.activeCombat)
     }

@@ -85,6 +85,59 @@ object EnemyRules {
         return (if (title == intention.titlePt) revealed else revealed.copy(currentIntention = intention.copy(titlePt = title))) to nextRng
     }
 
+    /**
+     * §7.1 step 7 and §9.2, for a [state] whose turn number and Initiative were just advanced to the new turn: +1 Carga to each living
+     * boss or elite, the reveal of each living enemy ([revealNextIntention], in order, threading the RNG), the Sobrecarga twist and the
+     * announcement of the Quebra em Dupla ([DuoBreakRules.announce]). Extracted from the turn transition of [GameEngine] without any
+     * change (rodada 2), so [EnemyForecast] reads the very table the announcement uses.
+     */
+    internal fun chargeAndRevealForNewTurn(
+        state: CombatState,
+        nextTurnIsOverload: Boolean,
+        eventsOut: MutableList<CombatDomainEvent>,
+        config: RulesetConfig
+    ): CombatState {
+        val nextInitiative = state.initiative
+        val nextTurnNumber = state.turnNumber
+        var rng = state.rng
+        val nextEnemies = state.enemies.map { enemy ->
+            if (!enemy.isAlive) {
+                enemy
+            } else {
+                var e = enemy
+                if (e.kind.isBossOrElite) {
+                    val oldCharge = e.charge
+                    val newCharge = minOf(3, oldCharge + 1)
+                    if (newCharge != oldCharge) {
+                        eventsOut.add(
+                            CombatDomainEvent.BossChargeChanged(
+                                enemyId = e.instanceId,
+                                enemyNamePt = e.kind.displayName,
+                                oldCharge = oldCharge,
+                                newCharge = newCharge,
+                                specialMitigationPoints = 0,
+                                reasonPt = "+1 de Carga de fim de turno"
+                            )
+                        )
+                    }
+                    e = e.copy(charge = newCharge)
+                }
+                val (revealed, nextRng) = revealNextIntention(
+                    enemy = e,
+                    rhen = state.rhen,
+                    ilsa = state.ilsa,
+                    initiative = nextInitiative,
+                    turnNumber = nextTurnNumber,
+                    rng = rng,
+                    config = config
+                )
+                rng = nextRng
+                OverloadRules.withIntentionTwist(revealed, nextTurnIsOverload, config)
+            }
+        }
+        return DuoBreakRules.announce(state.enemies, state.copy(rng = rng, enemies = nextEnemies), config)
+    }
+
     private fun revealByProfile(
         enemy: EnemyCombatState,
         rhen: HeroCombatState,

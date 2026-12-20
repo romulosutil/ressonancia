@@ -15,8 +15,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,7 +154,9 @@ internal fun EnemyIntentionLine(
     tight: Boolean,
     modifier: Modifier = Modifier,
     minimal: Boolean = false,
-    compactLargeFont: Boolean = false
+    compactLargeFont: Boolean = false,
+    /** L1-2: the own plan makes this intention not happen (the enemy falls first or is cancelled); the plate shows it struck through. */
+    struckThrough: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val intention = enemy.currentIntention
@@ -166,7 +175,8 @@ internal fun EnemyIntentionLine(
     val textShadow = if (minimal) Shadow(Color(0xFF020408), Offset(0f, 1.5f), 6f) else Shadow.None
     val baseStyle = LocalTextStyle.current.copy(
         shadow = textShadow,
-        platformStyle = if (compactLargeFont || minimal) PlatformTextStyle(includeFontPadding = false) else null
+        platformStyle = if (compactLargeFont || minimal) PlatformTextStyle(includeFontPadding = false) else null,
+        textDecoration = if (struckThrough) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
     )
     Row(
         modifier,
@@ -176,7 +186,7 @@ internal fun EnemyIntentionLine(
         RoleIcon(role, Modifier.size(iconSize), metal)
         WordSafeText(
             text = text,
-            color = if (intention.isSpecial) world.accent else world.text,
+            color = if (struckThrough) world.muted else if (intention.isSpecial) world.accent else world.text,
             fontWeight = FontWeight.SemiBold,
             fontSize = when {
                 compactLargeFont -> 10.5.sp
@@ -195,6 +205,50 @@ internal fun EnemyIntentionLine(
             modifier = Modifier.weight(1f),
             textModifier = Modifier.testTag("enemy-intent:${enemy.instanceId}")
         )
+    }
+}
+
+/**
+ * L1-2: "Seu plano: −8 · −6 Guarda" or "Seu plano: Cai antes de agir · evita 12" under the enemy's bars (tag `enemy-plan-line:<id>`).
+ * The values are the engine's [br.com.ressonancia.core.rules.EnemyPlanOutcome]; TalkBack reads the full sentence.
+ */
+@Composable
+internal fun EnemyPlanLine(enemyId: String, plan: EnemyPlanFieldPt, fontSize: TextUnit, lineHeight: TextUnit,
+    modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
+    val world = LocalWorldVisualTheme.current
+    Box(modifier.testTag("enemy-plan-line:$enemyId").clearAndSetSemantics {
+        contentDescription = plan.descriptionPt; text = AnnotatedString(plan.linePt) }) {
+        WordSafeText(plan.linePt, color = if (plan.strikesIntention) world.recovery else world.accent, fontSize = fontSize,
+            lineHeight = lineHeight, fontWeight = FontWeight.SemiBold, maxLines = 2, style = style)
+    }
+}
+
+/** L1-6: "Depois: Golpe Pesado" on the intention plate (tag `enemy-forecast:<id>`), conditional when the forecast is not certain. */
+@Composable
+internal fun EnemyForecastLine(enemyId: String, forecast: ForecastLinePt, fontSize: TextUnit, lineHeight: TextUnit,
+    modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current,
+    /** Wraps rather than shrinks (art direction: whole text at large font). On the S25 Ultra at 1,5x, 3 enemies keep room above the sprites. */
+    maxLines: Int = if (forecast.certain) 2 else 3) {
+    val world = LocalWorldVisualTheme.current
+    Box(modifier.testTag("enemy-forecast:$enemyId").clearAndSetSemantics {
+        contentDescription = forecast.descriptionPt; text = AnnotatedString(forecast.shortPt) }) {
+        WordSafeText(forecast.shortPt, color = if (forecast.charged) world.accent else world.text.copy(alpha = .82f),
+            fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.Medium, maxLines = maxLines,
+            style = style.copy(fontStyle = if (forecast.certain) FontStyle.Normal else FontStyle.Italic))
+    }
+}
+
+/** L1-2 (DS-1): the announced threat on a hero's card ("24 anunciado · 2 inimigos"), tag `hero-threat:<HERO>`. */
+@Composable
+internal fun HeroThreatLabel(heroId: br.com.ressonancia.core.model.HeroId, threat: HeroThreatPt, fontSize: TextUnit, lineHeight: TextUnit,
+    modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
+    val world = LocalWorldVisualTheme.current
+    Row(modifier.testTag("hero-threat:${heroId.name}").clearAndSetSemantics {
+        contentDescription = threat.descriptionPt; text = AnnotatedString(threat.shortPt) },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        RoleIcon(CardType.ATTACK, Modifier.size(11.dp), world.danger)
+        WordSafeText(threat.shortPt, color = world.danger, fontSize = fontSize, lineHeight = lineHeight,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, style = style, modifier = Modifier.weight(1f, fill = false))
     }
 }
 

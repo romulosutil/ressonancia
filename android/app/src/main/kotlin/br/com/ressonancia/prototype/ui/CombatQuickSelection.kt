@@ -30,6 +30,7 @@ import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.CardActionEvaluation
 import br.com.ressonancia.core.rules.GameEngine
+import br.com.ressonancia.core.rules.LegalEnemyTargetPreview
 
 /** Summary only. New plays always come from a card and a legal target. */
 @Composable
@@ -105,17 +106,56 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
     }
 }
 
-internal fun quickCardEffectSummaryPt(stack: HandStack, rules: RulesetConfig, options: CardActionEvaluation): String {
+/**
+ * L1-1 (UX-2): the engine's result of the aimed card on one enemy, for the chip next to its ◎ and the drag hint. Only formats
+ * [LegalEnemyTargetPreview]: the number is always [LegalEnemyTargetPreview.predictedReceivedDamage] (or the delayed mark's), never a sum.
+ */
+internal data class EnemyTargetOutcomePt(val shortPt: String, val spokenPt: String)
+
+internal fun enemyTargetOutcomePt(preview: LegalEnemyTargetPreview): EnemyTargetOutcomePt? {
+    val now = preview.predictedReceivedDamage
+    val later = preview.delayedDamage
+    return when {
+        now > 0 -> EnemyTargetOutcomePt(
+            "\u2212$now" + if (preview.willDefeatEnemy) " · cai" else "",
+            "$now de dano" + if (preview.willDefeatEnemy) ", cai" else "")
+        later != null && later > 0 -> EnemyTargetOutcomePt("$later no fim", "$later de dano no fim do turno")
+        else -> null
+    }
+}
+
+/** Chip text by enemy id, only for the [legalEnemyIds] (the ◎ targets). Enemies without a number keep the plain ◎. */
+internal fun enemyTargetOutcomesPt(options: CardActionEvaluation?, legalEnemyIds: Set<String>): Map<String, EnemyTargetOutcomePt> =
+    options?.enemyTargetPreviews.orEmpty().mapNotNull { preview ->
+        if (preview.enemyId !in legalEnemyIds) null else enemyTargetOutcomePt(preview)?.let { preview.enemyId to it }
+    }.toMap()
+
+/**
+ * Quick summary of the selected card. The number is the engine's for the chosen target ([targetEnemyId]); with no choice yet, the only
+ * legal target's, or the range of the legal targets ("6 a 8 de dano": each target shows its own value on its chip). Never the first
+ * enemy by default (UX A8).
+ */
+internal fun quickCardEffectSummaryPt(stack: HandStack, rules: RulesetConfig, options: CardActionEvaluation,
+    targetEnemyId: String? = null, legalEnemyIds: Set<String>? = null): String {
     val rankSpec = RulesetCatalogue.cardDefinition(stack.abilityId, rules).spec(options.rank)
-    val firstEnemy = options.enemyTargetPreviews.firstOrNull()
-    val hit = firstEnemy?.predictedReceivedDamage
+    val candidates = options.enemyTargetPreviews.filter { legalEnemyIds == null || it.enemyId in legalEnemyIds }
+        .ifEmpty { options.enemyTargetPreviews }
+    val chosen = targetEnemyId?.let { id -> candidates.firstOrNull { it.enemyId == id } } ?: candidates.singleOrNull()
+    if (chosen == null && rankSpec.baseDamage > 0) {
+        val hits = candidates.map { it.predictedReceivedDamage }.filter { it > 0 }
+        val low = hits.minOrNull()
+        val high = hits.maxOrNull()
+        if (low != null && high != null && low != high) return "$low a $high de dano"
+    }
+    val target = chosen ?: candidates.firstOrNull()
+    val hit = target?.predictedReceivedDamage
     if (hit != null && hit > 0 && rankSpec.baseDamage > 0) {
         val extras = buildList {
-            val sync = firstEnemy.syncDamage
+            val sync = target.syncDamage
             if (sync != null && sync > hit) add("+$sync c/ sinc.")
-            if (firstEnemy.removesGuardBeforeHit) add("quebra Guarda")
+            if (target.removesGuardBeforeHit) add("quebra Guarda")
             val tag = conciseDamageMechanicTagPt(stack.abilityId, options.rank, rules)
-            if (tag != null && !firstEnemy.removesGuardBeforeHit) add(tag)
+            if (tag != null && !target.removesGuardBeforeHit) add(tag)
             else if (tag != null) {
                 val stripped = tag.replace("quebra Guarda, ", "").replace("quebra Guarda", "").trim()
                 if (stripped.isNotEmpty()) add(stripped)
@@ -130,11 +170,13 @@ internal fun quickCardEffectSummaryPt(stack: HandStack, rules: RulesetConfig, op
 @Composable
 internal fun QuickCardSelection(stack: HandStack, rules: RulesetConfig, options: CardActionEvaluation, onDetails: () -> Unit, onCancel: () -> Unit,
     onMove: (() -> Unit)? = null, placementActive: Boolean = false, placementCost: String? = null,
-    pendingPaidSlot: Int? = null, onMoveBounds: (Rect) -> Unit = {}, contextualTip: (@Composable () -> Unit)? = null) {
+    pendingPaidSlot: Int? = null, onMoveBounds: (Rect) -> Unit = {}, contextualTip: (@Composable () -> Unit)? = null,
+    targetEnemyId: String? = null, legalEnemyIds: Set<String>? = null) {
     val theme = LocalWorldVisualTheme.current
     val roleColor = theme.role(stack.cardType)
-    val effectSummary = remember(stack.abilityId, options.rank, options.playConsequencePt, options.enemyTargetPreviews, rules) {
-        quickCardEffectSummaryPt(stack, rules, options)
+    val effectSummary = remember(stack.abilityId, options.rank, options.playConsequencePt, options.enemyTargetPreviews, rules,
+        targetEnemyId, legalEnemyIds) {
+        quickCardEffectSummaryPt(stack, rules, options, targetEnemyId, legalEnemyIds)
     }
     val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
     GameSurface(color = theme.surface, shape = GameShapes.Panel,

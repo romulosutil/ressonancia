@@ -30,6 +30,7 @@ import br.com.ressonancia.prototype.audio.musicSceneFor
 import br.com.ressonancia.prototype.audio.NarrationPlaybackState
 import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.SaveRepository
+import br.com.ressonancia.prototype.telemetry.ProductTelemetryStore
 import br.com.ressonancia.prototype.ui.*
 import java.io.File
 import br.com.ressonancia.prototype.remote.RemoteViewModel
@@ -48,7 +49,12 @@ class MainActivity : ComponentActivity() {
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
                         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                            return RessonanciaViewModel(saveRepository, collectionRepository) as T
+                            return RessonanciaViewModel(
+                                saveRepository,
+                                collectionRepository,
+                                // L1-4: ritmo e retenção num arquivo próprio do aparelho (sem rede); um registro por processo.
+                                productTelemetry = ProductTelemetryStore.obtain(storageDir)
+                            ) as T
                         }
                     }
                 )
@@ -142,6 +148,20 @@ fun RessonanciaAppRoot(
             lifecycleOwner.lifecycle.removeObserver(observer)
             soundManager.release()
         }
+    }
+
+    // L1-4: sessões do registro de produto (ON_START abre ou retoma, ON_STOP fecha e grava). Ao registrar, o observador recebe o
+    // ON_START do estado atual; nada disso muda o jogo.
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val playCue: (PlaybackSoundCue) -> Unit = remember(soundManager) {

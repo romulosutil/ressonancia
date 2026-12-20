@@ -59,13 +59,13 @@ Números na arte não devem ser confundidos com uma previsão de dano. A carta a
 | Situação | Texto |
 |---|---|
 | Inimigo prestes a agir | Ataque: 18 em Rhen · 8 em Ilsa |
-| Três ações livres | 3 ações restantes |
-| Uma ação livre | 1 ação restante |
-| Todas as ações escolhidas | Sem ações restantes |
+| Três ações livres | 3 ações disponíveis |
+| Uma ação livre | 1 ação disponível |
+| Todas as ações escolhidas | Sem ações disponíveis |
 | Escolher uma carta | Escolher para este turno |
 | Carta já escolhida | Desfazer escolha |
 | Tentar escolher com o plano cheio | Você já escolheu suas ações |
-| Confirmar sem nenhuma ação planejada | Passar turno |
+| Confirmar sem nenhuma ação planejada | Passar a vez |
 | Confirmar uma ação | Confirmar 1 ação |
 | Confirmar duas ações | Confirmar 2 ações |
 | Planejamento confirmado | Ações confirmadas |
@@ -75,6 +75,33 @@ Números na arte não devem ser confundidos com uma previsão de dano. A carta a
 | Leitor de cartas | 1 de 6; Ler carta anterior; Ler próxima carta |
 
 “Escolher” reserva a ação; o efeito não acontece nessa etapa. “Confirmar” encerra a escolha. “Vai congelar” comunica intenção e não garante o resultado, pois o alvo e o estado ainda podem mudar durante a resolução.
+
+### Leitura do plano e prenúncio
+
+Textos da rodada 2 (L1-1, L1-2, L1-3 e L1-6). Todo número vem do motor; a tela não soma nem estima.
+
+| Situação | Texto visível | Leitor de tela |
+|---|---|---|
+| Alvo de uma carta, com o dano que o motor prevê | ◎ −8 | Escolher alvo, 8 de dano |
+| Alvo que cai com esse golpe | ◎ −8 · cai | Escolher alvo, 8 de dano, cai |
+| Alvo que só recebe golpe adiado | ◎ 6 no fim | Escolher alvo, 6 de dano no fim do turno |
+| Resumo da carta sem alvo escolhido, dano diferente por alvo | 6 a 8 de dano | o mesmo |
+| Seu plano tira Vida e Guarda | Seu plano: −8 · −3 Guarda | Seu plano: tira 8 de Vida, de 20 para 12, tira 3 de Guarda |
+| Seu plano derruba o inimigo antes de ele agir | Seu plano: Cai antes de agir · evita 12 | Seu plano: …, cai antes de agir, evita 12 de dano anunciado |
+| Seu plano cancela a intenção | Seu plano: Intenção cancelada · evita 6 | Seu plano: cancela a intenção, evita 6 de dano anunciado |
+| Golpes anunciados contra um herói | 24 anunciado | Golpes anunciados contra Rhen: 24, de 2 inimigos |
+| Seu plano muda os golpes anunciados | 24→12 anunciado | … Com seu plano: 12 |
+| Próximo passo certo do inimigo | Depois: Mordida | Próxima intenção prevista: Mordida. Nenhuma ação muda essa previsão |
+| Golpe carregado mais adiante | Depois: Mordida · golpe carregado em 3 turnos | … Golpe carregado em 3 turnos |
+| Prenúncio que depende do Alfa | Depois: Resposta ao Chamado · se Lobo Alfa seguir de pé | … Só se Lobo Alfa seguir de pé |
+| Prenúncio que depende da Carga | … · se a Carga não for cortada | … Só se a Carga não for cortada |
+| Prenúncio que depende de controle | … · se não for congelado nem atordoado | … Só se não for congelado nem atordoado |
+| Seu plano já congela o inimigo | … · com seu plano (e as demais condições, se houver: “com seu plano e se a Carga não for cortada”) | … Se seu plano for cumprido e … |
+| Abrir os sinais da dupla | Combinar (com sinais: Combinar · 2) | o mesmo |
+| Sinais do parceiro na ficha dele | Vou atacar +1 | Ilsa sinalizou: Vou atacar, Vou proteger |
+| Sinais na tela de passar o aparelho | Ilsa sinalizou · Vou atacar · Pede Elo na ação 2 | o mesmo |
+
+“Seu plano” lembra que a jogada do parceiro ainda pode mudar o resultado. “Anunciado” é o golpe bruto que o inimigo revelou, antes de Guarda, Postura ou corte do Especial: não é previsão de dano no herói. Um prenúncio que o motor não garante sempre termina com a condição, em itálico; nunca aparece como certo.
 
 Se uma ação falhar na resolução, dizer o que ocorreu com o alvo e com o custo. Exemplos de formato: “A carta marcada saiu da mão. A promoção não aconteceu. 1 ação foi gasta.” ou “A carta está Em trânsito. Ela só poderá agir no próximo turno.” O motor confirma o resultado; a apresentação explica o ocorrido.
 

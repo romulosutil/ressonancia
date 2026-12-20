@@ -67,7 +67,17 @@ internal fun BattlefieldStage(
     highlightedEnemyId: String? = null,
     isValidHover: Boolean = false,
     selectableEnemyIds: Set<String> = emptySet(),
+    /** L1-1: the engine's result of the aimed card on each selectable enemy, shown on its ◎ chip. */
+    enemyTargetOutcomes: Map<String, EnemyTargetOutcomePt> = emptyMap(),
     selectableHeroIds: Set<HeroId> = emptySet(),
+    /** L1-3: the partner's public signals, as a chip by the partner's portrait (planning only). Null: no chip. */
+    partnerSignal: PartnerSignalChipPt? = null,
+    /** L1-2: what the own plan does to each enemy (ghost bars, "Cai antes de agir"); planning only, empty elsewhere. */
+    enemyPlanFields: Map<String, EnemyPlanFieldPt> = emptyMap(),
+    /** L1-6: the next step of each enemy's cycle ("Depois: Uivo"); planning only. */
+    forecastLines: Map<String, ForecastLinePt> = emptyMap(),
+    /** L1-2 (DS-1): the announced threat on each hero's card; planning only. */
+    heroThreats: Map<HeroId, HeroThreatPt> = emptyMap(),
     onEnemyBounds: (String, Rect) -> Unit = { _, _ -> },
     onHeroBounds: (String, Rect) -> Unit = { _, _ -> },
     onArenaBounds: (Rect) -> Unit = {},
@@ -130,6 +140,8 @@ internal fun BattlefieldStage(
     val bounds = effectAnchors.bounds
     val laneBounds = remember { mutableStateMapOf<String, Rect>() }
     val enemyLabels = remember(state.enemies) { combatEnemyLabelsPt(state.enemies) }
+    /** L1-2/L1-6 readings belong to the planning view only: never over the confirmed playback. */
+    fun <T> planningOnly(value: T?): T? = if (frame == null && !playbackMode) value else null
     fun record(key: String, coordinates: LayoutCoordinates) {
         val rect = coordinates.battleLayoutRect()
         if (bounds[key] != rect) bounds[key] = rect
@@ -434,11 +446,12 @@ internal fun BattlefieldStage(
                         if (enemy.instanceId in selectableEnemyIds && enemy.isAlive) Box(
                             Modifier.offset(x = laneX, y = (footY - 28.dp).coerceAtLeast(y)).width(laneWidth).zIndex(BattleLayer.HUD),
                             contentAlignment = Alignment.TopCenter
-                        ) { EnemyTargetChip(enemy.instanceId, compact = laneWidth < 140.dp) }
+                        ) { EnemyTargetChip(enemy.instanceId, compact = laneWidth < 140.dp, outcome = enemyTargetOutcomes[enemy.instanceId]) }
                         if (isBoss) {
                             if (bossBarInStage) BossBarSlot(enemy, state.turnNumber, onEnemyClick?.let { { it(enemy.instanceId) } },
                                 Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(BattleLayer.HUD).onSizeChanged { bossBarHeightPx = it.height },
-                                frostTurnsLeft = enemyFrostTurnsLeft(state, enemy), breakLine = breakLine, rules = rules)
+                                frostTurnsLeft = enemyFrostTurnsLeft(state, enemy), breakLine = breakLine, rules = rules,
+                                plan = planningOnly(enemyPlanFields[enemy.instanceId]), forecast = planningOnly(forecastLines[enemy.instanceId]))
                         } else {
                             val measuredPx = labelHeights[enemy.instanceId] ?: 0
                             val measuredDp = if (measuredPx > 0) with(displayDensity) { measuredPx.toDp() }
@@ -461,7 +474,9 @@ internal fun BattlefieldStage(
                                     reducedMotion = reducedMotionEnabled,
                                     maxVisualWidth = if (state.enemies.size == 1) 188.dp else 168.dp,
                                     rules = rules,
-                                    breakLine = breakLine
+                                    breakLine = breakLine,
+                                    plan = planningOnly(enemyPlanFields[enemy.instanceId]),
+                                    forecast = planningOnly(forecastLines[enemy.instanceId])
                                 )
                             }
                         }
@@ -604,7 +619,8 @@ internal fun BattlefieldStage(
                                     WordSafeText(id.displayName, color = world.text, fontWeight = FontWeight.Bold,
                                         fontSize = if (compactHeroBar) 13.5.sp else 16.sp,
                                         lineHeight = if (compactHeroBar) 15.sp else 18.5.sp,
-                                        maxLines = 1, style = heroTextStyle.copy(fontFamily = GameDisplayFont), modifier = Modifier.weight(1f))
+                                        maxLines = 1, style = heroTextStyle.copy(fontFamily = GameDisplayFont), modifier = Modifier.weight(1f),
+                                        textModifier = Modifier.testTag("combat-hero-name:${id.name}"))
                                     Text("${hero.hp}/${hero.maxHp}", color = world.text,
                                         fontSize = if (compactHeroBar) 10.5.sp else 12.5.sp,
                                         lineHeight = if (compactHeroBar) 12.sp else 14.5.sp,
@@ -648,6 +664,23 @@ internal fun BattlefieldStage(
                                             lineHeight = if (compactHeroBar) 12.sp else 14.sp,
                                             maxLines = 1, style = heroTextStyle)
                                     }
+                                    // L1-2 (DS-1): what the enemies announced against this hero, as the engine sums it (own line: the row
+                                    // above already holds Guarda, Supremo and "Alvo").
+                                    planningOnly(heroThreats[id])?.let { threat ->
+                                        HeroThreatLabel(id, threat, fontSize = if (compactHeroBar) 10.sp else 11.sp,
+                                            lineHeight = if (compactHeroBar) 12.sp else 13.sp,
+                                            modifier = Modifier.fillMaxWidth(), style = heroTextStyle)
+                                    }
+                                    // L1-3 (UX-3): the partner's public signals stay in sight, on their own line of the partner's card.
+                                    // A-2 (R2 review): it no longer floats over the name, which anchors "Apoiar" and the Vida reading.
+                                    if (partnerSignal != null && id != activeHeroId && planningOnly(partnerSignal) != null) Text(
+                                        partnerSignal.shortPt, color = world.onAccent,
+                                        fontSize = if (compactHeroBar) 10.sp else 11.sp, lineHeight = if (compactHeroBar) 12.sp else 13.sp,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = heroTextStyle,
+                                        modifier = Modifier.padding(top = 2.dp).background(world.accent.copy(alpha = .92f), GameShapes.Panel)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            .testTag("partner-signal-chip")
+                                            .clearAndSetSemantics { contentDescription = partnerSignal.spokenPt })
                                 }
                             }
                         }
@@ -692,7 +725,11 @@ private fun EnemyBattleLabel(
     maxVisualWidth: Dp,
     rules: RulesetConfig,
     /** Quebra em Dupla (5.0-J.5): counter, "respondendo ao Chamado" or who the Cobrir protects. Wraps; the label grows with it. */
-    breakLine: DuoBreakLine? = null
+    breakLine: DuoBreakLine? = null,
+    /** L1-2: what the own plan does to this enemy (ghost on the bars, struck intention, "Seu plano" line). */
+    plan: EnemyPlanFieldPt? = null,
+    /** L1-6: the next step of its cycle, under the intention. */
+    forecast: ForecastLinePt? = null
 ) {
     val world = LocalWorldVisualTheme.current
     val hudShadow = remember { Shadow(Color(0xFF020408), Offset(0f, 1.5f), 6f) }
@@ -800,7 +837,14 @@ private fun EnemyBattleLabel(
             )
         }
         val rimColor = remember(world.outline) { world.outline.copy(alpha = 0.42f) }
-        Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+        // L1-2: the ghost of what the own plan takes away. The bar keeps the current value; the part the plan removes turns
+        // ivory ([PlanGhostColor]): distinct from the life left and from the empty track, without a second bar.
+        val projectedHp = plan?.outcome?.hpAfter?.coerceIn(0, maxHp)
+        val projectedGuard = plan?.outcome?.guardAfter?.coerceAtLeast(0)
+        val projectedHpFraction = projectedHp?.let { it.toFloat() / maxHp }
+        val projectedGuardFraction = projectedGuard?.let { (it.toFloat() / maxHp).coerceIn(0f, 1f) }
+        Canvas(Modifier.fillMaxWidth().height(5.dp)
+            .then(if (plan == null) Modifier else Modifier.testTag("enemy-projected:${enemy.instanceId}"))) {
             val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
             drawRoundRect(Color(0xD90A0D13), cornerRadius = radius)
             if (hpFraction > 0f) {
@@ -809,6 +853,10 @@ private fun EnemyBattleLabel(
                     size = Size((size.width * hpFraction).coerceAtLeast(size.height * 0.7f), size.height),
                     cornerRadius = radius
                 )
+            }
+            if (projectedHpFraction != null && projectedHpFraction < hpFraction) {
+                val from = size.width * projectedHpFraction
+                drawRect(PlanGhostColor, topLeft = Offset(from, 0f), size = Size(size.width * hpFraction - from, size.height))
             }
             if (guardFraction > 0f) {
                 val guardWidth = (size.width * guardFraction).coerceAtLeast(size.height * 0.6f)
@@ -819,11 +867,20 @@ private fun EnemyBattleLabel(
                     strokeWidth = size.height * 0.42f,
                     cap = StrokeCap.Round
                 )
+                if (projectedGuardFraction != null && projectedGuardFraction < guardFraction) {
+                    val from = size.width * projectedGuardFraction
+                    drawRect(PlanGhostColor, topLeft = Offset(from, size.height * 0.29f),
+                        size = Size((guardWidth - from).coerceAtLeast(0f), size.height * 0.42f))
+                }
             }
             drawRoundRect(rimColor, cornerRadius = radius, style = Stroke(0.6.dp.toPx()))
         }
         val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
-        EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true)
+        EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true, struckThrough = plan?.strikesIntention == true)
+        if (plan != null) EnemyPlanLine(enemy.instanceId, plan, if (tight) 10.5.sp else 11.5.sp, if (tight) 12.5.sp else 13.5.sp,
+            Modifier.fillMaxWidth(), labelTextStyle)
+        if (forecast != null && plan?.outcome?.fallsBeforeActing != true) EnemyForecastLine(enemy.instanceId, forecast,
+            if (tight) 10.5.sp else 11.sp, if (tight) 12.5.sp else 13.sp, Modifier.fillMaxWidth(), labelTextStyle)
         if (breakLine != null) DuoBreakEnemyLine(enemy.instanceId, breakLine, if (tight) 11.sp else 12.sp, if (tight) 13.sp else 14.sp,
             Modifier.fillMaxWidth(), labelTextStyle)
         val plainStatuses = buildList {

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -483,12 +484,19 @@ internal fun Modifier.poseCanvas(extraTop: Float, extraSide: Float, poseAspect: 
  * (sprites are wider than their lane), so with three enemies the chips stay apart. [compact] shortens the label for narrow lanes.
  */
 @Composable
-internal fun EnemyTargetChip(enemyId: String, compact: Boolean, modifier: Modifier = Modifier) {
+internal fun EnemyTargetChip(enemyId: String, compact: Boolean, modifier: Modifier = Modifier, outcome: EnemyTargetOutcomePt? = null) {
     val world = LocalWorldVisualTheme.current
-    Text(if (compact) "◎" else "◎ Alvo", fontSize = if (compact) 11.sp else 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-        color = world.accent, maxLines = 1,
-        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
-        modifier = modifier.testTag("enemy-target-chip:$enemyId")
-            .background(world.background.copy(alpha = .9f), GameShapes.Panel).padding(horizontal = 6.dp, vertical = 3.dp)
-            .semantics { contentDescription = "Escolher alvo" })
+    // L1-1 (UX-2): with an aimed card the chip carries the engine's result ("◎ −8 · cai"); it shrinks to fit its lane, never wraps.
+    Box(modifier.testTag("enemy-target-chip:$enemyId")
+        .background(world.background.copy(alpha = .9f), GameShapes.Panel).padding(horizontal = 6.dp, vertical = 3.dp)
+        .clearAndSetSemantics { contentDescription = enemyTargetChipDescriptionPt(outcome); text = AnnotatedString(enemyTargetChipTextPt(outcome, compact)) }) {
+        WordSafeText(enemyTargetChipTextPt(outcome, compact), fontSize = if (compact) 11.sp else 12.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = world.accent, maxLines = 1)
+    }
 }
+
+internal fun enemyTargetChipTextPt(outcome: EnemyTargetOutcomePt?, compact: Boolean): String =
+    outcome?.let { "◎ ${it.shortPt}" } ?: if (compact) "◎" else "◎ Alvo"
+
+internal fun enemyTargetChipDescriptionPt(outcome: EnemyTargetOutcomePt?): String =
+    "Escolher alvo" + (outcome?.let { ", ${it.spokenPt}" } ?: "")

@@ -42,6 +42,7 @@ import br.com.ressonancia.prototype.persistence.SaveLoadOutcome
 import br.com.ressonancia.prototype.persistence.SaveRepository
 import br.com.ressonancia.prototype.persistence.SaveSnapshot
 import br.com.ressonancia.prototype.persistence.VictoryProgress
+import br.com.ressonancia.prototype.telemetry.ProductTelemetryStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -224,6 +225,8 @@ class RessonanciaViewModel(
     private val seedGenerator: () -> Long = ::defaultRandomSeed,
     /** Em release (`false`), trava o app no recorte do Teste Fechado #1; em debug (`true`), permite alternar regras e seeds. */
     private val debugToolsEnabled: Boolean = BuildConfig.DEBUG,
+    /** L1-4: registro local de ritmo e retenção (arquivo próprio). Só recebe chamadas; nada dele volta ao jogo. Null: desligado. */
+    private val productTelemetry: ProductTelemetryStore? = null,
     /** Last, so the tests' trailing lambda (`RessonanciaViewModel(repo) { clock }`) stays the clock. */
     private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
@@ -245,6 +248,22 @@ class RessonanciaViewModel(
 
     init {
         reloadFromDisk()
+        observeTelemetry()
+    }
+
+    /** L1-4: o app entrou/saiu do primeiro plano (sessões). Chamado pela Activity; não muda o estado do jogo. */
+    fun onAppForegrounded() {
+        productTelemetry?.onAppForeground()
+        observeTelemetry()
+    }
+
+    fun onAppBackgrounded() {
+        productTelemetry?.onAppBackground()
+    }
+
+    /** L1-4: entrega o estado já confirmado ao registro de produto (comparação em memória; grava só em marcos, fora desta thread). */
+    private fun observeTelemetry() {
+        productTelemetry?.observe(_uiState.value)
     }
 
     /** Re-reads the adventure save and preferences; the collection profile is kept as it is in memory (already on disk). */
@@ -601,6 +620,7 @@ class RessonanciaViewModel(
             currentScreen = target,
             statusToastMessage = null
         )
+        observeTelemetry()
     }
 
     fun clearToast() {
@@ -723,6 +743,7 @@ class RessonanciaViewModel(
     fun skipTurnPlaybackToEnd() {
         val current = _uiState.value
         val modal = current.activeTurnResolutionModal ?: return
+        productTelemetry?.onReplaySkipped(current.activeTurnPlaybackStepIndex)
         updateTurnPlaybackStepIndex(modal.causeAndEffectSteps.size)
     }
 
@@ -742,6 +763,7 @@ class RessonanciaViewModel(
             currentScreen = targetScreen,
             statusToastMessage = null
         )
+        observeTelemetry()
     }
 
     /** Saves the "Regras de teste" preference (preferences file only: never the save, so T.2 saves keep their bytes). */
@@ -2086,6 +2108,7 @@ class RessonanciaViewModel(
             }
             onSuccessSideEffects()
             _uiState.value = candidateState
+            observeTelemetry()
             return true
         }
         val report = candidateState.playtestReport ?: PlaytestReport(
@@ -2144,6 +2167,7 @@ class RessonanciaViewModel(
             // B5.13: at the end of each journey, the codex keys of an era that pays now are credited once (a no-op in the pilot).
             if (adv.journey?.phase == JourneyPhase.FINISHED) creditCodexKeys(announce = true)
         }
+        observeTelemetry()
         return true
     }
 

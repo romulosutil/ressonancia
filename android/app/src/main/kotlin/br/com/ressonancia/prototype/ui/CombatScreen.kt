@@ -20,8 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -32,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -65,7 +68,9 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.ContextualHelpTopic
+import br.com.ressonancia.core.rules.EnemyForecast
 import br.com.ressonancia.core.rules.GameEngine
+import br.com.ressonancia.core.rules.PlanOutcomeRules
 import br.com.ressonancia.core.rules.PlanAssistanceRules
 import br.com.ressonancia.core.rules.CardActionEvaluation
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
@@ -203,6 +208,24 @@ private fun CombatPlanningScreen(
     val planPreview = remember(combat, currentPlan) {
         remote?.data?.preview ?: GameEngine.preview(combat, currentPlan)
     }
+    // L1-2 "O plano no campo": what the own plan does to each enemy and to the announced threat, from the engine. Local only: a remote
+    // room sends no outcome yet, so its screen shows none (never a local guess over remote data).
+    val planOutcome = remember(combat, currentPlan) {
+        if (remote == null && combat.phase == CombatPhase.PLANNING) GameEngine.planOutcome(combat, currentPlan) else null
+    }
+    val enemyPlanFields = remember(planOutcome) { enemyPlanFieldsPt(planOutcome) }
+    val heroThreats = remember(combat, planOutcome) {
+        if (remote != null || combat.phase != CombatPhase.PLANNING) emptyMap()
+        else heroThreatsPt(HeroId.entries.associateWith { PlanOutcomeRules.announcedThreatOn(combat, it) }, planOutcome?.threatAfterPlan)
+    }
+    // L1-6 "Prenúncio do ciclo": the engine's forecast depends on the turn only (memoized by it); the own plan only picks which of its
+    // readings applies. Kael is left out by the engine. An enemy the own plan fells shows no forecast.
+    val turnForecast = remember(combat) { if (remote != null) emptyList() else EnemyForecast.forecast(combat) }
+    val forecastLines = remember(turnForecast, planOutcome) {
+        val cancelled = planOutcome?.enemies.orEmpty().filter { it.intentionCancelledByPlan }.map { it.enemyInstanceId }.toSet()
+        val fallen = planOutcome?.enemies.orEmpty().filter { it.fallsBeforeActing }.map { it.enemyInstanceId }.toSet()
+        forecastLinesPt(combat, turnForecast.filter { it.enemyInstanceId !in fallen }, combatEnemyLabelsPt(combat.enemies), cancelled)
+    }
     // Quebra em Dupla (5.0-J.5): the hits of this plan only, simulated by the engine. Null in every other ruleset (remote rooms included).
     val breakPreviewPt = remember(combat, currentPlan) { ownBreakPreviewPt(combat, currentPlan) }
     fun cardOptions(stack: HandStack): CardActionEvaluation = remote?.data?.cardEvaluations?.firstOrNull {
@@ -322,6 +345,28 @@ private fun CombatPlanningScreen(
             legalCombatDragChoices(stack, options, drop, currentPlan, activeHeroId, rules).isNotEmpty()
         } }
     } == true
+    // L1-1 (UX-2): the card being aimed (dragged or selected), its legal enemy targets and the engine's result on each one.
+    // Remote rooms only use the room's own evaluation: without it, no number is shown.
+    val aimingStack = (cardDrag?.physicalId ?: selectedPhysicalCardId)?.let(::planningStack)
+    val aimingOptions = remember(combat, currentPlan, aimingStack, remote?.data) {
+        aimingStack?.let { stack ->
+            if (remote == null) cardOptions(stack)
+            else remote.data.cardEvaluations.firstOrNull { stack.containsPhysicalId(it.physicalCardId) }
+        }
+    }
+    val aimableEnemyIds = remember(aimingStack, aimingOptions, currentPlan, activeHeroId, rules) {
+        val stack = aimingStack
+        val options = aimingOptions
+        if (stack == null || options == null) emptySet()
+        else options.enemyTargetPreviews.mapNotNull { preview ->
+            preview.enemyId.takeIf {
+                legalCombatDragChoices(stack, options, CombatDropDestination.Enemy(it), currentPlan, activeHeroId, rules).isNotEmpty()
+            }
+        }.toSet()
+    }
+    val enemyTargetOutcomes = remember(aimingOptions, aimableEnemyIds) { enemyTargetOutcomesPt(aimingOptions, aimableEnemyIds) }
+    // The enemy chosen for the selected card when one tap could not decide the play (the quick summary then reads that target).
+    var aimedEnemy by remember(combat.turnNumber, activeHeroId) { mutableStateOf<Pair<String, String>?>(null) }
 
     // 1. In Local Duo mode, if awaitingPassDeviceScreen is true and combat is in PLANNING, show PassDeviceScreen
     if (adventure.mode == GameMode.LOCAL_DUO &&
@@ -339,6 +384,9 @@ private fun CombatPlanningScreen(
             titlePt = "Passe o aparelho",
             subtitlePt = "Turno ${combat.turnNumber} · ${combat.initiative.displayName} age primeiro. Sua vez de preparar a jogada; a escolha da outra pessoa fica em segredo.",
             skippedFallenHeroNotePt = skippedNote,
+            // L1-3 (UX-3): the signals of whoever planned first are public; they reach the next player before the hand does.
+            signalsFromHero = partnerHeroId,
+            signalLinesPt = partnerSignalLinesPt(partnerPublic),
             onReadyClick = {
                 onPlaySoundCue(PlaybackSoundCue.CONFIRM)
                 viewModel.unlockDuoCombatPassScreen()
@@ -426,7 +474,10 @@ private fun CombatPlanningScreen(
                 executeDragChoice(choices.first().command, id)
             }
             0 -> Unit
-            else -> { selectedPhysicalCardId = id; targetSlot = null }
+            else -> {
+                selectedPhysicalCardId = id; targetSlot = null
+                aimedEnemy = (destination as? CombatDropDestination.Enemy)?.let { id to it.instanceId }
+            }
         }
     }
 
@@ -521,10 +572,6 @@ private fun CombatPlanningScreen(
                         onPlaySoundCue(PlaybackSoundCue.SELECT)
                         showGameplayGuide = true
                     },
-                    onOpenPings = {
-                        onPlaySoundCue(PlaybackSoundCue.SELECT)
-                        showPingsModal = true
-                    },
                     currentPlan = currentPlan,
                     canFreeMove = !activeHero.hasSootCurrentTurn,
                     onFreeMove = {
@@ -537,6 +584,8 @@ private fun CombatPlanningScreen(
                     boss = boss,
                     bossFrostTurnsLeft = boss?.let { enemyFrostTurnsLeft(combat, it) },
                     bossBreakLine = boss?.let { duoBreakLineFor(combat, it, combatEnemyLabelsPt(combat.enemies)) },
+                    bossPlan = boss?.let { enemyPlanFields[it.instanceId] },
+                    bossForecast = boss?.let { forecastLines[it.instanceId] },
                     onBossClick = boss?.let { b -> { chooseQuickTarget(CombatDropDestination.Enemy(b.instanceId)) } },
                     onOpenOptions = {
                         onPlaySoundCue(PlaybackSoundCue.SELECT)
@@ -569,17 +618,12 @@ private fun CombatPlanningScreen(
                         CombatDropDestination.Partner -> partnerHeroId
                         else -> null
                     },
-                    selectableEnemyIds = (cardDrag?.physicalId ?: selectedPhysicalCardId)?.let { id ->
-                        planningStack(id)?.let { stack ->
-                            val options = cardOptions(stack)
-                            options.enemyTargetPreviews.mapNotNull { preview ->
-                                val target = CombatDropDestination.Enemy(preview.enemyId)
-                                preview.enemyId.takeIf {
-                                    legalCombatDragChoices(stack, options, target, currentPlan, activeHeroId, rules).isNotEmpty()
-                                }
-                            }.toSet()
-                        }
-                    }.orEmpty(),
+                    selectableEnemyIds = aimableEnemyIds,
+                    enemyTargetOutcomes = enemyTargetOutcomes,
+                    partnerSignal = remember(partnerPublic) { partnerSignalChipPt(partnerPublic) },
+                    enemyPlanFields = enemyPlanFields,
+                    forecastLines = forecastLines,
+                    heroThreats = heroThreats,
                     selectableHeroIds = (cardDrag?.physicalId ?: selectedPhysicalCardId)?.let { id ->
                         planningStack(id)?.let { stack ->
                             val options = cardOptions(stack)
@@ -662,6 +706,8 @@ private fun CombatPlanningScreen(
                             placementActive = movePlacement != null,
                             pendingPaidSlot = targetSlot?.takeIf { it >= 0 },
                             placementCost = movePlacement?.let { if (it.verb == ActionVerb.FREE_MOVE) "grátis" else "1 ação" },
+                            targetEnemyId = aimedEnemy?.takeIf { it.first == selectedPhysicalCardId }?.second,
+                            legalEnemyIds = aimableEnemyIds.takeIf { it.isNotEmpty() },
                             onMove = if (movePlacement == null && (options.canFreeMove || options.canPaidMove)) {
                                 {
                                     val verb = if (options.canFreeMove) ActionVerb.FREE_MOVE else ActionVerb.PAID_MOVE
@@ -684,7 +730,15 @@ private fun CombatPlanningScreen(
                             }
                         }
                         if (targetSlot != null) TextButton(onClick = { targetSlot = null }) { Text("Cancelar", fontSize = 13.sp) }
-
+                        // L1-3 (UX-3): signals live on the main screen, next to the plan, not in the ☰ menu.
+                        else if (!activeHero.isFallen) CombatSignalsButton(
+                            chosen = currentPlan.pings.size,
+                            enabled = remote?.canEdit ?: true,
+                            onClick = {
+                                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                                showPingsModal = true
+                            }
+                        )
                     }
                 }
                 CompactPlanQueue(
@@ -782,7 +836,10 @@ private fun CombatPlanningScreen(
                                                 }
                                             }
                                             0 -> Unit
-                                            else -> { selectedPhysicalCardId = id; targetSlot = null }
+                                            else -> {
+                                                selectedPhysicalCardId = id; targetSlot = null
+                                                aimedEnemy = (target as? CombatDropDestination.Enemy)?.let { id to it.instanceId }
+                                            }
                                         }
                                     }
                                     releaseAccepted = accepted
@@ -929,7 +986,8 @@ private fun CombatPlanningScreen(
                     mergeOpt?.resultingMergeRank?.let { "Fusão · ${it.displayName}" } ?: "Mover"
                 }
                 is CombatDropDestination.Slot -> if (destination.index == -1) "Mover grátis" else "Ação ${destination.index + 1}"
-                is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}"
+                is CombatDropDestination.Enemy -> "Atacar · ${enemyLabels[destination.instanceId] ?: "Alvo"}" +
+                    (enemyTargetOutcomes[destination.instanceId]?.let { " · ${it.shortPt}" } ?: "")
                 CombatDropDestination.Self -> "Proteger · ${activeHeroId.displayName}"
                 CombatDropDestination.Partner -> "Apoiar · ${partnerHeroId.displayName}"
                 else -> null
@@ -1222,7 +1280,7 @@ private fun TopCombatHeaderBar(
     combat: CombatState, activeHeroId: HeroId, mode: GameMode,
     accessibleListMode: Boolean, onToggleHandMode: () -> Unit,
     scenarioLabelPt: String, soundEffectsEnabled: Boolean, onToggleSound: () -> Unit,
-    onOpenHelp: () -> Unit, onOpenPings: () -> Unit, onOpenOptions: () -> Unit,
+    onOpenHelp: () -> Unit, onOpenOptions: () -> Unit,
     currentPlan: HeroTurnPlan, canFreeMove: Boolean, onFreeMove: () -> Unit,
     networkLabel: String? = null,
     /** The act/level badge and the blessings chip; with `compact` (boss fight) only the blessings chip. */
@@ -1233,7 +1291,10 @@ private fun TopCombatHeaderBar(
     boss: EnemyCombatState? = null,
     bossFrostTurnsLeft: Int? = null,
     bossBreakLine: DuoBreakLine? = null,
-    onBossClick: (() -> Unit)? = null
+    onBossClick: (() -> Unit)? = null,
+    /** L1-2 / L1-6 readings of the boss (planning only). */
+    bossPlan: EnemyPlanFieldPt? = null,
+    bossForecast: ForecastLinePt? = null
 ) {
     val theme = LocalWorldVisualTheme.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -1241,7 +1302,7 @@ private fun TopCombatHeaderBar(
         verticalAlignment = Alignment.CenterVertically) {
         if (boss != null) {
             BossBarSlot(boss, combat.turnNumber, onBossClick, Modifier.weight(1f), compact = true, frostTurnsLeft = bossFrostTurnsLeft,
-                breakLine = bossBreakLine, rules = RulesetCatalogue.configFor(combat))
+                breakLine = bossBreakLine, rules = RulesetCatalogue.configFor(combat), plan = bossPlan, forecast = bossForecast)
             // The connection stays one tap away (remote), and the blessings chip (journey); the act label and test rules go to the menu.
             if (networkLabel != null) TextButton(onClick = onOpenOptions, contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("remote-connection")
@@ -1279,7 +1340,6 @@ private fun TopCombatHeaderBar(
                 DropdownMenuItem(text = { Text(if (currentPlan.freeMove != null) "Desfazer movimento grátis" else "Mover grátis") },
                     onClick = { menuOpen = false; onFreeMove() }, enabled = canFreeMove || currentPlan.freeMove != null,
                     modifier = Modifier.testTag("combat-menu-move"))
-                DropdownMenuItem(text = { Text("Combinar") }, onClick = { menuOpen = false; onOpenPings() })
                 DropdownMenuItem(text = { Text(if (accessibleListMode) "Mão em leque" else "Mão em lista") },
                     onClick = { menuOpen = false; onToggleHandMode() })
                 DropdownMenuItem(text = { Text("Como jogar · Ajuda de combate") }, onClick = { menuOpen = false; onOpenHelp() })
@@ -1321,129 +1381,6 @@ private fun EnemiesHudSection(
                     reducedMotionEnabled = reducedMotionEnabled
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun HeroesAndPartnerBar(
-    activeHero: HeroCombatState,
-    rules: RulesetConfig,
-    partnerPublic: PartnerPublicState,
-    currentPlan: HeroTurnPlan,
-    partnerExpanded: Boolean,
-    onHeroBounds: (String, Rect) -> Unit,
-    hovered: CombatDropDestination?,
-    hoverValid: Boolean,
-    onTogglePartnerExpanded: () -> Unit
-) {
-    val world = LocalWorldVisualTheme.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Active Hero Pill
-            GameSurface(
-                color = world.surface,
-                shape = GameShapes.Panel,
-                border = BorderStroke(
-                    if (hovered == CombatDropDestination.Self) 2.dp else 1.dp,
-                    if (hovered == CombatDropDestination.Self && hoverValid) world.accent else world.secondary.copy(alpha = 0.7f)
-                ),
-                modifier = Modifier.onGloballyPositioned { onHeroBounds("self", it.boundsInRoot()) }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "${activeHero.heroId.displayName} ${activeHero.hp}/${activeHero.maxHp}",
-                        color = world.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    if (activeHero.guard > 0) {
-                        Text(
-                            text = "Guarda +${activeHero.guard}",
-                            color = world.accent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            // Partner Pill (toggles Partner Public Hand View, matching tela-combate-textos-v5.png)
-            GameSurface(
-                color = world.surface,
-                shape = GameShapes.Panel,
-                border = BorderStroke(1.dp, world.accent.copy(alpha = 0.6f)),
-                modifier = Modifier
-                    .onGloballyPositioned { onHeroBounds("partner", it.boundsInRoot()) }
-                    .clickable { onTogglePartnerExpanded() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (partnerPublic.planConfirmed) CombatGlyphIcon(CombatGlyph.DOWN, world.recovery,
-                        Modifier.size(13.dp).semantics { contentDescription = "Plano confirmado" })
-                    Text(
-                        text = "${partnerPublic.heroId.displayName} ${partnerPublic.hp}/${partnerPublic.maxHp}",
-                        color = world.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    if (partnerPublic.guard > 0) {
-                        Text(
-                            text = "Guarda +${partnerPublic.guard}",
-                            color = world.accent,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Text(
-                        text = if (partnerExpanded) "▼" else "▲",
-                        color = world.accent,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
-
-        // Active Hero Buffs / Partner Pings & Promotion Requests
-        val infoChips = buildList {
-            partnerPublic.promotionRequest?.let { req ->
-                add("${partnerPublic.heroId.displayName} pede Elo na ação ${req.actionSlotNumber}")
-            }
-            for (ping in partnerPublic.pings) {
-                add("${partnerPublic.heroId.displayName}: ${ping.coopLabel}")
-            }
-            if (currentPlan.pings.isNotEmpty()) {
-                add("Você: ${currentPlan.pings.joinToString { it.coopLabel }}")
-            }
-            if (activeHero.brasaBonusPct(rules) > 0) add("Brasa +${activeHero.brasaBonusPct(rules)}%")
-            if (activeHero.exilePile.isNotEmpty()) add("Exílio ${activeHero.exilePile.size}")
-            if (activeHero.hasProvoke) add("Provocar · -${activeHero.postureDamageReductionPct}% dano")
-            if (activeHero.postureCounterAttack > 0) add("Contra-ataque ${activeHero.postureCounterAttack}")
-            if (activeHero.veilReflection > 0) add("Reflexão ${activeHero.veilReflection}")
-            if (activeHero.veilDebuffProtection) add("Proteção Véu ativa")
-            if (activeHero.nextAttackBonusFixed > 0) add("Elo +${activeHero.nextAttackBonusFixed} próx. Ataque")
-            if (activeHero.hasSootCurrentTurn) add("Fuligem (sem M grátis)")
-            if (partnerPublic.planConfirmed) add("${partnerPublic.heroId.displayName}: tudo pronto!")
-        }
-
-        if (infoChips.isNotEmpty()) {
-            Text(
-                text = infoChips.joinToString(" · "),
-                color = world.accent,
-                fontSize = 11.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1580,36 +1517,76 @@ private fun BottomCombatActionBar(
         TextButton(onClick = onReviewClick, enabled = !fallen, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Revisar plano" }) {
             WordSafeText("Plano", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
-        GameButton(onClick = onDirectConfirmClick, enabled = !choosingPlacement && interactionEnabled && !fallen, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("combat-confirm"),
+        val confirm = combatConfirmLabelPt(paidCount, hasFreeMove, fallen, waitingLabel, activeHero.heroId.displayName)
+        // L1-3 (UX-5): an empty plan is a quiet "Passar a vez" (secondary); the gold button only says "Lutar" when there is something to do.
+        GameButton(onClick = onDirectConfirmClick, enabled = !choosingPlacement && interactionEnabled && !fallen,
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("combat-confirm")
+                .semantics { set(CombatConfirmEmphasisKey, confirm.emphasis) },
             contentPadding = PaddingValues(horizontal = 6.dp),
             shape = GameShapes.Button,
+            emphasis = confirm.emphasis,
             colors = ButtonDefaults.buttonColors(containerColor = world.accent, contentColor = world.onAccent)) {
-            WordSafeText(when {
-                fallen -> waitingLabel ?: "${activeHero.heroId.displayName} caiu"
-                waitingLabel != null -> waitingLabel
-                paidCount == 0 && !hasFreeMove -> "Passar"
-                paidCount == 0 -> "Confirmar"
-                else -> "Lutar"
-            }, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
+            WordSafeText(confirm.textPt, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
                 textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(fontFamily = GameDisplayFont),
                 modifier = Modifier.weight(1f))
             if (!fallen) {
                 val limit = rules.paidActionsPerTurn
                 val available = (limit - paidCount).coerceIn(0, limit)
-                Canvas(Modifier.padding(start = 6.dp).width(26.dp).height(8.dp).testTag("action-budget")
-                    .semantics { contentDescription = "$available ações disponíveis" }) {
+                val pipColor = LocalContentColor.current
+                // Upright bars, not ◆: the diamond is the Diamantes currency (UX-5).
+                Canvas(Modifier.padding(start = 6.dp).width(22.dp).height(12.dp).testTag("action-budget")
+                    .semantics { contentDescription = actionBudgetDescriptionPt(available) }) {
+                    val gap = size.width * .12f
+                    val barWidth = (size.width - gap * (limit - 1)) / limit
                     repeat(limit) { i ->
-                        val cx = size.width * (i + .5f) / limit
-                        val r = size.height * .46f
-                        val diamond = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(cx, size.height/2-r); lineTo(cx+r, size.height/2)
-                            lineTo(cx, size.height/2+r); lineTo(cx-r, size.height/2); close()
-                        }
-                        drawPath(diamond, world.onAccent.copy(alpha = if (i < available) 1f else .25f))
+                        drawRoundRect(pipColor.copy(alpha = if (i < available) 1f else .25f),
+                            topLeft = Offset(i * (barWidth + gap), 0f), size = Size(barWidth, size.height),
+                            cornerRadius = CornerRadius(barWidth * .45f))
                     }
                 }
             }
         }
+    }
+}
+
+/** TalkBack of the action pips, as in the guia de textos: "3 ações disponíveis", "1 ação disponível", "Sem ações disponíveis". */
+internal fun actionBudgetDescriptionPt(available: Int): String = when {
+    available <= 0 -> "Sem ações disponíveis"
+    available == 1 -> "1 ação disponível"
+    else -> "$available ações disponíveis"
+}
+
+/** What the confirm button says and how loud it is. Pure, so the honesty rule (UX-5) is tested on the JVM. */
+internal data class CombatConfirmLabelPt(val textPt: String, val emphasis: GameActionEmphasis)
+
+internal fun combatConfirmLabelPt(paidCount: Int, hasFreeMove: Boolean, fallen: Boolean, waitingLabel: String?, heroNamePt: String): CombatConfirmLabelPt =
+    when {
+        fallen -> CombatConfirmLabelPt(waitingLabel ?: "$heroNamePt caiu", GameActionEmphasis.PRIMARY)
+        waitingLabel != null -> CombatConfirmLabelPt(waitingLabel, GameActionEmphasis.PRIMARY)
+        paidCount == 0 && !hasFreeMove -> CombatConfirmLabelPt("Passar a vez", GameActionEmphasis.SECONDARY)
+        paidCount == 0 -> CombatConfirmLabelPt("Confirmar", GameActionEmphasis.PRIMARY)
+        else -> CombatConfirmLabelPt("Lutar", GameActionEmphasis.PRIMARY)
+    }
+
+/** Test hook: the emphasis the confirm button is drawn with. */
+internal val CombatConfirmEmphasisKey = SemanticsPropertyKey<GameActionEmphasis>("CombatConfirmEmphasis")
+
+/** L1-3 (UX-3): "Combinar" on the main combat screen (it used to hide in the ☰ menu). Shows how many signals this hero chose. */
+@Composable
+private fun CombatSignalsButton(chosen: Int, enabled: Boolean, onClick: () -> Unit) {
+    val world = LocalWorldVisualTheme.current
+    GameOutlinedButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp),
+        border = if (chosen > 0) BorderStroke(1.5.dp, world.accent) else null,
+        modifier = Modifier.padding(start = 6.dp).heightIn(min = 48.dp).testTag("combat-signals")
+            .semantics {
+                contentDescription = "Combinar com a dupla" + when (chosen) {
+                    0 -> ""
+                    1 -> ", 1 sinal escolhido"
+                    else -> ", $chosen sinais escolhidos"
+                }
+            }) {
+        WordSafeText(if (chosen > 0) "Combinar · $chosen" else "Combinar", color = world.accent, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

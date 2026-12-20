@@ -106,8 +106,7 @@ class DuoBreakCaptureTest {
             snapshot("02-vila-previa$suffix")
         }
 
-        compose.onNodeWithTag("combat-menu").performClick()
-        compose.onNodeWithText("Combinar").performClick()
+        compose.onNodeWithTag("combat-signals").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("coop-ping:BREAK").performScrollTo().assertIsDisplayed()
         snapshot("03-sinal-quebrar$suffix")
     }

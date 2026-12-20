@@ -501,97 +501,15 @@ object GameEngine {
         config: RulesetConfig = RulesetCatalogue.configFor(state)
     ): PlanPreview {
         val heroId = ownPlan.heroId
-        var simState = state.copy()
-        val initialSparks = simState.hero(heroId).sparks
+        val initialSparks = state.hero(heroId).sparks
         val details = mutableListOf<ActionPreviewDetail>()
 
-        // 1. Free Move M
-        val freeMove = ownPlan.freeMove
-        if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
-            val stepEvents = mutableListOf<CombatDomainEvent>()
-            simState = executeSingleAction(
-                state = simState,
-                heroId = heroId,
-                slotLabel = "M",
-                action = freeMove,
-                eventsOut = stepEvents,
-                config = config,
-                isPreviewSimulation = true
-            )
-            val failed = stepEvents.filterIsInstance<CombatDomainEvent.ActionFailed>().firstOrNull()
-            val merges = stepEvents.filterIsInstance<CombatDomainEvent.HandMerged>()
-            val summary = if (failed != null) {
-                failed.reason.explanationPt
-            } else if (merges.isNotEmpty()) {
-                val mergeNames = merges.joinToString { m ->
-                    "${RulesetCatalogue.cardDefinition(m.abilityId, config).namePt} → ${m.resultingRank.displayName}"
-                }
-                "Movimento grátis: fusão ($mergeNames)"
+        val simState = walkOwnPlan(state, ownPlan, config) { slotLabel, paidIndex, action, before, stepEvents ->
+            if (paidIndex < 0) {
+                details.add(freeMovePreviewDetail(stepEvents, config))
             } else {
-                "Movimento grátis reposicionou a carta."
+                details.add(paidActionPreviewDetail(state, before, ownPlan, slotLabel, paidIndex, action, stepEvents, config))
             }
-            details.add(
-                ActionPreviewDetail(
-                    slotLabel = "M",
-                    verb = ActionVerb.FREE_MOVE,
-                    summaryPt = summary,
-                    isValidInPreview = failed == null
-                )
-            )
-        }
-
-        // 2. Paid Actions 1..3
-        val paid = ownPlan.normalizedPaidActions()
-        for ((idx, action) in paid.withIndex()) {
-            val slotLabel = (idx + 1).toString()
-            if (action.verb == ActionVerb.PASS) {
-                details.add(
-                    ActionPreviewDetail(
-                        slotLabel = slotLabel,
-                        verb = ActionVerb.PASS,
-                        summaryPt = "Ação $slotLabel livre (Passar)"
-                    )
-                )
-                continue
-            }
-
-            // Compute damage preview before executing if applicable
-            val prePreview = computeSingleActionDamagePreview(simState, heroId, action, config)
-            // Public-only risks (partner pings, Rhen's public hand); never the partner's secret plan.
-            val publicRisks = PlanAssistanceRules.publicRiskWarnings(state, simState, heroId, ownPlan, idx, action, config)
-            val stepEvents = mutableListOf<CombatDomainEvent>()
-            simState = executeSingleAction(
-                state = simState,
-                heroId = heroId,
-                slotLabel = slotLabel,
-                action = action,
-                eventsOut = stepEvents,
-                config = config,
-                isPreviewSimulation = true
-            )
-            val failed = stepEvents.filterIsInstance<CombatDomainEvent.ActionFailed>().firstOrNull()
-            val executed = stepEvents.filterIsInstance<CombatDomainEvent.ActionExecuted>().firstOrNull()
-            val warnings = mutableListOf<String>()
-            if (action.verb == ActionVerb.PLAY) {
-                val promoInvalid = stepEvents.filterIsInstance<CombatDomainEvent.PromotionInvalid>()
-                for (inv in promoInvalid) {
-                    warnings.add(inv.reason.explanationPt)
-                }
-            }
-            warnings.addAll(publicRisks)
-
-            details.add(
-                ActionPreviewDetail(
-                    slotLabel = slotLabel,
-                    verb = action.verb,
-                    summaryPt = failed?.reason?.explanationPt ?: executed?.summaryPt ?: prePreview.summaryPt,
-                    predictedDamage = if (failed == null) prePreview.predictedDamage else null,
-                    modifierBreakdownPt = prePreview.breakdownPt,
-                    warningsPt = warnings,
-                    isValidInPreview = failed == null,
-                    resolvedRank = if (failed == null) executed?.resolvedRank else null
-                )
-            )
         }
 
         val finalHero = simState.hero(heroId)
@@ -601,6 +519,118 @@ object GameEngine {
             simulatedHandAfterPlan = finalHero.hand,
             predictedSparksGainedOwnActions = sparksDelta,
             actionPreviews = details
+        )
+    }
+
+    /**
+     * L1-2 (rodada 2): what the hero's own plan does to each enemy before the enemies act, and the damage the engine announces against
+     * each hero after it, from the same walk of the plan as [preview] (same executor, preview mode, the partner passing and never read).
+     * Not serialized: a reading for the screen, like the numbers of [preview]. Reads no RNG and leaves [state] untouched.
+     */
+    fun planOutcome(
+        state: CombatState,
+        ownPlan: HeroTurnPlan,
+        config: RulesetConfig = RulesetCatalogue.configFor(state)
+    ): PlanOutcome = PlanOutcomeRules.between(state, walkOwnPlan(state, ownPlan, config), ownPlan.heroId)
+
+    /**
+     * The one walk of a hero's own plan on a copy of [state] (free move M, then the paid actions 1..[paidSlotsToRun]) with the action
+     * executor in preview mode, shared by [preview], [stateBeforePaidSlot] and [planOutcome]. [onStep] gets each step after it ran: its
+     * slot label, its paid index (-1 for M), the action, the state before it and the events it emitted. A PASS runs too (the executor
+     * returns the state untouched). Returns the state after the last step.
+     */
+    private inline fun walkOwnPlan(
+        state: CombatState,
+        ownPlan: HeroTurnPlan,
+        config: RulesetConfig,
+        paidSlotsToRun: Int = Int.MAX_VALUE,
+        onStep: (slotLabel: String, paidIndex: Int, action: PlannedAction, before: CombatState, stepEvents: List<CombatDomainEvent>) -> Unit = { _, _, _, _, _ -> }
+    ): CombatState {
+        var simState = state.copy()
+        val freeMove = ownPlan.freeMove
+        if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
+            val stepEvents = mutableListOf<CombatDomainEvent>()
+            val before = simState
+            simState = executeSingleAction(before, ownPlan.heroId, "M", freeMove, stepEvents, config, isPreviewSimulation = true)
+            onStep("M", -1, freeMove, before, stepEvents)
+        }
+        val paid = ownPlan.normalizedPaidActions()
+        for (idx in 0 until minOf(paidSlotsToRun, paid.size)) {
+            val slotLabel = (idx + 1).toString()
+            val stepEvents = mutableListOf<CombatDomainEvent>()
+            val before = simState
+            simState = executeSingleAction(before, ownPlan.heroId, slotLabel, paid[idx], stepEvents, config, isPreviewSimulation = true)
+            onStep(slotLabel, idx, paid[idx], before, stepEvents)
+        }
+        return simState
+    }
+
+    /** The preview line of the free move M, from the events it emitted. */
+    private fun freeMovePreviewDetail(stepEvents: List<CombatDomainEvent>, config: RulesetConfig): ActionPreviewDetail {
+        val failed = stepEvents.filterIsInstance<CombatDomainEvent.ActionFailed>().firstOrNull()
+        val merges = stepEvents.filterIsInstance<CombatDomainEvent.HandMerged>()
+        val summary = if (failed != null) {
+            failed.reason.explanationPt
+        } else if (merges.isNotEmpty()) {
+            val mergeNames = merges.joinToString { m ->
+                "${RulesetCatalogue.cardDefinition(m.abilityId, config).namePt} → ${m.resultingRank.displayName}"
+            }
+            "Movimento grátis: fusão ($mergeNames)"
+        } else {
+            "Movimento grátis reposicionou a carta."
+        }
+        return ActionPreviewDetail(
+            slotLabel = "M",
+            verb = ActionVerb.FREE_MOVE,
+            summaryPt = summary,
+            isValidInPreview = failed == null
+        )
+    }
+
+    /** The preview line of paid action [idx] of [ownPlan], [simState] being the state before it ran and [stepEvents] what it emitted. */
+    private fun paidActionPreviewDetail(
+        state: CombatState,
+        simState: CombatState,
+        ownPlan: HeroTurnPlan,
+        slotLabel: String,
+        idx: Int,
+        action: PlannedAction,
+        stepEvents: List<CombatDomainEvent>,
+        config: RulesetConfig
+    ): ActionPreviewDetail {
+        val heroId = ownPlan.heroId
+        if (action.verb == ActionVerb.PASS) {
+            return ActionPreviewDetail(
+                slotLabel = slotLabel,
+                verb = ActionVerb.PASS,
+                summaryPt = "Ação $slotLabel livre (Passar)"
+            )
+        }
+
+        // Damage preview read on the state before the action (pure functions of that immutable state)
+        val prePreview = computeSingleActionDamagePreview(simState, heroId, action, config)
+        // Public-only risks (partner pings, Rhen's public hand); never the partner's secret plan.
+        val publicRisks = PlanAssistanceRules.publicRiskWarnings(state, simState, heroId, ownPlan, idx, action, config)
+        val failed = stepEvents.filterIsInstance<CombatDomainEvent.ActionFailed>().firstOrNull()
+        val executed = stepEvents.filterIsInstance<CombatDomainEvent.ActionExecuted>().firstOrNull()
+        val warnings = mutableListOf<String>()
+        if (action.verb == ActionVerb.PLAY) {
+            val promoInvalid = stepEvents.filterIsInstance<CombatDomainEvent.PromotionInvalid>()
+            for (inv in promoInvalid) {
+                warnings.add(inv.reason.explanationPt)
+            }
+        }
+        warnings.addAll(publicRisks)
+
+        return ActionPreviewDetail(
+            slotLabel = slotLabel,
+            verb = action.verb,
+            summaryPt = failed?.reason?.explanationPt ?: executed?.summaryPt ?: prePreview.summaryPt,
+            predictedDamage = if (failed == null) prePreview.predictedDamage else null,
+            modifierBreakdownPt = prePreview.breakdownPt,
+            warningsPt = warnings,
+            isValidInPreview = failed == null,
+            resolvedRank = if (failed == null) executed?.resolvedRank else null
         )
     }
 
@@ -804,19 +834,7 @@ object GameEngine {
         ownPlan: HeroTurnPlan,
         stopBeforePaidSlot: Int,
         config: RulesetConfig = RulesetCatalogue.configFor(state)
-    ): CombatState {
-        var sim = state.copy()
-        val dummyEvents = mutableListOf<CombatDomainEvent>()
-        val freeMove = ownPlan.freeMove
-        if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
-            sim = executeSingleAction(sim, ownPlan.heroId, "M", freeMove, dummyEvents, config, isPreviewSimulation = true)
-        }
-        val paid = ownPlan.normalizedPaidActions()
-        for (i in 0 until minOf(stopBeforePaidSlot, paid.size)) {
-            sim = executeSingleAction(sim, ownPlan.heroId, (i + 1).toString(), paid[i], dummyEvents, config, isPreviewSimulation = true)
-        }
-        return sim
-    }
+    ): CombatState = walkOwnPlan(state, ownPlan, config, paidSlotsToRun = stopBeforePaidSlot)
 
     /**
      * Resolves a full turn interleaving Initiative and Partner actions per GDD §7.1.
@@ -840,54 +858,7 @@ object GameEngine {
         }
 
         val events = mutableListOf<CombatDomainEvent>()
-        var currentState = state.copy(
-            planRhen = planRhen.copy(isConfirmed = true),
-            planIlsa = planIlsa.copy(isConfirmed = true),
-            eloResolvedThisTurn = false,
-            inspirationResolvedBy = emptySet(),
-            ultimatesResolvedThisTurn = 0,
-            anyHeroLostHpThisTurn = false
-        )
-
-        val firstHero = currentState.initiative
-        val secondHero = firstHero.partner()
-
-        // Step 4a: Resolve Free Move M of Initiative, then M of Partner
-        for (heroId in listOf(firstHero, secondHero)) {
-            if (currentState.phase != CombatPhase.PLANNING) break
-            val plan = currentState.planFor(heroId)
-            val freeMove = plan.freeMove
-            if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
-                currentState = executeSingleAction(
-                    state = currentState,
-                    heroId = heroId,
-                    slotLabel = "M",
-                    action = freeMove,
-                    eventsOut = events,
-                    config = config,
-                    isPreviewSimulation = false
-                )
-            }
-        }
-
-        // Step 4b: Resolve Paid Actions 1/1, 2/2, 3/3 (Initiative first, then Partner)
-        for (slotIdx in 0..2) {
-            val slotLabel = (slotIdx + 1).toString()
-            for (heroId in listOf(firstHero, secondHero)) {
-                if (currentState.phase != CombatPhase.PLANNING) break
-                val plan = currentState.planFor(heroId)
-                val paidAction = plan.normalizedPaidActions()[slotIdx]
-                currentState = executeSingleAction(
-                    state = currentState,
-                    heroId = heroId,
-                    slotLabel = slotLabel,
-                    action = paidAction,
-                    eventsOut = events,
-                    config = config,
-                    isPreviewSimulation = false
-                )
-            }
-        }
+        var currentState = resolveHeroActions(state, planRhen, planIlsa, events, config)
 
         // Step 6: Living enemies act left to right
         if (currentState.phase == CombatPhase.PLANNING) {
@@ -937,6 +908,68 @@ object GameEngine {
             contributionSummary = TurnPlaybackBuilder.buildContributionSummary(events),
             presentationStartState = state.copy(planRhen = planRhen, planIlsa = planIlsa)
         )
+    }
+
+    /**
+     * The hero phase of [resolveTurn] (GDD §7.1 steps 4a and 4b): the plans confirmed in the state, then the free moves M, then the
+     * paid actions 1/1, 2/2, 3/3, Initiative first. Stops at the end of the combat. Extracted from [resolveTurn] without any change
+     * (L1-2, rodada 2), so the parity test of [planOutcome] reads the resolution's own hero phase, before the enemies act.
+     */
+    internal fun resolveHeroActions(
+        state: CombatState,
+        planRhen: HeroTurnPlan,
+        planIlsa: HeroTurnPlan,
+        events: MutableList<CombatDomainEvent>,
+        config: RulesetConfig
+    ): CombatState {
+        var currentState = state.copy(
+            planRhen = planRhen.copy(isConfirmed = true),
+            planIlsa = planIlsa.copy(isConfirmed = true),
+            eloResolvedThisTurn = false,
+            inspirationResolvedBy = emptySet(),
+            ultimatesResolvedThisTurn = 0,
+            anyHeroLostHpThisTurn = false
+        )
+        val firstHero = currentState.initiative
+        val secondHero = firstHero.partner()
+
+        // Step 4a: Resolve Free Move M of Initiative, then M of Partner
+        for (heroId in listOf(firstHero, secondHero)) {
+            if (currentState.phase != CombatPhase.PLANNING) break
+            val plan = currentState.planFor(heroId)
+            val freeMove = plan.freeMove
+            if (freeMove != null && freeMove.verb == ActionVerb.FREE_MOVE) {
+                currentState = executeSingleAction(
+                    state = currentState,
+                    heroId = heroId,
+                    slotLabel = "M",
+                    action = freeMove,
+                    eventsOut = events,
+                    config = config,
+                    isPreviewSimulation = false
+                )
+            }
+        }
+
+        // Step 4b: Resolve Paid Actions 1/1, 2/2, 3/3 (Initiative first, then Partner)
+        for (slotIdx in 0..2) {
+            val slotLabel = (slotIdx + 1).toString()
+            for (heroId in listOf(firstHero, secondHero)) {
+                if (currentState.phase != CombatPhase.PLANNING) break
+                val plan = currentState.planFor(heroId)
+                val paidAction = plan.normalizedPaidActions()[slotIdx]
+                currentState = executeSingleAction(
+                    state = currentState,
+                    heroId = heroId,
+                    slotLabel = slotLabel,
+                    action = paidAction,
+                    eventsOut = events,
+                    config = config,
+                    isPreviewSimulation = false
+                )
+            }
+        }
+        return currentState
     }
 
     /**
@@ -2048,43 +2081,7 @@ object GameEngine {
         val nextTurnIsOverload = currentState.overloadThisTurn
 
         // 3. Apply +1 Charge to living bosses/elites & reveal next intention (§7.1 step 7, §9.2)
-        var rng = currentState.rng
-        val nextEnemies = currentState.enemies.map { enemy ->
-            if (!enemy.isAlive) {
-                enemy
-            } else {
-                var e = enemy
-                if (e.kind.isBossOrElite) {
-                    val oldCharge = e.charge
-                    val newCharge = minOf(3, oldCharge + 1)
-                    if (newCharge != oldCharge) {
-                        eventsOut.add(
-                            CombatDomainEvent.BossChargeChanged(
-                                enemyId = e.instanceId,
-                                enemyNamePt = e.kind.displayName,
-                                oldCharge = oldCharge,
-                                newCharge = newCharge,
-                                specialMitigationPoints = 0,
-                                reasonPt = "+1 de Carga de fim de turno"
-                            )
-                        )
-                    }
-                    e = e.copy(charge = newCharge)
-                }
-                val (revealed, nextRng) = EnemyRules.revealNextIntention(
-                    enemy = e,
-                    rhen = currentState.rhen,
-                    ilsa = currentState.ilsa,
-                    initiative = nextInitiative,
-                    turnNumber = nextTurnNumber,
-                    rng = rng,
-                    config = config
-                )
-                rng = nextRng
-                OverloadRules.withIntentionTwist(revealed, nextTurnIsOverload, config)
-            }
-        }
-        currentState = DuoBreakRules.announce(currentState.enemies, currentState.copy(rng = rng, enemies = nextEnemies), config)
+        currentState = EnemyRules.chargeAndRevealForNewTurn(currentState, nextTurnIsOverload, eventsOut, config)
 
         // 4. Start of Next Turn (§7.1 step 1):
         eventsOut.add(CombatDomainEvent.TurnStarted(nextTurnNumber, nextInitiative))

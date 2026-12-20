@@ -1,5 +1,6 @@
 package br.com.ressonancia.prototype.ui
 
+import br.com.ressonancia.core.model.PartnerPublicState
 import br.com.ressonancia.core.model.PingType
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.rules.ContextualHelpTopic
@@ -26,6 +27,25 @@ internal val PingType.coopHint: String
         PingType.HEAL -> "Ainda não há cartas de cura nesta aventura."
         PingType.BREAK -> description
     }
+
+/**
+ * L1-3 (UX-3): the partner's public signals as short lines ("Vou atacar", "Pede Elo na ação 2"). Only what [PartnerPublicState] already
+ * shows; the partner's secret plan is never read. Empty when the partner has not signalled anything.
+ */
+internal fun partnerSignalLinesPt(partner: PartnerPublicState): List<String> = buildList {
+    partner.pings.forEach { add(it.coopLabel) }
+    partner.promotionRequest?.let { add("Pede Elo na ação ${it.actionSlotNumber}") }
+}
+
+/** The chip by the partner's portrait: the first signal and how many more; TalkBack reads all of them. */
+internal data class PartnerSignalChipPt(val shortPt: String, val spokenPt: String)
+
+internal fun partnerSignalChipPt(partner: PartnerPublicState): PartnerSignalChipPt? {
+    val lines = partnerSignalLinesPt(partner)
+    if (lines.isEmpty()) return null
+    val more = if (lines.size > 1) " +${lines.size - 1}" else ""
+    return PartnerSignalChipPt(lines.first() + more, "${partner.heroId.displayName} sinalizou: ${lines.joinToString(", ")}")
+}
 
 /** [bridgeNamePt]: the Ponte the pair plays in this fight (the Ponte topic is titled by it); null keeps the catalogue title. */
 internal fun ContextualHelpTopic.coopTitle(bridgeNamePt: String? = null): String =

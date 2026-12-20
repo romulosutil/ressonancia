@@ -297,8 +297,142 @@ object TelemetryRecorder {
             appendLine("## $BOT_DECISIONS_SECTION_TITLE_PT")
             for (trace in report.botDecisions) appendLine("- ${trace.linePt()}")
         }
+        // L1-4: só o relatório exportado com o registro de produto tem esta seção; os outros ficam com o texto de hoje.
+        report.productTelemetry?.let {
+            appendLine()
+            appendLine("## $PRODUCT_SECTION_TITLE_PT")
+            append(summarizeProductPt(it))
+        }
     }
 
     /** B8.12: título da seção do rastro das decisões do bot no Markdown do relatório. */
     const val BOT_DECISIONS_SECTION_TITLE_PT = "Decisões do bot"
+
+    // --- L1-4 (MOB-1 ≡ PR-1): ritmo e retenção locais. Só leitura do registro de produto; nada aqui alimenta regra, RNG, bot ou prévia. ---
+
+    const val PRODUCT_SECTION_TITLE_PT = "Ritmo e retenção (registro local deste aparelho)"
+
+    /**
+     * Retorno clássico no dia N: RETURNED se houve sessão no dia [firstDay] + [n]; PENDING enquanto esse dia não terminou ([today] ≤
+     * firstDay + n) ou sem primeira abertura; NOT_RETURNED depois. Dias são epoch days locais, calculados por quem grava.
+     */
+    fun retentionMark(firstDay: Long?, activeDays: Collection<Long>, today: Long, n: Int): RetentionMark = when {
+        firstDay == null -> RetentionMark.PENDING
+        (firstDay + n) in activeDays -> RetentionMark.RETURNED
+        today <= firstDay + n -> RetentionMark.PENDING
+        else -> RetentionMark.NOT_RETURNED
+    }
+
+    fun isoDateOf(epochDay: Long): String = java.time.LocalDate.ofEpochDay(epochDay).toString()
+
+    private fun medianOf(values: List<Long>): Long? {
+        if (values.isEmpty()) return null
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
+    }
+
+    /** "ato 2 · COMBAT" (jornada) ou "portao_de_cinzas · COMBAT" (aventura clássica). */
+    fun abandonPointOf(journey: ProductJourneyRecord): String = "${journey.stage} · ${journey.lastScreen}"
+
+    /**
+     * Resumo de [log] em [nowEpochMs] ([today]: o epoch day local de agora). Jornada STARTED sem atividade há
+     * [ProductTelemetryCatalogue.INACTIVE_ABANDON_MS] conta como abandonada (inativa) no ponto em que parou; o registro não muda.
+     */
+    fun summarizeProduct(log: ProductTelemetryLog, nowEpochMs: Long, today: Long): ProductTelemetrySummary {
+        val activeDays = log.activeDays.toSortedSet()
+        val marks = ProductTelemetryCatalogue.RETENTION_DAYS.associateWith { retentionMark(log.firstOpenDay, activeDays, today, it) }
+        val inactive = log.journeys.filter {
+            it.status == ProductJourneyStatus.STARTED && nowEpochMs - it.lastActivityEpochMs >= ProductTelemetryCatalogue.INACTIVE_ABANDON_MS
+        }
+        val abandoned = log.journeys.filter { it.status == ProductJourneyStatus.ABANDONED }
+        val turns = log.fights.flatMap { it.turns }
+        // O tempo de tela medido pelo registro; sem ele (turno retomado depois de fechar o app), a soma do relatório.
+        val planning = turns.mapNotNull { t ->
+            t.planningWallMs ?: listOfNotNull(t.rhenPlanningMs, t.ilsaPlanningMs).takeIf { it.isNotEmpty() }?.sum()
+        }
+        val replays = turns.filter { it.replayWallMs != null }
+        val skipped = replays.count { it.replaySkipped }
+        val passWaits = log.journeys.flatMap { it.devicePassWaitsMs }
+        return ProductTelemetrySummary(
+            computedAtEpochMs = nowEpochMs,
+            firstOpenDate = log.firstOpenDay?.let(::isoDateOf),
+            activeDates = activeDays.map(::isoDateOf),
+            sessionCount = log.sessionCount,
+            medianSessionMs = medianOf(log.sessions.map { it.foregroundMs }),
+            totalForegroundMs = log.sessions.sumOf { it.foregroundMs },
+            d1 = marks.getValue(1),
+            d3 = marks.getValue(3),
+            d7 = marks.getValue(7),
+            journeysStarted = log.journeys.size,
+            journeysCompleted = log.journeys.count { it.status == ProductJourneyStatus.COMPLETED },
+            journeysAbandoned = abandoned.size,
+            journeysInactive24h = inactive.size,
+            journeysInProgress = log.journeys.count { it.status == ProductJourneyStatus.STARTED } - inactive.size,
+            abandonedAt = (abandoned + inactive).groupingBy(::abandonPointOf).eachCount().toSortedMap(),
+            journeysByMode = log.journeys.groupingBy { it.mode.name }.eachCount().toSortedMap(),
+            fightsStarted = log.fights.size,
+            fightsWon = log.fights.count { it.outcome == ProductFightOutcome.VICTORY },
+            fightsLost = log.fights.count { it.outcome == ProductFightOutcome.DEFEAT },
+            fightsAbandoned = log.fights.count { it.outcome == ProductFightOutcome.ABANDONED },
+            turnsMeasured = turns.size,
+            medianPlanningMs = medianOf(planning),
+            replaysMeasured = replays.size,
+            replaysSkipped = skipped,
+            replaySkipRatePct = if (replays.isEmpty()) null else skipped * 100 / replays.size,
+            medianReplayWallMs = medianOf(replays.mapNotNull { it.replayWallMs }),
+            devicePasses = passWaits.size,
+            medianDevicePassWaitMs = medianOf(passWaits),
+            log = exportWindowOf(log),
+            rawSessionsOmitted = maxOf(0, log.sessions.size - ProductTelemetryCatalogue.EXPORT_MAX_SESSIONS),
+            rawJourneysOmitted = maxOf(0, log.journeys.size - ProductTelemetryCatalogue.EXPORT_MAX_JOURNEYS),
+            rawFightsOmitted = maxOf(0, log.fights.size - ProductTelemetryCatalogue.EXPORT_MAX_FIGHTS)
+        )
+    }
+
+    /**
+     * C-1: o registro bruto que vai no texto exportado: as sessões, jornadas e lutas mais recentes, e os turnos e esperas mais recentes de
+     * cada uma, nos tetos de [ProductTelemetryCatalogue] (EXPORT_*). Mantém o texto compartilhado limitado mesmo com o arquivo cheio.
+     */
+    fun exportWindowOf(log: ProductTelemetryLog): ProductTelemetryLog = log.copy(
+        sessions = log.sessions.takeLast(ProductTelemetryCatalogue.EXPORT_MAX_SESSIONS),
+        journeys = log.journeys.takeLast(ProductTelemetryCatalogue.EXPORT_MAX_JOURNEYS).map {
+            it.copy(devicePassWaitsMs = it.devicePassWaitsMs.takeLast(ProductTelemetryCatalogue.EXPORT_MAX_PASS_WAITS_PER_JOURNEY))
+        },
+        fights = log.fights.takeLast(ProductTelemetryCatalogue.EXPORT_MAX_FIGHTS).map {
+            it.copy(turns = it.turns.takeLast(ProductTelemetryCatalogue.EXPORT_MAX_TURNS_PER_FIGHT))
+        }
+    )
+
+    private fun secondsPt(ms: Long?): String = if (ms == null) "—" else "%.1f s".format(java.util.Locale.ROOT, ms / 1000.0)
+
+    private fun markPt(mark: RetentionMark): String = when (mark) {
+        RetentionMark.RETURNED -> "voltou"
+        RetentionMark.NOT_RETURNED -> "não voltou"
+        RetentionMark.PENDING -> "pendente"
+    }
+
+    /** Seção Markdown de [summary] (só aparece no relatório exportado que a recebeu). */
+    fun summarizeProductPt(summary: ProductTelemetrySummary): String = buildString {
+        appendLine("- **Primeira abertura:** ${summary.firstOpenDate ?: "—"} · **Dias ativos:** ${summary.activeDates.size} (${summary.activeDates.joinToString(", ").ifEmpty { "—" }})")
+        appendLine("- **Retorno:** D1 ${markPt(summary.d1)} · D3 ${markPt(summary.d3)} · D7 ${markPt(summary.d7)}")
+        appendLine("- **Sessões:** ${summary.sessionCount} · mediana ${secondsPt(summary.medianSessionMs)} · total ${secondsPt(summary.totalForegroundMs)}")
+        appendLine("- **Jornadas:** ${summary.journeysStarted} iniciadas · ${summary.journeysCompleted} concluídas · ${summary.journeysAbandoned} substituídas · ${summary.journeysInactive24h} paradas há 24 h ou mais · ${summary.journeysInProgress} em curso")
+        if (summary.abandonedAt.isNotEmpty()) {
+            appendLine("- **Onde pararam:** ${summary.abandonedAt.entries.joinToString(" · ") { "${it.key}: ${it.value}" }}")
+        }
+        if (summary.journeysByMode.isNotEmpty()) {
+            appendLine("- **Modo:** ${summary.journeysByMode.entries.joinToString(" · ") { (mode, n) -> "${runCatching { GameMode.valueOf(mode).displayName }.getOrDefault(mode)}: $n" }}")
+        }
+        appendLine("- **Lutas:** ${summary.fightsStarted} · ${summary.fightsWon} vitórias · ${summary.fightsLost} derrotas · ${summary.fightsAbandoned} abandonadas")
+        appendLine("- **Turnos:** ${summary.turnsMeasured} · planejamento mediano ${secondsPt(summary.medianPlanningMs)}")
+        appendLine("- **Reprodução:** ${summary.replaysMeasured} medidas · mediana ${secondsPt(summary.medianReplayWallMs)} · puladas ${summary.replaysSkipped}" +
+            (summary.replaySkipRatePct?.let { " ($it%)" } ?: ""))
+        if (summary.devicePasses > 0) {
+            appendLine("- **Passes do aparelho (dupla):** ${summary.devicePasses} · espera mediana ${secondsPt(summary.medianDevicePassWaitMs)}")
+        }
+        if (summary.rawFightsOmitted + summary.rawJourneysOmitted + summary.rawSessionsOmitted > 0) {
+            appendLine("- **Registro bruto no JSON:** só os mais recentes (fora: ${summary.rawFightsOmitted} lutas, ${summary.rawJourneysOmitted} jornadas, ${summary.rawSessionsOmitted} sessões)")
+        }
+    }
 }

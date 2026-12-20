@@ -4,6 +4,7 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.AdventureState
 import br.com.ressonancia.core.model.TurnResolutionResult
 import br.com.ressonancia.core.replay.PlaytestReport
+import br.com.ressonancia.core.replay.ProductTelemetryLog
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -262,6 +263,50 @@ open class SaveRepository(
         return runCatching {
             json.decodeFromString<PlaytestReport>(reportFile.readText(Charsets.UTF_8))
         }.getOrNull()
+    }
+
+    // --- L1-4: registro de produto (ritmo e retenção) num arquivo próprio, fora do save da jornada ---
+
+    private val productLogFile: File
+        get() = File(storageDir, PRODUCT_LOG_FILE_NAME)
+
+    private val productLogTempFile: File
+        get() = File(storageDir, "$PRODUCT_LOG_FILE_NAME.tmp")
+
+    /** Trava própria: a gravação em segundo plano do registro nunca espera (nem faz esperar) o save da jornada. */
+    private val productLogLock = Any()
+
+    /**
+     * Grava o registro de produto (temporário + fsync + troca atômica). Não passa pelos injetores de falha do save: é medição, não estado
+     * do jogo, e uma falha aqui só perde a medição.
+     */
+    fun saveProductLogAtomic(log: ProductTelemetryLog): Result<Unit> = synchronized(productLogLock) {
+        runCatching {
+            if (!storageDir.exists() && !storageDir.mkdirs()) {
+                throw IOException("Não foi possível criar o diretório do registro de produto: $storageDir")
+            }
+            FileOutputStream(productLogTempFile).use { fos ->
+                fos.write(json.encodeToString(log).toByteArray(Charsets.UTF_8))
+                fos.flush()
+                fos.fd.sync()
+            }
+            // Files.move direto (não o replaceFileAtomically aberto a testes de falha do save).
+            Files.move(productLogTempFile.toPath(), productLogFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            Unit
+        }.onFailure {
+            if (productLogTempFile.isFile) runCatching { productLogTempFile.delete() }
+        }
+    }
+
+    /** O registro de produto, ou null se não existe ou não pôde ser lido (um arquivo ilegível nunca derruba o jogo). */
+    fun loadProductLogOrNull(): ProductTelemetryLog? = synchronized(productLogLock) {
+        if (!productLogFile.isFile) null
+        else runCatching { json.decodeFromString<ProductTelemetryLog>(productLogFile.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    companion object {
+        /** L1-4: o arquivo do registro de produto, ao lado do save e das preferências (nunca dentro do save). */
+        const val PRODUCT_LOG_FILE_NAME = "ressonancia_product_log_v1.json"
     }
 
     /** Profile survives a new adventure and can be read even when combat rules changed. */
