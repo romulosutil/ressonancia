@@ -80,7 +80,7 @@ internal fun prologueSlidesFor(eraId: String): List<PrologueSlide> =
             ),
             PrologueSlide(
                 titlePt = "Duas Faíscas, Um Só Elo",
-                bodyPt = "Rhen forja na brasa e provoca os golpes mais pesados; Ilsa tece o gelo, protege a dupla e fortalece cartas. Cada combo alimenta o Supremo dos dois.",
+                bodyPt = "Rhen forja na brasa e provoca os golpes mais pesados; Ilsa tece o gelo, protege a dupla e fortalece cartas. Cada um acende o próprio Supremo ao fundir cartas.",
                 backdropRes = R.drawable.bg_ato2_estrada_brasas
             ),
             PrologueSlide(

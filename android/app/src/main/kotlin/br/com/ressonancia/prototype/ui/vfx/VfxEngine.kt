@@ -76,6 +76,26 @@ internal object VfxEngine {
         )
     }
 
+    /**
+     * DS-2 item 3: a Centelha ganha numa fusão não tem quadro próprio no replay (o `SparkGained` não fica em destaque). O mote dourado
+     * pega carona no quadro da fusão que a gerou: quadro em destaque `HandMerged` → herói que recebeu a Centelha logo depois dele (antes
+     * do próximo quadro em destaque). Só leitura dos quadros confirmados.
+     */
+    fun sparkMoteCarriers(frames: List<BattleFrame>): Map<Int, HeroId> {
+        val out = linkedMapOf<Int, HeroId>()
+        var carrier: BattleFrame? = null
+        for (frame in frames) {
+            if (frame.isFeatured) {
+                carrier = frame.takeIf { it.event is CombatDomainEvent.HandMerged }
+                continue
+            }
+            val spark = frame.event as? CombatDomainEvent.SparkGained ?: continue
+            val merge = carrier ?: continue
+            if (merge.index !in out) out[merge.index] = spark.heroId
+        }
+        return out
+    }
+
     private val iceAttacks = setOf(
         CardAbilityId.PRISAO_CRISTAL, CardAbilityId.LANCA_DE_CRISTAL, CardAbilityId.NEVASCA_FINA,
         CardAbilityId.AGULHA_DE_CRISTAL, CardAbilityId.GAIOLA_DE_PRISMAS, CardAbilityId.NEVASCA_DE_DIAMANTES

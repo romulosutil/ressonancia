@@ -6,7 +6,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +34,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -84,6 +89,10 @@ fun CombatScreen(
     sceneActive: Boolean = true
 ) {
     val actions = remember(viewModel) { LocalCombatActions(viewModel) }
+    // MOB-2 (debug key "Bot avisa antes"): each local planning phase starts with the solo bot's announcement in its open plan. No-op with
+    // the key off (or in release), outside the solo and outside planning.
+    val combatKey = uiState.adventure?.activeCombat?.let { listOf(it.combatId, it.attemptId, it.turnNumber, it.phase) }
+    LaunchedEffect(combatKey, uiState.botAnnouncesFirst) { viewModel.syncSoloBotAnnouncement() }
     CombatScreen(uiState, actions, onPlaySoundCue, sceneActive = sceneActive, onEnemyEntranceShown = viewModel::consumeEnemyEntrance)
 }
 
@@ -146,7 +155,10 @@ fun CombatScreen(
                         sharedBackdrop = true,
                         dioramaPlanOverride = dioramaPlan,
                         onBackdropCamera = { backdropCamera.value = it },
-                        playbackActive = isInteractive
+                        playbackActive = isInteractive,
+                        botChangedPlanPt = turnResolution.resultId.takeIf {
+                            remote == null && adventure.mode == GameMode.SOLO_BOT && it == visibleState.botChangedPlanResultId
+                        }?.let { botChangedPlanPt(adventure.humanHero.partner().displayName, kept = false) }
                     )
                 } else {
                     CombatPlanningScreen(visibleState, viewModel, onPlaySoundCue, remote, onEnemyEntranceShown,
@@ -367,6 +379,12 @@ private fun CombatPlanningScreen(
     val enemyTargetOutcomes = remember(aimingOptions, aimableEnemyIds) { enemyTargetOutcomesPt(aimingOptions, aimableEnemyIds) }
     // The enemy chosen for the selected card when one tap could not decide the play (the quick summary then reads that target).
     var aimedEnemy by remember(combat.turnNumber, activeHeroId) { mutableStateOf<Pair<String, String>?>(null) }
+    // A-6 (R2): the remembered target belongs to one selection. Changing or clearing the selected card forgets it, so a card picked
+    // again by a plain tap never shows the old target's number.
+    LaunchedEffect(selectedPhysicalCardId) { aimedEnemy = aimedEnemyForSelection(aimedEnemy, selectedPhysicalCardId) }
+    // R-14: the Supremo seals that already played their lighting, by hero and turn ([ultimateSealPlayKey]). Kept above the bar (which
+    // leaves the tree while a hero is fallen) and saved, so switching heroes in a local duo does not light the seal again.
+    var playedUltimateSeals by rememberSaveable { mutableStateOf(listOf<String>()) }
 
     // 1. In Local Duo mode, if awaitingPassDeviceScreen is true and combat is in PLANNING, show PassDeviceScreen
     if (adventure.mode == GameMode.LOCAL_DUO &&
@@ -520,7 +538,25 @@ private fun CombatPlanningScreen(
 
     val arenaMotionRunning = sceneActive && !showLastTurnHistoryModal && !showCombatOptionsModal && !showFullCardDetails &&
         !showPlanReviewModal && !showUltimateModal && !showGameplayGuide && !showPartnerPanelExpanded && !showPingsModal
-    Box(Modifier.fillMaxSize()) {
+    // UX-4: right after the replay of a normal turn, the strip of what that turn did (TurnSummary, local only). The next touch anywhere
+    // hides it (observed, never consumed, so that touch still does what it does); a tap on the strip opens "Rever último turno".
+    val lastTurn = uiState.lastCompletedTurnResult
+    // MOB-2 / R4-2: the solo bot that broke its announcement gets a discreet "Ilsa mudou de plano" at the end of the strip.
+    val botChangedPlan = lastTurn?.resultId?.takeIf { it == uiState.botChangedPlanResultId && adventure.mode == GameMode.SOLO_BOT }
+        ?.let { botChangedPlanPt(adventure.humanHero.partner().displayName, kept = false) }
+    val summaryStrip = remember(lastTurn?.resultId, remote == null, botChangedPlan) {
+        lastTurn?.takeIf { remote == null && it.nextState.phase == CombatPhase.PLANNING }?.let { turnSummaryStripPt(it, botChangedPlan) }
+    }
+    var dismissedSummaryId by rememberSaveable(combat.combatId) { mutableStateOf<String?>(null) }
+    val showSummaryStrip = summaryStrip != null && lastTurn != null && sceneActive && lastTurn.resultId != dismissedSummaryId &&
+        lastTurn.nextState.combatId == combat.combatId && lastTurn.nextState.turnNumber == combat.turnNumber
+    Box(Modifier.fillMaxSize().then(if (showSummaryStrip) Modifier.pointerInput(lastTurn?.resultId) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            waitForUpOrCancellation(PointerEventPass.Initial)
+            dismissedSummaryId = lastTurn?.resultId
+        }
+    } else Modifier)) {
         // Subtle top and bottom gradient overlays for text readability (§7)
         Box(
             modifier = Modifier
@@ -620,7 +656,10 @@ private fun CombatPlanningScreen(
                     },
                     selectableEnemyIds = aimableEnemyIds,
                     enemyTargetOutcomes = enemyTargetOutcomes,
-                    partnerSignal = remember(partnerPublic) { partnerSignalChipPt(partnerPublic) },
+                    // MOB-2 (debug key): in the solo, the bot's signals were announced before the player planned, and the bot keeps them.
+                    partnerSignal = remember(partnerPublic, adventure.mode) {
+                        if (adventure.mode == GameMode.SOLO_BOT && remote == null) botAnnouncementChipPt(partnerPublic) else partnerSignalChipPt(partnerPublic)
+                    },
                     enemyPlanFields = enemyPlanFields,
                     forecastLines = forecastLines,
                     heroThreats = heroThreats,
@@ -871,6 +910,11 @@ private fun CombatPlanningScreen(
                     reducedMotion = reduced,
                     motionRunning = arenaMotionRunning,
                     partnerUltimateReady = bothReady,
+                    ultimateSealAlreadyLit = ultimateSealPlayKey(activeHero.heroId, combat.turnNumber) in playedUltimateSeals,
+                    onUltimateSealLit = {
+                        val played = ultimateSealPlayKey(activeHero.heroId, combat.turnNumber)
+                        if (played !in playedUltimateSeals) playedUltimateSeals = playedUltimateSeals + played
+                    },
                     choosingPlacement = movePlacement != null || targetSlot != null || selectedPhysicalCardId != null,
                     currentPlan = currentPlan,
                     onUltimateClick = {
@@ -888,6 +932,17 @@ private fun CombatPlanningScreen(
                 )
             }
         }
+
+        if (showSummaryStrip && summaryStrip != null && lastTurn != null) TurnSummaryStrip(
+            stripPt = summaryStrip,
+            turnNumber = lastTurn.turnNumber,
+            onOpenReview = {
+                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                dismissedSummaryId = lastTurn.resultId
+                showLastTurnHistoryModal = true
+            },
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp, start = 16.dp, end = 16.dp).zIndex(100f)
+        )
 
         // The original card stays in its logical hand position while this visual copy follows
         // the finger above every HUD layer. The engine is only called after a legal drop.
@@ -1005,7 +1060,9 @@ private fun CombatPlanningScreen(
         if (showPartnerPanelExpanded) Dialog(onDismissRequest = { showPartnerPanelExpanded = false }) {
             ExcludeDialogFromScrollCapture()
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                PartnerPublicHandPanel(partnerPublic, rules) { showPartnerPanelExpanded = false }
+                PartnerPublicHandPanel(partnerPublic, rules, botAnnounced = adventure.mode == GameMode.SOLO_BOT && remote == null) {
+                    showPartnerPanelExpanded = false
+                }
                 if (uiState.lastCompletedTurnResult != null) TextButton(onClick = {
                     showPartnerPanelExpanded = false
                     showLastTurnHistoryModal = true
@@ -1132,13 +1189,19 @@ private fun CombatPlanningScreen(
         // 4. Pings & Communication Modal
         if (showPingsModal) {
             PingsSelectionModal(
-                pings = offeredPings(combat),
+                // CG-6: "Curar" stays out of the screen while no card of this ruleset heals (the PingType keeps the value).
+                pings = visibleCoopPings(offeredPings(combat), rules, currentPlan.pings),
                 currentPlan = currentPlan,
                 onTogglePing = {
                     onPlaySoundCue(PlaybackSoundCue.SELECT)
                     viewModel.togglePing(it)
                 },
-                onDismiss = { showPingsModal = false }
+                onDismiss = { showPingsModal = false },
+                // R4-3: with the solo bot's announcement on screen, the Ponte hint agrees with its chip.
+                hintFor = { ping ->
+                    if (adventure.mode == GameMode.SOLO_BOT && remote == null) coopHintPt(ping, partnerPublic.pings, partnerHeroId.displayName)
+                    else ping.coopHint
+                }
             )
         }
 
@@ -1389,6 +1452,8 @@ private fun EnemiesHudSection(
 private fun PartnerPublicHandPanel(
     partnerPublic: PartnerPublicState,
     rules: RulesetConfig,
+    /** MOB-2: the partner is the solo bot, whose signals are an announcement ("Ilsa pretende: …"), not the duo's requests. */
+    botAnnounced: Boolean = false,
     onClose: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
@@ -1420,9 +1485,10 @@ private fun PartnerPublicHandPanel(
             }
             Text("Combine pelos tipos e ranks. As cartas se revelam quando entram em jogo.",
                 color = world.text, fontSize = 12.sp)
-            partnerPublic.pings.forEach { ping ->
-                Text("${partnerPublic.heroId.displayName}: ${ping.coopLabel}",
-                    color = world.accent, fontSize = 12.sp)
+            val signalLines = if (botAnnounced) botAnnouncementLinesPt(partnerPublic)
+                else partnerPublic.pings.map { "${partnerPublic.heroId.displayName}: ${it.coopLabel}" }
+            signalLines.forEach { line ->
+                Text(line, color = world.accent, fontSize = 12.sp)
             }
             partnerPublic.promotionRequest?.let { req ->
                 Text("${partnerPublic.heroId.displayName} pede Elo na ação ${req.actionSlotNumber} para ${req.targetPhysicalCardIds.size} ${if (req.targetPhysicalCardIds.size == 1) "carta" else "cartas"}. Combine o momento do apoio!",
@@ -1483,6 +1549,8 @@ private fun BottomCombatActionBar(
     reducedMotion: Boolean = false,
     motionRunning: Boolean = true,
     partnerUltimateReady: Boolean = false,
+    ultimateSealAlreadyLit: Boolean = false,
+    onUltimateSealLit: () -> Unit = {},
     interactionEnabled: Boolean = true,
     waitingLabel: String? = null
 ) {
@@ -1493,26 +1561,33 @@ private fun BottomCombatActionBar(
     val fallen = activeHero.isFallen
 
     val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    val ultimateLabel = ultimateButtonLabelPt(activeHero, rules, partnerUltimateReady)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        GameOutlinedButton(onClick = onUltimateClick, enabled = !fallen, contentPadding = PaddingValues(6.dp),
-            border = if (activeHero.sparks >= rules.sparkMeterMax) BorderStroke(2.dp, world.gold) else null,
-            modifier = Modifier.width(96.dp).heightIn(min = 52.dp)
-                .readyGlow(activeHero.sparks >= rules.sparkMeterMax, reducedMotion, world.gold, motionRunning)
-                .semantics {
-                    contentDescription = ultimateStatusPt(activeHero, rules) +
-                        if (partnerUltimateReady) " A dupla também tem o Supremo pronto." else ""
-                }) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                WordSafeText(if (partnerUltimateReady) "Supremos" else "Supremo", color = world.accent,
-                    fontSize = 12.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, style = compactStyle)
-                WordSafeText(when {
-                    uReady && activeHero.ultimateTurnsRemaining == 1 -> "1 turno"
-                    uReady -> "${activeHero.ultimateTurnsRemaining} turnos"
-                    activeHero.sparks >= rules.sparkMeterMax -> "Próx. turno"
-                    else -> "${activeHero.sparks}/${rules.sparkMeterMax}"
-                }, color = world.text, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center, maxLines = 1, style = compactStyle)
+        // DS-2 (2): the painted seal over the button replaces the 1 dp rim; it lights up once, in the turn the Supremo becomes ready.
+        Box(Modifier.width(96.dp)) {
+            GameOutlinedButton(onClick = onUltimateClick, enabled = !fallen, contentPadding = PaddingValues(6.dp),
+                border = if (activeHero.sparks >= rules.sparkMeterMax) BorderStroke(2.dp, world.gold) else null,
+                modifier = Modifier.width(96.dp).heightIn(min = 52.dp).testTag("combat-ultimate")
+                    .semantics {
+                        contentDescription = ultimateStatusPt(activeHero, rules) +
+                            if (partnerUltimateReady) " A dupla também tem o Supremo pronto." else ""
+                    }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    WordSafeText(ultimateLabel.titlePt, color = world.accent,
+                        fontSize = 12.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, style = compactStyle)
+                    if (ultimateLabel.charging) Row(verticalAlignment = Alignment.CenterVertically) {
+                        // DS-2 (4): the six Centelhas in the language of the action pips (upright bars, not the Diamantes' ◆).
+                        ProgressPips(total = rules.sparkMeterMax, filled = activeHero.sparks, color = world.gold, width = 36.dp,
+                            modifier = Modifier.padding(end = 4.dp).testTag("ultimate-progress"))
+                        WordSafeText(ultimateLabel.detailPt, color = world.text, fontSize = 12.sp, lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, style = compactStyle)
+                    } else WordSafeText(ultimateLabel.detailPt, color = world.text, fontSize = 12.sp, lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, style = compactStyle)
+                }
             }
+            UltimateReadySeal(ready = uReady && !fallen, litThisTurn = ultimateLitThisTurn(activeHero, rules),
+                reducedMotion = reducedMotion, motionRunning = motionRunning, tint = world.gold, key = activeHero.heroId,
+                alreadyLit = ultimateSealAlreadyLit, onLit = onUltimateSealLit, modifier = Modifier.matchParentSize())
         }
         TextButton(onClick = onReviewClick, enabled = !fallen, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Revisar plano" }) {
             WordSafeText("Plano", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1532,20 +1607,58 @@ private fun BottomCombatActionBar(
             if (!fallen) {
                 val limit = rules.paidActionsPerTurn
                 val available = (limit - paidCount).coerceIn(0, limit)
-                val pipColor = LocalContentColor.current
                 // Upright bars, not ◆: the diamond is the Diamantes currency (UX-5).
-                Canvas(Modifier.padding(start = 6.dp).width(22.dp).height(12.dp).testTag("action-budget")
-                    .semantics { contentDescription = actionBudgetDescriptionPt(available) }) {
-                    val gap = size.width * .12f
-                    val barWidth = (size.width - gap * (limit - 1)) / limit
-                    repeat(limit) { i ->
-                        drawRoundRect(pipColor.copy(alpha = if (i < available) 1f else .25f),
-                            topLeft = Offset(i * (barWidth + gap), 0f), size = Size(barWidth, size.height),
-                            cornerRadius = CornerRadius(barWidth * .45f))
-                    }
-                }
+                ProgressPips(total = limit, filled = available, color = LocalContentColor.current,
+                    modifier = Modifier.padding(start = 6.dp).testTag("action-budget")
+                        .semantics { contentDescription = actionBudgetDescriptionPt(available) })
             }
         }
+    }
+}
+
+/**
+ * The pips of the action budget (UX-5) and of the Supremo's Centelhas (DS-2 item 4): [total] upright rounded bars, the first [filled]
+ * solid and the rest at 25%. One drawing for both, so the two meters speak the same language. Filled shapes only (no rim, no lines).
+ */
+@Composable
+internal fun ProgressPips(total: Int, filled: Int, color: Color, modifier: Modifier = Modifier, width: Dp = 22.dp) {
+    val count = total.coerceAtLeast(1)
+    val lit = filled.coerceIn(0, count)
+    Canvas(modifier.width(width).height(12.dp)) {
+        val barWidth = progressPipBarWidth(size.width, count)
+        val gap = barWidth * PIP_GAP_TO_BAR
+        repeat(count) { i ->
+            drawRoundRect(color.copy(alpha = if (i < lit) 1f else .25f),
+                topLeft = Offset(i * (barWidth + gap), 0f), size = Size(barWidth, size.height),
+                cornerRadius = CornerRadius(barWidth * .45f))
+        }
+    }
+}
+
+/** Gap / bar of the approved action budget (22 dp, 3 bars, gap 12% of the width): kept for any count so every meter has the same rhythm. */
+private const val PIP_GAP_TO_BAR = .474f
+
+/** Width of one pip so [count] bars and their gaps fill [width] exactly. */
+internal fun progressPipBarWidth(width: Float, count: Int): Float {
+    val n = count.coerceAtLeast(1)
+    return width / (n + PIP_GAP_TO_BAR * (n - 1))
+}
+
+/**
+ * What the Supremo button says (UX-6: the meter is "Centelhas", not "Supremo 0/6"). While charging: "Centelhas" over the pips and "2/6";
+ * full: "Supremo" and "Próx. turno"; ready: "Supremo" and the turns left. "Supremos" when the partner's is ready too.
+ */
+internal data class UltimateButtonLabelPt(val titlePt: String, val detailPt: String, val charging: Boolean)
+
+internal fun ultimateButtonLabelPt(hero: HeroCombatState, rules: RulesetConfig, partnerUltimateReady: Boolean): UltimateButtonLabelPt {
+    val ready = hero.ultimateState == UltimateState.READY
+    val full = hero.sparks >= rules.sparkMeterMax
+    val supremo = if (partnerUltimateReady) "Supremos" else "Supremo"
+    return when {
+        ready && hero.ultimateTurnsRemaining == 1 -> UltimateButtonLabelPt(supremo, "1 turno", false)
+        ready -> UltimateButtonLabelPt(supremo, "${hero.ultimateTurnsRemaining} turnos", false)
+        full -> UltimateButtonLabelPt(supremo, "Próx. turno", false)
+        else -> UltimateButtonLabelPt("Centelhas", "${hero.sparks.coerceAtMost(rules.sparkMeterMax)}/${rules.sparkMeterMax}", true)
     }
 }
 
@@ -1597,7 +1710,8 @@ private fun PingsSelectionModal(
     pings: List<PingType>,
     currentPlan: HeroTurnPlan,
     onTogglePing: (PingType) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    hintFor: (PingType) -> String = { it.coopHint }
 ) {
     val world = LocalWorldVisualTheme.current
     Dialog(onDismissRequest = onDismiss) {
@@ -1619,7 +1733,7 @@ private fun PingsSelectionModal(
                     fontSize = 16.sp
                 )
                 Text(
-                    text = "Mande até 2 sinais para combinar com sua dupla. No solo, o parceiro bot também leva esses sinais em conta. São intenções: escolham as cartas para agir.",
+                    text = coopSignalsIntroPt(),
                     color = world.muted,
                     fontSize = 12.sp
                 )
@@ -1631,12 +1745,12 @@ private fun PingsSelectionModal(
                         label = {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(ping.coopLabel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(ping.coopHint, fontSize = 12.sp, lineHeight = 17.sp,
+                                Text(hintFor(ping), fontSize = 12.sp, lineHeight = 17.sp,
                                     fontWeight = FontWeight.Normal, color = world.muted)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("coop-ping:${ping.name}")
-                            .semantics { contentDescription = "Sinal ${ping.coopLabel}. ${ping.coopHint}" }
+                            .semantics { contentDescription = "Sinal ${ping.coopLabel}. ${hintFor(ping)}" }
                     )
                 }
                 GameButton(

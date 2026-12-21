@@ -344,6 +344,34 @@ internal object UtilityCoordination {
 
     val PING_PRIORITY = listOf(PingType.ULTIMATE_READY, PingType.FREEZE, PingType.BRIDGE, PingType.DEFEND, PingType.ATTACK)
 
+    /**
+     * MOB-2 (bridge-10): the signals that [paid] KEEPS, with no cap and no order, read as [pings] reads a plan except for the Supremo: here
+     * "Supremo pronto" means the plan uses it ("Vai usar o Supremo neste turno"), not only that it is ready. The same reading builds the
+     * announcement and judges whether a plan keeps it, so a promise is always one the bot can tell apart. [playedStacks] holds the stack of
+     * each PLAY at the moment it was played (null for the other slots, and missing entries count as null).
+     */
+    fun keptSignals(paid: List<PlannedAction>, playedStacks: List<HandStack?>, config: RulesetConfig): Set<PingType> {
+        val kept = mutableSetOf<PingType>()
+        for ((idx, act) in paid.withIndex()) {
+            when (act.verb) {
+                ActionVerb.ULTIMATE -> kept.add(PingType.ULTIMATE_READY)
+                ActionVerb.BRIDGE -> kept.add(PingType.BRIDGE)
+                ActionVerb.PLAY -> {
+                    val stack = playedStacks.getOrNull(idx) ?: continue
+                    val ops = ops(stack, config)
+                    if (controls(ops) && act.target is ActionTarget.EnemyTarget) kept.add(PingType.FREEZE)
+                    when (roleOf(stack.cardType, ops)) {
+                        PlayRole.ATTACK -> kept.add(PingType.ATTACK)
+                        PlayRole.DEFEND -> kept.add(PingType.DEFEND)
+                        PlayRole.NONE -> Unit
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return kept
+    }
+
     /** The bridge-7's [PromotionRequest]: Ilsa's first promotion of the plan (or any promoter under R1) (ops with [EffectOp.Promote]). */
     fun promotionRequest(botHeroId: HeroId, paid: List<PlannedAction>, playedStacks: List<HandStack?>, config: RulesetConfig): PromotionRequest? {
         if (!config.inspirationLimitPerHero && botHeroId != HeroId.ILSA) return null

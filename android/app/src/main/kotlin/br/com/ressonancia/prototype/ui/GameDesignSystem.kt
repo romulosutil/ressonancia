@@ -155,7 +155,12 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
      */
     artFromRank: CardRank? = null,
     /** Opacidade da arte do nível atual sobre a de [artFromRank]: 0 = só a anterior, 1 = só a atual. */
-    artBlend: Float = 1f) {
+    artBlend: Float = 1f,
+    /**
+     * DS-5: the face sits in the hand's fan, where only its left strip shows. The painted role icon grows [FAN_ROLE_ICON_SCALE] and hangs
+     * from a small tab in the role's colour (the border keeps the rank's metal). Geometry and touch areas of the fan do not change.
+     */
+    fanStrip: Boolean = false) {
     val theme = LocalWorldVisualTheme.current
     val type = when {
         card.ultimate -> CardType.ULTIMATE
@@ -235,8 +240,15 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
         if (selected) Box(Modifier.fillMaxSize().padding(2.dp).border(2.dp, theme.text, GameShapes.Card)
             .semantics { contentDescription = "Carta selecionada" })
         if (!tiny) {
+            val roleScale = if (fanStrip) FAN_ROLE_ICON_SCALE else 1f
+            // DS-5: the role tab, a small ribbon in the role's colour hanging from the top edge behind the icon (fan only).
+            if (type != null && fanStrip) Box(Modifier.offset(x = cardWidth * .052f)
+                .size(cardWidth * (.138f * roleScale + .028f), cardHeight * (.067f + .092f * roleScale + .014f))
+                .background(theme.role(type).copy(alpha = .86f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                .testTag("card-role-tab:${card.physicalIds.firstOrNull() ?: card.name}"))
             if (type != null) RoleIcon(type, Modifier.offset(x = cardWidth * .066f, y = cardHeight * .067f)
-                .size(cardWidth * .138f, cardHeight * .092f)
+                .size(cardWidth * .138f * roleScale, cardHeight * .092f * roleScale)
                 .testTag("card-role:${card.physicalIds.firstOrNull() ?: card.name}"), theme.text)
             if (!card.ultimate) {
                 CardRankGems(
@@ -259,6 +271,16 @@ internal fun GameCardFace(card: BattleCardVisual, modifier: Modifier = Modifier,
       }
     }
 }
+
+/** DS-5: how much bigger the painted role icon is on the fan's exposed strip (about 20%). */
+internal const val FAN_ROLE_ICON_SCALE = 1.2f
+
+/**
+ * DS-5: a fan card writes its name only when the whole plaque shows (the last card, on top of the others, or the lifted selected one).
+ * A covered card leaves the plaque empty instead of a name cut mid-word: the catalogue has no short name, so the name is omitted there
+ * (the painted role icon and the art identify it; TalkBack still reads the full name).
+ */
+internal fun fanCardShowsTitle(index: Int, count: Int, selected: Boolean): Boolean = selected || index >= count - 1
 
 /** Outer rim tint per rank so Bronze, Silver and Gold are immediately distinguishable on the fan. */
 internal fun rankRimColor(rank: CardRank): Color = when (rank) {

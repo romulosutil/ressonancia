@@ -3,7 +3,12 @@ package br.com.ressonancia.prototype.ui
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.core.rules.EnemyRules
 import br.com.ressonancia.core.rules.PromotionTextPt
+import kotlin.reflect.KClass
+
+/** MOB-5: fração do tempo base que um quadro miúdo do replay usa ([BattleFrame.isMinorBeat]). Ritmo de apresentação, não regra. */
+internal const val MINOR_BEAT_SCALE = 0.5f
 
 /** Uses encounter order so an identical enemy keeps its label after another falls. */
 internal fun combatEnemyLabelsPt(enemies: List<EnemyCombatState>): Map<String, String> =
@@ -79,7 +84,22 @@ internal data class BattleFrame(
         is CombatDomainEvent.ActionExecuted -> ev.verb == ActionVerb.FREE_MOVE || ev.verb == ActionVerb.PAID_MOVE
         else -> false
     }
-    val durationMs: Int get() = when (val ev = event) {
+    /**
+     * MOB-5 (≡ DS-2 parcial): quadro miúdo do replay — movimento na mão, Centelha, Guarda sem carta e fusão. Ele toca a [MINOR_BEAT_SCALE]
+     * do tempo base; acertos, golpes de inimigo, Supremo, Ressonância, Quebra e morte ficam com o tempo base.
+     */
+    val isMinorBeat: Boolean get() = when (val ev = event) {
+        is CombatDomainEvent.HandMerged, is CombatDomainEvent.SparkGained -> true
+        is CombatDomainEvent.GuardGainedByHero -> card == null
+        is CombatDomainEvent.ActionExecuted -> ev.verb == ActionVerb.FREE_MOVE || ev.verb == ActionVerb.PAID_MOVE
+        else -> false
+    }
+
+    /** Tempo do quadro em 1× (ms), já com o corte dos quadros miúdos ([isMinorBeat]). */
+    val durationMs: Int get() = if (isMinorBeat) (baseDurationMs * MINOR_BEAT_SCALE).toInt() else baseDurationMs
+
+    /** Tabela de tempo anterior ao MOB-5 (ms em 1×). Fica como referência do "antes" e para os quadros que não são miúdos. */
+    val baseDurationMs: Int get() = when (val ev = event) {
         is CombatDomainEvent.HandMerged -> 700
         is CombatDomainEvent.DamageDealtToEnemy -> if (ev.isResonance || card?.ultimate == true) 1050 else if (card != null) 900 else 620
         is CombatDomainEvent.DamageDealtToHero -> {
@@ -204,7 +224,9 @@ internal data class BattleFrame(
         is CombatDomainEvent.PackDispersed -> "Sem o Lobo Alfa, ninguém responde ao Chamado."
         is CombatDomainEvent.EnemyBlowBroken -> when {
             ev.isSpecial && ev.wasAlreadyCancelled -> "O golpe já estava cancelado."
-            ev.isSpecial -> "O golpe perde força: -${rules.specialMitigationMaxPoints * rules.specialMitigationPctPerChargeRemoved}% de dano."
+            // FE-5 (1): o corte vem do core; a tela só formata. A projeção deste quadro já leva os pontos do corte ao inimigo.
+            ev.isSpecial -> "O golpe perde força: -${after.enemies.firstOrNull { it.instanceId == ev.enemyId }
+                ?.let { EnemyRules.specialMitigationPct(it, rules) } ?: EnemyRules.maxSpecialMitigationPct(rules)}% de dano."
             ev.dispersedEnemyIds.isNotEmpty() -> "A matilha se dispersa."
             else -> "${ev.enemyNamePt} perde o golpe deste turno."
         }
@@ -402,8 +424,43 @@ internal object CombatPresentation {
             is CombatDomainEvent.DelayedStrikeDetonated -> enemy(ev.targetEnemyId) { e ->
                 e.copy(delayedStrikes = e.delayedStrikes.filterNot { it.effectId == ev.effectId })
             }
-            // DoubleResonanceTriggered is a celebration, not a second damage event.
-            else -> state
+            // FE-2: no `else`. These only celebrate in the projection ([CELEBRATION_ONLY_EVENTS]); the final state comes from the engine
+            // (stateAt). DoubleResonanceTriggered is a celebration, not a second damage event.
+            is CombatDomainEvent.PerkTriggered, is CombatDomainEvent.TurnStarted, is CombatDomainEvent.CalmariaTriggered,
+            is CombatDomainEvent.InspiredExpiredAndMerged, is CombatDomainEvent.DeckReshuffled, is CombatDomainEvent.ActionFailed,
+            is CombatDomainEvent.SparkGainRefused, is CombatDomainEvent.PromotionInvalid, is CombatDomainEvent.GuardReducedByOverload,
+            is CombatDomainEvent.ControlBlockedByResistance, is CombatDomainEvent.DebuffAppliedOrBlockedOnHero,
+            is CombatDomainEvent.DoubleResonanceTriggered, is CombatDomainEvent.CombatEnded, is CombatDomainEvent.BossPhase2Entered,
+            is CombatDomainEvent.MultiHitOverflow -> state
+            // A step without a confirmed event (old saves) projects nothing.
+            null -> state
         }
     }
+
+    /**
+     * FE-2: every [CombatDomainEvent] subtype is classified for [project]. "Muda estado": the projection copies the value the event carries
+     * into the shown state. "Só celebra": the frame plays, the shown state stays, and the engine's final state arrives at the end (stateAt).
+     * `CombatPresentationTest` walks the sealed subtypes and fails when one is missing here; the `when` in [project] has no `else`.
+     */
+    val STATE_CHANGING_EVENTS: Set<KClass<out CombatDomainEvent>> = setOf(
+        CombatDomainEvent.DamageDealtToEnemy::class, CombatDomainEvent.DamageDealtToHero::class,
+        CombatDomainEvent.GuardRemovedBeforeHit::class, CombatDomainEvent.GuardGainedByEnemy::class,
+        CombatDomainEvent.GuardGainedByHero::class, CombatDomainEvent.BossChargeChanged::class,
+        CombatDomainEvent.StatusAppliedToEnemy::class, CombatDomainEvent.EnemyBlowBroken::class,
+        CombatDomainEvent.EnemyDefeated::class, CombatDomainEvent.PackDispersed::class, CombatDomainEvent.HeroFallen::class,
+        CombatDomainEvent.SparkGained::class, CombatDomainEvent.ActionExecuted::class, CombatDomainEvent.BridgeTransferred::class,
+        CombatDomainEvent.HandMerged::class, CombatDomainEvent.CardPromoted::class, CombatDomainEvent.CardDrawn::class,
+        CombatDomainEvent.PlayedStackDiscarded::class, CombatDomainEvent.CardDiscarded::class, CombatDomainEvent.StackExiled::class,
+        CombatDomainEvent.GridMeterRose::class, CombatDomainEvent.GridMeterReset::class, CombatDomainEvent.OverloadStarted::class,
+        CombatDomainEvent.DelayedStrikeMarked::class, CombatDomainEvent.DelayedStrikeDetonated::class
+    )
+
+    val CELEBRATION_ONLY_EVENTS: Set<KClass<out CombatDomainEvent>> = setOf(
+        CombatDomainEvent.PerkTriggered::class, CombatDomainEvent.TurnStarted::class, CombatDomainEvent.CalmariaTriggered::class,
+        CombatDomainEvent.InspiredExpiredAndMerged::class, CombatDomainEvent.DeckReshuffled::class, CombatDomainEvent.ActionFailed::class,
+        CombatDomainEvent.SparkGainRefused::class, CombatDomainEvent.PromotionInvalid::class,
+        CombatDomainEvent.GuardReducedByOverload::class, CombatDomainEvent.ControlBlockedByResistance::class,
+        CombatDomainEvent.DebuffAppliedOrBlockedOnHero::class, CombatDomainEvent.DoubleResonanceTriggered::class,
+        CombatDomainEvent.CombatEnded::class, CombatDomainEvent.BossPhase2Entered::class, CombatDomainEvent.MultiHitOverflow::class
+    )
 }

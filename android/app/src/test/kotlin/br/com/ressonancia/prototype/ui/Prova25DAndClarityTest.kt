@@ -48,8 +48,8 @@ class Prova25DAndClarityTest {
             )
         )
         val compact = compactEnemyIntentionPt(special)
-        assertTrue(compact.contains("18 → Rhen (mitig.) + Fuligem"))
-        assertTrue(compact.contains("8 → Ilsa (mitig.)"))
+        assertTrue(compact.contains("18 → Rhen (enfraquecido) + Fuligem"))
+        assertTrue(compact.contains("8 → Ilsa (enfraquecido)"))
 
         val guardOnly = attack.copy(
             currentIntention = EnemyIntention(intentionId = "postura", titlePt = "Escudo", guardGain = 10)

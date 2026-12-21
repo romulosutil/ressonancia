@@ -40,6 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
 import br.com.ressonancia.core.adventure.AdventureEngine
 import br.com.ressonancia.core.adventure.JourneyDirector
 import br.com.ressonancia.core.chronicle.EchoRules
@@ -87,6 +90,95 @@ internal fun journeyActHeaderPt(adventure: AdventureState): String {
     val act = (journey.actIndex + 1).coerceAtMost(total)
     return "Ato $act de $total · Nível ${journey.level}"
 }
+
+/**
+ * MOB-6: the stop point at the start of each act after the first ("Ato 2 de 5 · progresso salvo · próxima luta ~5 min"). Null on the
+ * first act and outside the act scene. The act count comes from the journey definition and the minutes from [JourneyPacingCatalogue].
+ */
+internal fun actMilestonePt(adventure: AdventureState): String? {
+    val journey = adventure.journey ?: return null
+    if (journey.phase != JourneyPhase.SCENE || journey.actIndex <= 0) return null
+    val total = JourneyDirector.definitionOf(adventure).acts.size
+    if (journey.actIndex >= total) return null
+    return "Ato ${journey.actIndex + 1} de $total · progresso salvo · próxima luta ~${JourneyPacingCatalogue.NEXT_FIGHT_MINUTES} min"
+}
+
+/**
+ * Pacing numbers the journey screens show (B, MOB-6). Not a rule: nothing in the engine reads them. The estimate is the length of a
+ * common fight in the playtests (MOB-6, 05-gd-mobile); it should be replaced by the median the local product log measures once the Alpha
+ * has data (L1-4).
+ */
+internal object JourneyPacingCatalogue {
+    const val NEXT_FIGHT_MINUTES = 5
+}
+
+/**
+ * Incoerência 7 (storytelling): the end of the journey as narration only. The engine's text puts "Com N atos vencidos (Vida final …)" in
+ * the middle of the sentence; the screen shows the ending's own lead and closing ([JourneyEnding]) and moves the Vida to
+ * [journeyEndLifePt], outside the narration.
+ */
+internal fun journeyEndNarrativePt(adventure: AdventureState): String {
+    val ending = JourneyDirector.definitionOf(adventure).ending
+    return ending.leadPt + ending.closingPt.replaceFirstChar { it.uppercaseChar() }
+}
+
+/** "Vida ao fim: Rhen 80/140 · Ilsa 60/120", in the summary of the end screen. */
+internal fun journeyEndLifePt(adventure: AdventureState): String =
+    "Vida ao fim: Rhen ${adventure.rhenHp}/${adventure.rhenMaxHp} · Ilsa ${adventure.ilsaHp}/${adventure.ilsaMaxHp}"
+
+/**
+ * UX-7: one short line under each option of the act scene, to compare without opening each one ("Luta · +10 Diamantes", "Cura 40%").
+ * Every number comes from the core ([CollectionCatalogue.rewardFor], [JourneyBalance]); a fight this profile already discovered says so
+ * ([optionDiscoveryHintPt]), and an era that does not pay promises nothing. The pinned panel keeps the full text ([optionConsequencePt]).
+ */
+internal fun optionEffectLinePt(adventure: AdventureState, optionId: String, collection: PlayerCollection?): String? {
+    val journey = adventure.journey ?: return null
+    if (journey.phase != JourneyPhase.SCENE) return null
+    val option = JourneyDirector.visibleOptions(adventure).firstOrNull { it.optionId == optionId } ?: return null
+    val definition = JourneyDirector.definitionOf(adventure)
+    val eraId = definition.eraIdOf(journey.actIndex)
+    val eraPays = JourneyDirector.eraPays(adventure)
+    val hint = collection?.let { optionDiscoveryHintPt(adventure, optionId, it) }
+    fun partOf(c: JourneyConsequence): String? = when (c) {
+        is JourneyConsequence.Combat -> "Luta · " + when {
+            !eraPays -> "sem Diamantes"
+            hint?.fightKnown == true -> "já descoberto"
+            else -> "+${CollectionCatalogue.rewardFor(c.reward, eraId)} Diamantes"
+        }
+        is JourneyConsequence.BonusReward ->
+            if (eraPays && hint?.knownBonuses?.contains(c) != true) "+${CollectionCatalogue.rewardFor(c.kind, eraId)} Diamantes no ato" else null
+        is JourneyConsequence.Heal -> if (c.full) "Cura total" else "Cura ${JourneyBalance.PARTIAL_HEAL_PCT}%"
+        is JourneyConsequence.HpLossPct -> "−${c.pct}% de Vida"
+        JourneyConsequence.BridgeBonus -> "+${JourneyBalance.REST_BRIDGE_BONUS_FIXED} na Ponte"
+        is JourneyConsequence.LoanChoice -> "Carta emprestada"
+        is JourneyConsequence.LoanBridge -> "Ponte emprestada"
+        JourneyConsequence.OpenMerchant -> "Mercador"
+        is JourneyConsequence.KaelOpeningCharge -> {
+            val boss = EnemySkinCatalogue.shortNamePt(JourneyDirector.openingChargeBoss(definition))
+            if (c.delta < 0) "$boss −${-c.delta} Carga" else "$boss +${c.delta} Carga"
+        }
+        is JourneyConsequence.GrantPerk -> "Relíquia"
+        is JourneyConsequence.SetPivot -> null
+    }
+    // A Prova: what kind of stake, then what solving it gives (the failure branch stays in the pinned panel).
+    val prova = option.prova?.takeIf { journey.provasEnabled }
+    val parts = if (prova != null) {
+        val head = when {
+            prova.onSuccess.any { it is JourneyConsequence.Combat } -> "Prova"
+            prova.onFailure.any { it is JourneyConsequence.Combat } -> "Prova · luta se falhar"
+            else -> "Prova sem luta"
+        }
+        listOf(head) + prova.onSuccess.mapNotNull(::partOf)
+    } else {
+        // The fight first, so the cards line up ("Luta · …" or "Sem luta · …") whatever the order in the catalogue.
+        val effects = option.consequences.sortedBy { it !is JourneyConsequence.Combat }.mapNotNull(::partOf)
+        if (option.combat == null && effects.isNotEmpty()) listOf("Sem luta") + effects else effects
+    }
+    return parts.ifEmpty { listOf(JourneyDirector.NOTHING_HAPPENS_PT) }.take(OPTION_EFFECT_MAX_PARTS).joinToString(" · ")
+}
+
+/** The effect line stays one short row at 360 dp: at most this many pieces (the panel has the rest). */
+private const val OPTION_EFFECT_MAX_PARTS = 3
 
 /** "Nível 3 · Rhen +10 Vida máx., Ilsa +8" */
 internal fun levelUpBannerPt(record: LevelUpRecord): String =
@@ -362,6 +454,8 @@ private fun JourneyChoiceCard(
     selected: Boolean,
     badge: String?,
     caption: String?,
+    /** UX-7: the short effect line ([optionEffectLinePt]); null on the steps that are not the act scene. */
+    effect: String? = null,
     onSelect: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
@@ -384,6 +478,8 @@ private fun JourneyChoiceCard(
                         .testTag("scene-option-badge:$tag"))
                 if (selected) UiGlyphIcon(UiGlyph.CHECK, world.accent, Modifier.size(16.dp))
             }
+            if (effect != null) Text(effect, color = world.gold, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("scene-option-effect:$tag"))
             if (description.isNotBlank()) Text(
                 description,
                 color = world.text,
@@ -424,7 +520,9 @@ internal fun JourneySceneScreen(
     volteriaUnlocked: Boolean = false,
     testLoanedCards: Set<CardAbilityId> = emptySet(),
     mapProgress: MutableIntState? = null,
-    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {}
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {},
+    /** MOB-6: the stop point when the pair arrives at a new act ([actMilestonePt]). Local journeys only; the remote room keeps it off. */
+    showActMilestone: Boolean = false
 ) {
     val world = LocalWorldVisualTheme.current
     val journey = adventure.journey ?: return
@@ -461,6 +559,12 @@ internal fun JourneySceneScreen(
     val previousAct = mapProgress?.intValue ?: journey.actIndex
     val travelling = isActScene && !motionReduced && previousAct < journey.actIndex
     var showMap by rememberSaveable(adventure.adventureId, journey.actIndex) { mutableStateOf(false) }
+    // MOB-6: only on arrival from the previous act (the map still shows it behind), never when the saved journey is reopened in this act.
+    val milestoneText = if (showActMilestone && isActScene) actMilestonePt(adventure) else null
+    var milestonePending by rememberSaveable(adventure.adventureId, journey.actIndex) {
+        mutableStateOf(milestoneText != null && previousAct < journey.actIndex)
+    }
+    val milestoneVisible = milestonePending && milestoneText != null && !travelling
     LaunchedEffect(journey.actIndex, travelling, isActScene) {
         if (isActScene && !travelling) mapProgress?.intValue = journey.actIndex
     }
@@ -481,7 +585,7 @@ internal fun JourneySceneScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // The narrator (0.5.0) must not push the options below the fold at 360x640 dp: its play/pause and "Voz" share the header row (already
             // 48 dp tall for "Início"; the blessings move under the act line) and the caption shares the Vida row, so it costs no extra row.
-            val narrator = rememberJourneyNarrator(sceneKey, if (travelling) null else journeyNarrationClipId(adventure), narration)
+            val narrator = rememberJourneyNarrator(sceneKey, if (travelling || milestoneVisible) null else journeyNarrationClipId(adventure), narration)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(journeyActHeaderPt(adventure), color = world.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
@@ -534,6 +638,7 @@ internal fun JourneySceneScreen(
                         selected = selected,
                         badge = if (loanCard != null) "emprestada" else null,
                         caption = loanCard?.let { CollectionCatalogue.ownerOf(it)?.displayName?.let { hero -> "Carta de $hero · até o fim da jornada" } },
+                        effect = if (isActScene) optionEffectLinePt(adventure, option.optionId, collection) else null,
                         onSelect = { selectedId = option.optionId }
                     )
                 }
@@ -573,6 +678,43 @@ internal fun JourneySceneScreen(
         }
     } else if (showMap) {
         JourneyMapDialog(adventure, motionReduced) { showMap = false }
+    } else if (milestoneVisible && milestoneText != null) {
+        JourneyActMilestoneDialog(
+            text = milestoneText,
+            onContinue = { milestonePending = false },
+            onStop = {
+                milestonePending = false
+                onReturnHome()
+            }
+        )
+    }
+}
+
+/**
+ * MOB-6: "Ato 2 de 5 · progresso salvo · próxima luta ~5 min", with "Continuar" and "Parar aqui". The progress really is saved: the act
+ * scene only exists on screen after the commit. "Parar aqui" goes home (the journey resumes from "Continuar" there); back = continue.
+ */
+@Composable
+private fun JourneyActMilestoneDialog(text: String, onContinue: () -> Unit, onStop: () -> Unit) {
+    val world = LocalWorldVisualTheme.current
+    val head = text.substringBefore(" · ")
+    val rest = text.substringAfter(" · ", "").replaceFirstChar { it.uppercaseChar() }
+    Dialog(onDismissRequest = onContinue, properties = DialogProperties(dismissOnClickOutside = false)) {
+        ExcludeDialogFromScrollCapture()
+        GameSurface(color = world.surfaceRaised, shape = GameShapes.Panel, border = BorderStroke(1.dp, world.accent),
+            modifier = Modifier.fillMaxWidth().testTag("journey-act-milestone")) {
+            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(head, color = world.accent, fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                    modifier = Modifier.semantics { heading() })
+                Text(rest, color = world.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.testTag("journey-act-milestone-text"))
+                GameButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("journey-act-milestone-continue")) {
+                    Text("Continuar", fontWeight = FontWeight.Bold)
+                }
+                GameOutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("journey-act-milestone-stop")) {
+                    Text("Parar aqui")
+                }
+            }
+        }
     }
 }
 
@@ -710,7 +852,6 @@ internal fun JourneyEndScreen(
     val world = LocalWorldVisualTheme.current
     val journey = adventure.journey ?: return
     val definition = JourneyDirector.definitionOf(adventure)
-    val scene = remember(adventure) { AdventureEngine.currentValidatedScene(adventure) }
     Box(Modifier.fillMaxSize().background(world.background).testTag("journey-end")) {
         Image(backdropPainter(world.assets.journeySceneBackgroundRes(definition.acts.last().sceneId)), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(world.background.copy(alpha = .7f), world.background.copy(alpha = .95f)))))
@@ -720,7 +861,8 @@ internal fun JourneyEndScreen(
                     modifier = Modifier.semantics { heading() }.testTag("journey-end-title"))
                 Text(definition.titlePt, color = world.muted, fontSize = 12.sp)
                 JourneyNarratorBar("${adventure.adventureId}:fim", journeyNarrationClipId(adventure), narration)
-                Text(scene.narrativeTextPt, color = world.text, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(journeyEndNarrativePt(adventure), color = world.text, fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.testTag("journey-end-narration"))
                 if (notice != null) NoticeBanner(notice)
                 EndSection("Recompensa") {
                     val texts = journeyEndRewardTextsPt(adventure, collection, ledger)
@@ -740,6 +882,8 @@ internal fun JourneyEndScreen(
                         val label = JourneyDirector.effectiveAct(adventure, index).options.firstOrNull { it.optionId == choice?.optionId }?.labelPt
                         Text("${index + 1}. ${actShortName(act.titlePt)}" + (label?.let { " · $it" } ?: ""), color = world.text, fontSize = 13.sp, lineHeight = 17.sp)
                     }
+                    Text(journeyEndLifePt(adventure), color = world.muted, fontSize = 12.sp, lineHeight = 15.sp,
+                        modifier = Modifier.testTag("journey-end-life"))
                 }
                 EndSection("Bênçãos") {
                     if (journey.perks.isEmpty()) Text("Nenhuma bênção escolhida.", color = world.muted, fontSize = 13.sp)
@@ -927,7 +1071,8 @@ private fun JourneyPhaseContent(
             volteriaUnlocked = uiState.volteriaUnlocked,
             testLoanedCards = testLoanedCards,
             mapProgress = mapProgress,
-            onPlaySoundCue = onPlaySoundCue
+            onPlaySoundCue = onPlaySoundCue,
+            showActMilestone = true
         )
     }
 }

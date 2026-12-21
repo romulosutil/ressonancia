@@ -326,10 +326,10 @@ internal fun EnemySceneSprite(
         }
     }
     Box(modifier.testTag("enemy-sprite:${enemy.instanceId}")
-        .semantics { contentDescription = if (!enemy.isAlive) "$enemyLabel, vencido" else
-            "$enemyLabel, ${enemy.hp} de ${enemy.maxHp} Vida, ${enemy.guard} Guarda. ${formatAnimatedEnemyIntentionText(enemy, rules)}" +
-                (extraDescriptionPt?.let { ". $it" } ?: "") }
-        .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)
+        // R-4 (UX-8): while the enemy can be chosen, its plate (or the boss bar) is the one TalkBack stop ("Escolher alvo"); the sprite
+        // keeps the touch but leaves the accessibility tree. Otherwise (the replay) it is the enemy's only description, spoken in words.
+        .then(if (onClick != null && enemy.isAlive) Modifier.clearAndSetSemantics {}.clickable(onClick = onClick)
+            else Modifier.semantics { contentDescription = enemySpriteDescriptionPt(enemyLabel, enemy, rules, extraDescriptionPt) })
         .then(camera)) {
         Image(painter, null,
             contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter,
@@ -461,6 +461,14 @@ internal fun EnemySceneSprite(
  * scale, feet and anchor whatever the box shape. The layout size seen by the parent does not change (the margin overflows, like the boss's rise).
  * With no margin it is the identity.
  */
+/**
+ * R-4: what TalkBack reads on a sprite that is not a target (the replay): the plate's words plus the intention in words ("ataca Rhen
+ * com 12", never the "→" of the screen) and the Quebra em Dupla line, if any.
+ */
+internal fun enemySpriteDescriptionPt(label: String, enemy: EnemyCombatState, rules: RulesetConfig?, extraPt: String? = null): String =
+    if (!enemy.isAlive) enemyPlateDescriptionPt(label, enemy)
+    else "${enemyPlateDescriptionPt(label, enemy)}, ${enemyIntentionSpokenPt(enemy, rules)}" + (extraPt?.let { ". $it" } ?: "")
+
 internal fun Modifier.poseCanvas(extraTop: Float, extraSide: Float, poseAspect: Float): Modifier =
     if ((extraTop <= 0f && extraSide <= 0f) || poseAspect <= 0f) this else layout { measurable, constraints ->
         val w = constraints.maxWidth

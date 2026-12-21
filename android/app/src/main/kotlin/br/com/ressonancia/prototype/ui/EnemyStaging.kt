@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -407,7 +408,7 @@ internal fun BossBar(enemy: EnemyCombatState, turn: Int, modifier: Modifier = Mo
             else statusLine(carga, "Geada $frost")
             val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
             EnemyIntentionLine(enemy, intent, compact, Modifier.weight(1f), compactLargeFont = tightLarge,
-                struckThrough = plan?.strikesIntention == true)
+                struckThrough = plan?.strikesIntention == true, spokenPt = enemyIntentionSpokenPt(enemy, rules))
         }
         if (plan != null) EnemyPlanLine(enemy.instanceId, plan, if (tightLarge) 10.sp else 11.5.sp, if (tightLarge) 12.sp else 13.5.sp,
             Modifier.fillMaxWidth(), tightTextStyle)
@@ -453,7 +454,11 @@ internal fun BossBarSlot(enemy: EnemyCombatState, turn: Int, onClick: (() -> Uni
     compact: Boolean = false, frostTurnsLeft: Int? = null, breakLine: DuoBreakLine? = null, rules: RulesetConfig? = null,
     plan: EnemyPlanFieldPt? = null, forecast: ForecastLinePt? = null) {
     Box(modifier.testTag("enemy-life:${enemy.instanceId}")
-        .then(if (onClick != null && enemy.isAlive) Modifier.clickable(onClick = onClick) else Modifier)) {
+        // UX-8: the boss plate is one button for TalkBack too ("Kael…, 300 de 300, ataca Rhen com 18" + "Escolher alvo").
+        .then(if (onClick != null && enemy.isAlive) Modifier
+            .clickable(onClickLabel = ENEMY_TARGET_CLICK_LABEL_PT, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = enemyPlateDescriptionPt(enemy.kind.displayName, enemy) }
+            else Modifier)) {
         BossBar(enemy, turn, compact = compact, frostTurnsLeft = frostTurnsLeft, breakLine = breakLine, rules = rules, plan = plan, forecast = forecast)
     }
 }

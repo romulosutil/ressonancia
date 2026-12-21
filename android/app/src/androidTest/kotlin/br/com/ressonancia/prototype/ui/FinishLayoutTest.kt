@@ -38,7 +38,9 @@ class FinishLayoutTest {
         compose.onNodeWithTag("combat-signals").assertHeightIsAtLeast(48.dp).performClick()
         // "Quebrar" is a signal of the 5.0-J.5 only (DuoBreakCaptureTest): this fight offers the others, all of them.
         compose.onNodeWithTag("coop-ping:${PingType.BREAK.name}").assertDoesNotExist()
-        for (ping in PingType.entries - PingType.BREAK) {
+        // CG-6: no card of this ruleset heals, so "Curar" is not offered on the screen (the enum keeps the value).
+        compose.onNodeWithTag("coop-ping:${PingType.HEAL.name}").assertDoesNotExist()
+        for (ping in PingType.entries - PingType.BREAK - PingType.HEAL) {
             val row = compose.onNodeWithTag("coop-ping:${ping.name}")
             row.performScrollTo().assertIsDisplayed()
             val text = compose.onNodeWithText(ping.coopHint, useUnmergedTree = true)

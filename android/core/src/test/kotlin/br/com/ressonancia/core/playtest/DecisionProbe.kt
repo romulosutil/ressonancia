@@ -156,6 +156,16 @@ internal object DecisionProbe {
         return out
     }
 
+    /**
+     * Rodada 3 (MOB-2, `bridge-10`): sonda um só assento, [hero], no estado [s] tal como ele está: os sinais e o pedido públicos do parceiro
+     * já no plano dele (o anúncio do bot, ou nada). É o mesmo [probeHero] da linha de base, com a política do ruleset; nada da linha travada
+     * muda. O "parceiro que anuncia" entra só pelo plano público do parceiro em [s].
+     */
+    fun probeSeat(s: CombatState, hero: HeroId, order: Int, config: RulesetConfig, seed: Long): Point {
+        val variant = if (config.duoBreak != null) UtilityBotPlanner.Variant.BRIDGE_9 else UtilityBotPlanner.Variant.BRIDGE_8
+        return probeHero(s, hero, order, config, variant, seed, explain = false).first
+    }
+
     private data class Key(val cls: List<Int>, val values: List<Long>)
 
     private fun cls(p: UtilityBotPlanner.PlanSummary) = listOf(p.falls, p.coordinationMissing, p.breakShortfall, p.promotionDelay)

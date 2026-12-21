@@ -387,7 +387,7 @@ internal fun ExpandedCardDetailModal(
                             cardOptions.bridgeInvalidReasonPt?.let { add("Ponte: $it") }
                         }
                         if (!cardOptions.canFreeMove && currentPlan.freeMove == null) {
-                            cardOptions.freeMoveInvalidReasonPt?.let { add("M grátis: $it") }
+                            cardOptions.freeMoveInvalidReasonPt?.let { add("Mover grátis: $it") }
                         }
                     }
                     if (!isAlreadyInPlan && unavailableNotes.isNotEmpty()) {
@@ -547,7 +547,7 @@ internal fun ExpandedCardDetailModal(
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = world.text),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (cardOptions.canFreeMove) "Mover · M grátis" else "Mover · 1 ação", fontSize = 12.sp)
+                                Text(if (cardOptions.canFreeMove) "Mover grátis" else "Mover · 1 ação", fontSize = 12.sp)
                             }
                             GameOutlinedButton(
                                 onClick = { onToggleFreeDiscard(stack.primaryPhysicalId) },

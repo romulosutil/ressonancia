@@ -11,7 +11,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -19,19 +22,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.PlatformTextStyle
@@ -50,7 +58,12 @@ import br.com.ressonancia.core.model.*
 import br.com.ressonancia.prototype.ui.diorama.DioramaSceneComposer
 import br.com.ressonancia.prototype.ui.diorama.DioramaScenePlan
 import br.com.ressonancia.prototype.ui.vfx.LocalVfxRenderKit
+import br.com.ressonancia.prototype.ui.vfx.VfxEngine
+import br.com.ressonancia.prototype.ui.vfx.VfxPalette
 import br.com.ressonancia.prototype.ui.vfx.VfxRenderKit
+import br.com.ressonancia.prototype.ui.vfx.drawUnitRadial
+import br.com.ressonancia.prototype.ui.vfx.drawVfxSprite
+import br.com.ressonancia.prototype.ui.vfx.rememberVfxRenderKit
 import br.com.ressonancia.prototype.ui.vfx.rememberVfxSprites
 import br.com.ressonancia.prototype.ui.vfx.vfxTwoFrameFlash
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +88,50 @@ internal fun resolvePlaybackDisplayFrame(
 ): BattleFrame? =
     activeFrame ?: if (autoAdvance) frames.lastOrNull { it.isFeatured } ?: frames.lastOrNull() else null
 
+/** MOB-5: speed of the replay clock. Holding a finger on the stage plays at 2x at least; the 1x/2x button keeps working. */
+internal fun playbackSpeed(buttonMultiplier: Int, holding: Boolean): Int {
+    val button = buttonMultiplier.coerceAtLeast(1)
+    return if (holding) maxOf(2, button) else button
+}
+
+/** Time of one frame in the replay at 1x: [durationMs] (slow motion and the cut-in floor included) plus the impact [hitstopMs]. */
+internal data class PlaybackFrameTiming(val durationMs: Int, val hitstopMs: Int, val cutInMs: Int) {
+    val wallMs: Int get() = durationMs + hitstopMs
+}
+
+/** The same numbers the replay screen plays; [baseDurationMs] lets a test measure the table before MOB-5 with the same formula. */
+internal fun playbackFrameTiming(
+    frame: BattleFrame?,
+    cutIn: TechniqueCutInCue?,
+    cues: EnemyFrameCues,
+    reduced: Boolean,
+    baseDurationMs: Int = frame?.durationMs ?: 1
+): PlaybackFrameTiming {
+    val cutInDuration = when {
+        reduced -> 400
+        cutIn?.isHeroHighlight == true || cutIn?.isEnemySpecial == true -> TECHNIQUE_CUT_IN_DURATION_MS.toInt()
+        else -> TECHNIQUE_CUT_IN_COMPACT_DURATION_MS.toInt()
+    }
+    val duration = (baseDurationMs * cues.slowMotion).toInt()
+        .coerceAtLeast(if (cutIn != null) cutInDuration else 1)
+    val hitstop = if (reduced) 0 else when {
+        frame?.card?.ultimate == true && frame.isHit -> 86
+        (frame?.event as? CombatDomainEvent.DamageDealtToEnemy)?.isResonance == true -> 90
+        frame?.isHit == true && frame.card?.rank == CardRank.GOLD -> 74
+        frame?.isHit == true -> maxOf(55, cues.hitstopMs)
+        else -> 0
+    }
+    return PlaybackFrameTiming(duration, hitstop, cutInDuration)
+}
+
+/** MOB-5 measurement: wall time (ms, 1x, no pauses) of a whole turn's replay = the featured frames one after the other. */
+internal fun playbackTurnWallMs(frames: List<BattleFrame>, durationOf: (BattleFrame) -> Int = { it.durationMs }): Int {
+    val cutIns = techniqueCutInsByFrame(frames)
+    return frames.filter { it.isFeatured }.sumOf {
+        playbackFrameTiming(it, cutIns[it.index], enemyFrameCues(it), reduced = false, baseDurationMs = durationOf(it)).wallMs
+    }
+}
+
 @Composable
 internal fun BattlePlaybackScreen(
     result: TurnResolutionResult,
@@ -94,12 +151,18 @@ internal fun BattlePlaybackScreen(
     dioramaPlanOverride: DioramaScenePlan? = null,
     playbackActive: Boolean = true,
     onBackdropCamera: ((() -> Offset) -> Unit)? = null,
-    autoAdvanceNormalTurns: Boolean = true
+    autoAdvanceNormalTurns: Boolean = true,
+    /** MOB-2 / R4-2: "Ilsa mudou de plano" when the solo bot broke its announcement in this turn; null otherwise. */
+    botChangedPlanPt: String? = null
 ) {
     val reduced = battleMotionReduced(reducedMotionEnabled, systemAnimationsOff())
     val world = LocalWorldVisualTheme.current
     val frames = remember(result.resultId, publicPartnerHand) { CombatPresentation.frames(result, publicPartnerHand.orEmpty()) }
     val enemyDamage = remember(result.resultId) { result.events.filterIsInstance<CombatDomainEvent.DamageDealtToEnemy>() }
+    // UX-4: local only (a remote replay has a connection button and no TurnResolutionResult of its own to summarize).
+    val summaryStrip = remember(result.resultId, onConnection == null, botChangedPlanPt) {
+        if (onConnection == null) turnSummaryStripPt(result, botChangedPlanPt) else null
+    }
     val index = CombatPresentation.nextFeaturedIndex(frames, activeStepIndex.coerceIn(0, frames.size))
     val frame = frames.getOrNull(index)
     val autoAdvance = shouldAutoAdvancePlayback(result.nextState.phase, autoAdvanceNormalTurns)
@@ -118,22 +181,16 @@ internal fun BattlePlaybackScreen(
     var playedBeat by remember(result.resultId, index) { mutableIntStateOf(-1) }
     var windupPlayed by remember(result.resultId, index) { mutableStateOf(false) }
     val cues = remember(result.resultId, index) { frame?.let { enemyFrameCues(it) } ?: EnemyFrameCues() }
-    val cutInDuration = when {
-        reduced -> 400
-        cutIn?.isHeroHighlight == true || cutIn?.isEnemySpecial == true -> TECHNIQUE_CUT_IN_DURATION_MS.toInt()
-        else -> TECHNIQUE_CUT_IN_COMPACT_DURATION_MS.toInt()
-    }
-    val duration = ((frame?.durationMs ?: 1) * cues.slowMotion).toInt()
-        .coerceAtLeast(if (cutIn != null) cutInDuration else 1)
+    val timing = playbackFrameTiming(frame, cutIn, cues, reduced)
+    val cutInDuration = timing.cutInMs
+    val duration = timing.durationMs
     val bannerDuration = if (reduced) cutInDuration.toFloat() else
         minOf(cutInDuration.toFloat(), duration * BATTLE_IMPACT)
-    val hitstop = if (reduced) 0 else when {
-        frame?.card?.ultimate == true && frame.isHit -> 86
-        (frame?.event as? CombatDomainEvent.DamageDealtToEnemy)?.isResonance == true -> 90
-        frame?.isHit == true && frame.card?.rank == CardRank.GOLD -> 74
-        frame?.isHit == true -> maxOf(55, cues.hitstopMs)
-        else -> 0
-    }
+    val hitstop = timing.hitstopMs
+    // MOB-5: holding a finger on the stage plays at 2x (on top of the 1x/2x button); releasing goes back to the button's speed.
+    var holdBoost by remember(result.resultId) { mutableStateOf(false) }
+    // R-15: a paused replay does not move, so holding the stage does not show "2x" there.
+    val effectiveSpeed = playbackSpeed(speedMultiplier, holdBoost && isPlaying)
     val progress = remember(result.resultId, index, reduced, duration, hitstop) {
         { if (reduced) 1f else battleProgress(elapsed, duration, hitstop) }
     }
@@ -155,6 +212,19 @@ internal fun BattlePlaybackScreen(
         }
     }
     val committed by remember(progress) { derivedStateOf { progress() >= BATTLE_IMPACT } }
+    // MOB-5: one short pulse at the impact of a marked frame, once per frame of this result (stepping back does not repeat it).
+    val haptics = remember(frames) { battleHapticsByFrame(frames) }
+    val hapticsEnabled = LocalBattleHapticsEnabled.current
+    val hostView = LocalView.current
+    val hapticsFired = remember(result.resultId) { mutableSetOf<Int>() }
+    LaunchedEffect(result.resultId, index, committed) {
+        val moment = haptics[index] ?: return@LaunchedEffect
+        if (committed && playbackActive && isPlaying && !showDetails && battleHapticsAllowed(hapticsEnabled, reduced) &&
+            hapticsFired.add(index)) hostView.performBattleHaptic(moment)
+    }
+    // DS-2 item 3: the Centelha of a fusion flies as a golden mote to the hero's Supremo counter.
+    val sparkMotes = remember(frames) { VfxEngine.sparkMoteCarriers(frames) }
+    val sparkMoteHero = sparkMotes[index]?.takeIf { !reduced }
     val visibleCutIn by remember(result.resultId, index, cutIn, bannerDuration) {
         derivedStateOf { cutIn?.takeIf { elapsed < bannerDuration } }
     }
@@ -221,7 +291,7 @@ internal fun BattlePlaybackScreen(
         var previous = withFrameNanos { it }
         while (elapsed < total) {
             val now = withFrameNanos { it }
-            elapsed = (elapsed + (now - previous) / 1_000_000f * speedMultiplier.coerceAtLeast(1)).coerceAtMost(total.toFloat())
+            elapsed = (elapsed + (now - previous) / 1_000_000f * playbackSpeed(speedMultiplier, holdBoost)).coerceAtMost(total.toFloat())
             previous = now
             if (!reduced) playThrough(battleBeatAt(battleProgress(elapsed, duration, hitstop), count))
         }
@@ -257,7 +327,7 @@ internal fun BattlePlaybackScreen(
             var previous = withFrameNanos { it }
             while (perkElapsed < PERK_BADGE_MS) {
                 val now = withFrameNanos { it }
-                perkElapsed += (now - previous) / 1_000_000f * speedMultiplier.coerceAtLeast(1)
+                perkElapsed += (now - previous) / 1_000_000f * playbackSpeed(speedMultiplier, holdBoost)
                 previous = now
             }
             perkQueue.remove(perkHead)
@@ -334,7 +404,7 @@ internal fun BattlePlaybackScreen(
                         // Narrower buttons next to the boss bar (still 48 dp tall).
                         val buttonPadding = if (bossInHeader) PaddingValues(horizontal = 6.dp) else ButtonDefaults.TextButtonContentPadding
                         TextButton(onClick = { onToggleSpeedMultiplier(if (speedMultiplier == 1) 2 else 1) }, contentPadding = buttonPadding,
-                            modifier = if (bossInHeader) Modifier.widthIn(min = 44.dp) else Modifier) { Text("${speedMultiplier}x") }
+                            modifier = if (bossInHeader) Modifier.widthIn(min = 44.dp) else Modifier) { Text("${effectiveSpeed}x") }
                         TextButton(onClick = { isPlaying = false; showDetails = true }, contentPadding = buttonPadding) { Text("Histórico") }
                         if (onConnection != null) TextButton(onClick = { isPlaying = false; onConnection() },
                             modifier = Modifier.testTag("remote-connection")) { Text("Conexão") }
@@ -344,7 +414,12 @@ internal fun BattlePlaybackScreen(
                         if (reduced || frame?.event !is CombatDomainEvent.OverloadStarted) 0f else battleImpactPulse(progress())
                     })
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+                Box(Modifier.fillMaxWidth().weight(1f).testTag("battle-playback-stage").pointerInput(result.resultId, playbackActive, isVictoryComplete) {
+                    if (playbackActive && !isVictoryComplete) detectTapGestures(onPress = {
+                        holdBoost = true
+                        try { tryAwaitRelease() } finally { holdBoost = false }
+                    })
+                }) {
                     CompositionLocalProvider(LocalReplayArtwork provides artwork, LocalBattleImpactFlash provides impactFlash) {
                         BattlefieldStage(state, activeHeroId, reduced, Modifier.fillMaxSize(), frame = displayFrame,
                             progress = displayProgress, playbackMode = !isVictoryComplete,
@@ -353,7 +428,7 @@ internal fun BattlePlaybackScreen(
                             onGroundBaseline = { if (!sharedBackdrop && groundBaseline == 0f && it > 0f) groundBaseline = it },
                             ambient = world.assets.ambientParticleStyle(backdropRes), backdropRes = backdropRes,
                             dioramaPlan = dioramaPlan,
-                            slowMotion = cues.slowMotion / speedMultiplier.coerceAtLeast(1),
+                            slowMotion = cues.slowMotion / effectiveSpeed,
                             telegraphs = false, bossBarInStage = !bossInHeader, bossAttackPoses = true, hitCount = hitCount,
                             replayAnchors = replayAnchors,
                             victoryCelebration = isVictoryComplete,
@@ -412,6 +487,12 @@ internal fun BattlePlaybackScreen(
                                     confirmedClimaxSummaryPt(result)?.let { outcome ->
                                         Text(outcome, color = world.accent, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 1,
                                             overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("climax-outcome"))
+                                    }
+                                    // UX-4: where the replay waits for a tap anyway (defeat, excess discard), the turn's summary joins the
+                                    // finished caption; normal turns get the strip on the planning screen, so the turn is not lengthened.
+                                    summaryStrip?.let { strip ->
+                                        Text(strip, color = world.text, fontSize = 11.sp, lineHeight = 13.sp, style = noFontPad, maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(TURN_SUMMARY_STRIP_TAG))
                                     }
                                 }
                             }
@@ -487,6 +568,9 @@ internal fun BattlePlaybackScreen(
                 motionRunning = playbackActive && (isPlaying || frame == null) && !showDetails,
                 edgeToEdge = true)
         }
+        sparkMoteHero?.let { hero ->
+            SparkMoteOverlay(replayAnchors, hero, progress, Modifier.matchParentSize().zIndex(BattleLayer.IMPACT))
+        }
     }
     if (showDetails && playbackActive) {
         var detailIndex by remember(result.resultId) { mutableIntStateOf(index) }
@@ -496,6 +580,61 @@ internal fun BattlePlaybackScreen(
             onContinue = { showDetails = false })
     }
     }
+}
+
+/**
+ * DS-2 item 3: the golden mote of a Centelha won in a fusion. It leaves the fused card (or the hero's hand) and lands on the hero's Supremo
+ * meter ("· Centelhas n/6" on the hero's card, anchor [sparkMeterAnchorKey]). Painted sprites and the kit's soft light only; not drawn
+ * under reduced motion (the meter already shows the final number).
+ */
+@Composable
+private fun SparkMoteOverlay(anchors: BattleOverlayAnchors, hero: HeroId, progress: () -> Float, modifier: Modifier) {
+    val kit = rememberVfxRenderKit()
+    val viewport = anchors.viewport
+    if (viewport.isEmpty) return
+    Canvas(modifier.testTag("spark-mote")) {
+        val t = ((progress() - SPARK_MOTE_START) / (1f - SPARK_MOTE_START)).coerceIn(0f, 1f)
+        if (t <= 0f || t >= 1f) return@Canvas
+        val bounds = anchors.bounds
+        val portrait = bounds["portrait:${hero.name}"] ?: bounds["hero:${hero.name}"] ?: return@Canvas
+        val from = (bounds["card:active"]?.center ?: bounds["hand:${hero.name}"]?.center ?: portrait.center) - viewport.topLeft
+        // R-5: lands on the meter's own anchor; the estimate (under the name, right of the Guarda) is only a fallback.
+        val to = (bounds[sparkMeterAnchorKey(hero)]?.center ?: bounds["hero:${hero.name}"]?.let { row ->
+            Offset(portrait.right + SPARK_METER_FALLBACK_DX_DP.dp.toPx(), row.top + row.height * .72f)
+        } ?: Offset(portrait.right + 40.dp.toPx(), portrait.center.y)) - viewport.topLeft
+        val ease = t * t * (3f - 2f * t)
+        val lift = kotlin.math.sin(ease * kotlin.math.PI.toFloat()) * 46.dp.toPx()
+        val at = Offset(from.x + (to.x - from.x) * ease, from.y + (to.y - from.y) * ease - lift)
+        val alpha = if (t < .12f) t / .12f else 1f
+        drawUnitRadial(kit.softMoteGold, at, 15.dp.toPx(), 15.dp.toPx(), alpha * .82f, BlendMode.Screen)
+        val sprites = kit.sprites ?: return@Canvas
+        drawVfxSprite(sprites.hitSparks, at, 30.dp.toPx(), rotationDeg = t * 220f, alpha = alpha * .9f,
+            blendMode = BlendMode.Screen, tint = VfxPalette.CardGold)
+        if (t > .78f) {
+            val land = (t - .78f) / .22f
+            drawVfxSprite(sprites.arcaneAura, to, (22f + 18f * land).dp.toPx(), alpha = (1f - land) * .7f,
+                blendMode = BlendMode.Screen, tint = VfxPalette.CardGold)
+        }
+    }
+}
+
+/** Part of the fusion frame (progress) before the mote leaves: the cards meet first, then the Centelha flies. */
+private const val SPARK_MOTE_START = .3f
+
+/**
+ * R-5: key of the Centelhas meter in the replay anchors. The hero card records it with
+ * `.onGloballyPositioned { record(sparkMeterAnchorKey(id), it) }` on the meter's text.
+ */
+internal fun sparkMeterAnchorKey(hero: HeroId): String = "ultimate:${hero.name}"
+
+/** Fallback only (no anchor yet): the middle of "· Centelhas n/6", right of the Guarda number, from the portrait's right edge. */
+private const val SPARK_METER_FALLBACK_DX_DP = 82f
+
+/** TalkBack line for the pair on the victory crest (DS-6). */
+internal fun victoryDuoDescriptionPt(state: CombatState): String {
+    fun line(hero: HeroId) = if (state.hero(hero).hp > 0) "${hero.displayName} de pé"
+        else "${hero.displayName} ${if (hero == HeroId.ILSA) "caída" else "caído"}"
+    return "${line(HeroId.RHEN)}, ${line(HeroId.ILSA)}"
 }
 
 internal fun victorySubtitlePt(result: TurnResolutionResult): String {
@@ -540,6 +679,7 @@ private fun BattleVictoryCrest(
         )
     }
     val subtitle = remember(result.resultId) { victorySubtitlePt(result) }
+    val crestKit = rememberVfxRenderKit()
 
     Column(
         modifier = modifier
@@ -646,7 +786,42 @@ private fun BattleVictoryCrest(
                 liveRegion = LiveRegionMode.Polite
             }
         )
+        // DS-6: the pair rises side by side under the title, each portrait converging from its side (the crest's own entrance).
+        Row(
+            Modifier.testTag("battle-victory-duo").semantics(mergeDescendants = true) {
+                contentDescription = victoryDuoDescriptionPt(result.nextState)
+            },
+            horizontalArrangement = Arrangement.spacedBy(if (largeText) 10.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (hero in listOf(HeroId.RHEN, HeroId.ILSA)) {
+                val standing = result.nextState.hero(hero).hp > 0
+                val side = if (hero == HeroId.RHEN) -1f else 1f
+                // R-12: no vector ring; a small painted aura (vfx_arcane_aura, from the kit) behind a standing hero.
+                Image(world.assets.heroPainter(hero, avatar = true), null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(if (largeText) 44.dp else 54.dp)
+                        .graphicsLayer {
+                            translationX = side * (1f - entrance.value) * 22.dp.toPx()
+                            alpha = if (standing) 1f else .45f
+                        }
+                        .drawBehind {
+                            val aura = crestKit.sprites?.arcaneAura
+                            if (standing && aura != null) drawVfxSprite(aura, center, size.width * 1.6f,
+                                alpha = .5f * shimmerState.value, blendMode = BlendMode.Screen, tint = world.gold)
+                        }
+                        .clip(CircleShape))
+            }
+        }
         EloDivider(Modifier.width(if (largeText) 132.dp else 176.dp))
+        Text(
+            text = "Momento da luta",
+            fontFamily = GameReadingFont,
+            fontSize = if (largeText) 10.sp else 11.sp,
+            letterSpacing = 1.sp,
+            color = world.gold,
+            maxLines = 1,
+            modifier = Modifier.testTag("battle-victory-moment-label")
+        )
         Text(
             text = subtitle,
             fontFamily = GameReadingFont,

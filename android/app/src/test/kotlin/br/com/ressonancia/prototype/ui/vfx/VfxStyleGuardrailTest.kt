@@ -106,6 +106,38 @@ class VfxStyleGuardrailTest {
         assertTrue("DiamondBalanceChip deve usar R.drawable.ic_currency_diamond", homeScreensText.contains("R.drawable.ic_currency_diamond"))
     }
 
+    private val vectorGeometry = listOf(Regex("""\bStroke\s*\("""), Regex("""\bdrawLine\s*\("""), Regex("""\bdrawCircle\s*\("""))
+
+    private fun assertNoVectorGeometry(where: String, text: String) {
+        vectorGeometry.forEach { assertFalse("$where não pode usar ${it.pattern}", it.containsMatchIn(text)) }
+    }
+
+    /** R-7 (Lote 2): o selo do Supremo (DS-2 item 2), o mote da Centelha (DS-2 item 3) e os retratos da vitória (DS-6). */
+    @Test
+    fun `VFX novo do lote 2 usa o kit e sprites pintados, sem geometria vetorial`() {
+        val glow = File(uiSourceDir(), "CombatReadyGlow.kt").readText()
+        assertTrue("CombatReadyGlow deve usar rememberVfxRenderKit()", glow.contains("rememberVfxRenderKit()"))
+        assertTrue("CombatReadyGlow deve usar o selo pintado vfx_blessing_seal", glow.contains("R.drawable.vfx_blessing_seal"))
+        assertNoVectorGeometry("CombatReadyGlow", glow)
+
+        val playback = File(uiSourceDir(), "BattlePlaybackScreen.kt").readText()
+        val moteStart = playback.indexOf("private fun SparkMoteOverlay")
+        val moteEnd = playback.indexOf("private const val SPARK_MOTE_START")
+        assertTrue("SparkMoteOverlay não encontrado", moteStart >= 0 && moteEnd > moteStart)
+        val mote = playback.substring(moteStart, moteEnd)
+        assertTrue("O mote deve vir de rememberVfxRenderKit()", mote.contains("rememberVfxRenderKit()"))
+        assertTrue("O mote deve desenhar sprites pintados (drawVfxSprite)", mote.contains("drawVfxSprite"))
+        assertNoVectorGeometry("SparkMoteOverlay", mote)
+
+        val duoStart = playback.indexOf("testTag(\"battle-victory-duo\")")
+        val duoEnd = playback.indexOf("EloDivider(", duoStart)
+        assertTrue("Retratos da vitória não encontrados", duoStart >= 0 && duoEnd > duoStart)
+        val duo = playback.substring(duoStart, duoEnd)
+        assertTrue("Os retratos da vitória usam aura pintada (drawVfxSprite)", duo.contains("drawVfxSprite"))
+        assertFalse("Retratos da vitória sem aro vetorial border(", Regex("""\.border\s*\(""").containsMatchIn(duo))
+        assertNoVectorGeometry("Retratos da vitória", duo)
+    }
+
     @Test
     fun `todos os sprites VFX pintados e medalhoes existem em drawable-nodpi`() {
         val dir = drawableDir()

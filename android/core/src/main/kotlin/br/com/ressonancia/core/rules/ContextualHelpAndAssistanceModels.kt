@@ -58,7 +58,7 @@ enum class ContextualHelpTopic(
         titlePt = "Intenções, Carga e Fúria",
         badge = { "Ameaça Inimiga" },
         summary = { "Os inimigos anunciam sua ação e alvo no início do turno. Chefes acumulam +1 Carga no fim do turno e anunciam seu Especial ao atingir Carga 3 (ex.: Juízo das Cinzas de Kael)." },
-        tacticalTip = { r -> "Reduzir a Carga depois que o Especial foi anunciado não cancela o golpe, mas reduz seu dano em ${r.specialMitigationPctPerChargeRemoved}% por ponto removido (até ${r.specialMitigationPctPerChargeRemoved * r.specialMitigationMaxPoints}%), somando com Postura até o teto de ${r.defensiveReductionPctCap}%. A partir do turno ${r.furiaStartTurn}, a Fúria soma +${r.furiaDamagePerTurn} de dano por turno." }
+        tacticalTip = { r -> "Reduzir a Carga depois que o Especial foi anunciado não cancela o golpe, mas reduz seu dano em ${r.specialMitigationPctPerChargeRemoved}% por ponto removido (até ${EnemyRules.maxSpecialMitigationPct(r)}%), somando com Postura até o teto de ${r.defensiveReductionPctCap}%. A partir do turno ${r.furiaStartTurn}, a Fúria soma +${r.furiaDamagePerTurn} de dano por turno." }
     ),
     ESTADOS(
         id = "estados",

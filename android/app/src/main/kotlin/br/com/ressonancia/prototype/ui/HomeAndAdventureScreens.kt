@@ -476,7 +476,9 @@ fun MoreScreen(
     showRemoteMultiplayer: Boolean = BuildConfig.DEBUG,
     showDebugTools: Boolean = BuildConfig.DEBUG,
     duoBreakEnabled: Boolean = false,
-    onDuoBreakChange: (Boolean) -> Unit = {}
+    onDuoBreakChange: (Boolean) -> Unit = {},
+    botAnnouncesFirst: Boolean = false,
+    onBotAnnouncesFirstChange: (Boolean) -> Unit = {}
 ) {
     val world = LocalWorldVisualTheme.current
     var showGuide by remember { mutableStateOf(false) }
@@ -569,6 +571,18 @@ fun MoreScreen(
                             onDuoBreakChange(it)
                         },
                         tag = PlaytestRules.DUO_BREAK_TOGGLE_TAG,
+                        minHeight = 48.dp
+                    )
+                    // MOB-2 (T): only here, inside the debug block; a release build has no way to turn it on.
+                    SettingToggleRow(
+                        label = PlaytestRules.BOT_ANNOUNCE_TOGGLE_LABEL,
+                        detail = PlaytestRules.BOT_ANNOUNCE_TOGGLE_DETAIL,
+                        checked = botAnnouncesFirst,
+                        onCheckedChange = {
+                            onPlaySoundCue(PlaybackSoundCue.SELECT)
+                            onBotAnnouncesFirstChange(it)
+                        },
+                        tag = PlaytestRules.BOT_ANNOUNCE_TOGGLE_TAG,
                         minHeight = 48.dp
                     )
                     SettingToggleRow(
@@ -823,12 +837,12 @@ fun ReferenceScenariosScreen(
             Triple(
                 "VISUAL_COMBAT",
                 "Fusão e impacto · Comece aqui",
-                "Mãos de seis cartas com pares separados. Aproxime dois Impactos com M grátis, escolha o golpe e confirme para ver a fusão e o impacto em Kael. Teste separado da aventura."
+                "Mãos de seis cartas com pares separados. Aproxime dois Impactos com Mover grátis, escolha o golpe e confirme para ver a fusão e o impacto em Kael. Teste separado da aventura."
             ),
             Triple(
                 "RESONANCE",
                 "1. Supremos Prontos e Ressonância Dupla",
-                "Rhen e Ilsa começam com U pronto (${referenceScenarioRules.sparkMeterMax}/${referenceScenarioRules.sparkMeterMax} Centelhas) e Brasa em +${referenceScenarioRules.rhenBrasaMaxPct}% contra Kael com Carga 3 (Juízo anunciado). Ideal para testar Sol Absoluto, Reescrever Destino, mitigação de Carga e Ressonância Dupla (+${referenceScenarioRules.resonanceFixedDamage} fixos e Atordoar ignorando Resistência). Não concede recompensas."
+                "Rhen e Ilsa começam com Supremo pronto (${referenceScenarioRules.sparkMeterMax}/${referenceScenarioRules.sparkMeterMax} Centelhas) e Brasa em +${referenceScenarioRules.rhenBrasaMaxPct}% contra Kael com Carga 3 (Juízo anunciado). Ideal para testar Sol Absoluto, Reescrever Destino, mitigação de Carga e Ressonância Dupla (+${referenceScenarioRules.resonanceFixedDamage} fixos e Atordoar ignorando Resistência). Não concede recompensas."
             ),
             Triple(
                 "BRIDGE_PROMOTION",
@@ -893,6 +907,7 @@ fun ReportAndSettingsScreen(
     onChangePlaybackSpeed: (Int) -> Unit = {},
     onToggleNarration: (Boolean) -> Unit = {},
     onRestartTips: () -> Unit = {},
+    onToggleHaptics: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
@@ -977,6 +992,14 @@ fun ReportAndSettingsScreen(
                     checked = uiState.narrationEnabled,
                     onCheckedChange = onToggleNarration,
                     tag = "setting-toggle:narration"
+                )
+
+                SettingToggleRow(
+                    label = "Vibração",
+                    detail = "Um toque curto nos grandes momentos da luta. Desliga junto com o movimento reduzido.".takeIf { showSettingsDetails },
+                    checked = uiState.hapticsEnabled,
+                    onCheckedChange = onToggleHaptics,
+                    tag = "setting-toggle:haptics"
                 )
                 if (showSettingsDetails) Text(
                     "Áudio: Battle Theme I — HydroGene (CC0); SNES RPG Overworld II — Emma_MA (CC0); Cursor/Confirm — KillaMaaki (CC BY 3.0). Ganhos e formatos adaptados.\n" +

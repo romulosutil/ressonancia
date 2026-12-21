@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -299,6 +300,42 @@ class LargeFontWordSafeLabelsTest {
         }
     }
 
+    /** UX-6: the queued action names its enemy as the field does ("Eco-Lobo 2", never "Alvo 2"), with whole words in the 88 dp chip. */
+    private fun compactPlanEnemyTargetLabel(fontScale: Float) {
+        val combat = br.com.ressonancia.core.rules.GameEngine.setupCombat(
+            combatId = "enemy-target-label",
+            attemptId = "attempt_1",
+            seed = 20261019L,
+            enemiesToSpawn = listOf(br.com.ressonancia.core.model.EnemyKind.ECO_LOBO, br.com.ressonancia.core.model.EnemyKind.ECO_LOBO)
+        )
+        val enemy = combat.enemies.last()
+        val plan = br.com.ressonancia.core.model.HeroTurnPlan(
+            heroId = HeroId.RHEN,
+            paidActions = listOf(br.com.ressonancia.core.model.PlannedAction(
+                verb = br.com.ressonancia.core.model.ActionVerb.PLAY,
+                originPhysicalCardId = combat.rhen.hand.first { it.cardType == br.com.ressonancia.core.model.CardType.ATTACK }.primaryPhysicalId,
+                target = br.com.ressonancia.core.model.ActionTarget.EnemyTarget(enemy.instanceId)
+            ))
+        )
+        compose.setContent {
+            Phone360(fontScale) {
+                CompactPlanQueue(combat = combat, hero = combat.rhen, plan = plan, onMove = {}, onClearMove = {}, onClearSlot = {},
+                    onMoveBounds = {})
+            }
+        }
+        val label = combatEnemyLabelsPt(combat.enemies).getValue(enemy.instanceId)
+        val chip = compose.onNodeWithTag("queued-action:0").assertIsDisplayed()
+        val chipBounds = chip.fetchSemanticsNode().boundsInRoot
+        compose.onAllNodesWithText("Alvo", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        val nodes = compose.onAllNodesWithText(label, useUnmergedTree = true)
+        val semantics = nodes.fetchSemanticsNodes()
+        assertTrue("A fila deve dizer \"$label\" (fontScale=$fontScale)", semantics.isNotEmpty())
+        semantics.indices.forEach { idx ->
+            assertWholeBySemantics("Alvo da fila ($fontScale)", nodes[idx])
+            assertNoVisualOverflowAndFits("Alvo da fila ($fontScale)", semantics[idx], containerBounds = chipBounds)
+        }
+    }
+
     private fun j4CardDetailThreeTierArtCaptions(fontScale: Float) {
         compose.setContent {
             Phone360(fontScale) {
@@ -436,6 +473,9 @@ class LargeFontWordSafeLabelsTest {
     @Test fun collectionAlternativeLabelKeepsWholeWordsAtFont150() = j4CollectionAlternativeLabel(1.5f)
 
     @Test fun combatPlanFreeMoveLabelDoesNotTruncateAtFont100() = compactPlanFreeMoveLabel(1f)
+    @Test fun combatPlanEnemyTargetLabelKeepsWholeWordsAtFont100() = compactPlanEnemyTargetLabel(1f)
+    @Test fun combatPlanEnemyTargetLabelKeepsWholeWordsAtFont150() = compactPlanEnemyTargetLabel(1.5f)
+
     @Test fun combatPlanFreeMoveLabelDoesNotTruncateAtFont150() = compactPlanFreeMoveLabel(1.5f)
 
     @Test fun j4CardDetailThreeTierArtCaptionsStayVisibleAtFont150() = j4CardDetailThreeTierArtCaptions(1.5f)

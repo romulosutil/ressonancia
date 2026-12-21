@@ -382,5 +382,8 @@ class ProductTelemetryStore(
 
         /** O resumo do registro do processo, ou null quando não há (testes, prévias). */
         fun currentSummary(): ProductTelemetrySummary? = processInstance?.let { runCatching { it.summaryNow() }.getOrNull() }
+
+        /** PR-2: o registro do processo para o pedido de exportação, ou null quando não há registro (testes, prévias). */
+        fun currentLog(): ProductTelemetryLog? = processInstance?.let { runCatching { it.snapshot() }.getOrNull() }
     }
 }

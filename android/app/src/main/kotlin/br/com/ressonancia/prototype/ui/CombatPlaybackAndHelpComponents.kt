@@ -31,6 +31,7 @@ import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.rules.ComputedHit
 import br.com.ressonancia.core.rules.ContextualHelpTopic
+import br.com.ressonancia.core.rules.EnemyRules
 import br.com.ressonancia.core.rules.NextStepGuidance
 import br.com.ressonancia.prototype.ExcludeDialogFromScrollCapture
 import kotlinx.coroutines.delay
@@ -356,7 +357,7 @@ fun AnimatedEnemyHudCard(
  */
 internal fun specialCutPctPt(enemy: EnemyCombatState, rules: RulesetConfig?): String? =
     if (rules?.duoBreak == null || !enemy.currentIntention.isSpecial || enemy.specialMitigationPoints <= 0) null
-    else "${minOf(rules.specialMitigationMaxPoints, enemy.specialMitigationPoints) * rules.specialMitigationPctPerChargeRemoved}%"
+    else "${EnemyRules.specialMitigationPct(enemy, rules)}%"
 
 fun formatAnimatedEnemyIntentionText(enemy: EnemyCombatState, rules: RulesetConfig? = null): String {
     val intention = enemy.currentIntention
@@ -395,7 +396,7 @@ fun compactEnemyIntentionPt(enemy: EnemyCombatState, rules: RulesetConfig? = nul
         val hits = intention.damageComponents.joinToString(" · ") { comp ->
             val target = comp.targetHeroId.displayName
             val dmg = "${comp.basePlusFuriaDamage} → $target" +
-                if (cut == null && intention.isSpecial && enemy.specialMitigationPoints > 0) " (mitig.)" else ""
+                if (cut == null && intention.isSpecial && enemy.specialMitigationPoints > 0) " (enfraquecido)" else ""
             if (comp.appliesSoot) "$dmg + Fuligem" else dmg
         }
         parts.add(if (cut == null) hits else "$hits (-$cut)")

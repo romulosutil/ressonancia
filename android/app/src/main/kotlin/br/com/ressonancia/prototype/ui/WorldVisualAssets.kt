@@ -257,7 +257,7 @@ object SolvarraVisualAssets : WorldVisualAssets {
 
     override fun combatScenarioLabelPt(enemies: List<EnemyCombatState>): String = when {
         enemies.any { it.kind == EnemyKind.KAEL } -> "Portão de Cinzas · Confronto com Kael"
-        enemies.any { it.kind == EnemyKind.SENTINELA_LASCA } -> "Rota dos Rastros · Ruínas da Lasca"
+        enemies.any { it.kind == EnemyKind.SENTINELA_LASCA } -> "Rota dos Rastros · Sentinela de Lasca"
         enemies.any { it.kind == EnemyKind.SENTINELA_ANCESTRAL } -> "Ruínas da Sentinela · Guardiã Ancestral"
         else -> "Ruas de Solvarra · Defesa da Vila"
     }

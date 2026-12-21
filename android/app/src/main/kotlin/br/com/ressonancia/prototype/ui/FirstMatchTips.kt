@@ -2,6 +2,7 @@ package br.com.ressonancia.prototype.ui
 
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.*
+import br.com.ressonancia.core.rules.EnemyRules
 
 internal data class FirstMatchTip(val key: String, val title: String, val body: String)
 
@@ -21,7 +22,7 @@ internal fun nextCombatTip(state: RessonanciaUiState, selected: HandStack? = nul
     val candidates = buildList {
         add(FirstMatchTip("intentions", "Leia a intenção", "Os ícones nos inimigos mostram dano e alvo. Vocês agem antes deles."))
         if (hero.ultimateState == UltimateState.READY) add(FirstMatchTip("ultimate", "Seu Supremo está pronto", "Custa 1 ação e dura ${rules.ultimateWindowTurns} turnos. Dois Supremos no mesmo turno disparam a Ressonância."))
-        if (combat.enemies.any { it.isAlive && it.currentIntention.isSpecial }) add(FirstMatchTip("charge", "O Especial foi anunciado", "Cortar Carga reduz o dano em ${rules.specialMitigationPctPerChargeRemoved}% por ponto (até ${rules.specialMitigationMaxPoints * rules.specialMitigationPctPerChargeRemoved}%)."))
+        if (combat.enemies.any { it.isAlive && it.currentIntention.isSpecial }) add(FirstMatchTip("charge", "O Especial foi anunciado", "Cortar Carga reduz o dano em ${rules.specialMitigationPctPerChargeRemoved}% por ponto (até ${EnemyRules.maxSpecialMitigationPct(rules)}%)."))
         if (selected?.inTransit == true) add(FirstMatchTip("transit", "Chegou pela Ponte", "Em trânsito neste turno: funde se juntar par, mas só age no próximo turno."))
         if (selected?.inspired == true) add(FirstMatchTip("inspired", "Promovida, sem fusão", "Subiu de rank sem cópias. Pode jogar agora; só volta a fundir no próximo turno."))
         when (selected?.abilityId) {
@@ -39,17 +40,27 @@ internal fun nextCombatTip(state: RessonanciaUiState, selected: HandStack? = nul
             CardAbilityId.BRADO_RUBRO, CardAbilityId.GEADA_PROTETORA -> add(FirstMatchTip("defense", "Prepare a proteção", "Guarda absorve dano antes da Vida até o próximo turno. Posturas reduzem dano recebido."))
             else -> Unit
         }
+        // MOB-6: only four tips are always on the list (intention, card→target, fusion→Centelha, Lutar). The others wait until their term
+        // shows up in this hero's own fight. The keys did not change, so a progress saved before this change still marks what was read.
         if (plan.normalizedPaidActions().any { it.verb != ActionVerb.PASS }) add(FirstMatchTip("confirm", "Escolher ainda é preparar", "As ações alternam por Iniciativa. Confira seus alvos e toque em Lutar."))
         add(FirstMatchTip("actions", "Carta, depois alvo", "Arraste uma carta até a arena ou toque para escolher. Você tem ${rules.paidActionsPerTurn} ações por turno."))
-        add(FirstMatchTip("merge", "Aproxime cartas iguais", "Cartas iguais vizinhas fundem automaticamente até Ouro. Use Mover grátis para juntá-las."))
-        add(FirstMatchTip("sparks", "Fusão alimenta o Supremo", "Cada ação com fusão dá até 1 Centelha (teto ${rules.sparkTurnCapPerHero}/turno). Com ${rules.sparkMeterMax}, o Supremo acende."))
-        add(FirstMatchTip("passive", if (heroId == HeroId.RHEN) "Sua brasa continua crescendo" else "Proteção traz Calmaria", if (heroId == HeroId.RHEN) "Cada Centelha ganha dá +${rules.rhenBrasaPctPerSpark}% nos Ataques (até ${rules.rhenBrasaMaxPct}%)." else "Se ninguém perder Vida no turno, Ilsa ganha ${rules.ilsaCalmariaSparks} Centelha no próximo início."))
-        add(FirstMatchTip("discard", "Renove uma carta no fim", "Em Ler, marque 1 carta para descarte livre no fim do turno."))
-        add(FirstMatchTip("coop", "Combinem a próxima jogada", "Use Combinar no menu para enviar até 2 sinais rápidos para a dupla."))
+        add(FirstMatchTip("sparks", "Fusão alimenta o Supremo", "Cartas iguais vizinhas fundem sozinhas até Ouro. Cada ação com fusão dá até 1 Centelha (teto ${rules.sparkTurnCapPerHero}/turno). Com ${rules.sparkMeterMax}, o Supremo acende."))
+        if (hasSeparatedPair(hero.hand)) add(FirstMatchTip("merge", "Aproxime cartas iguais", "Cartas iguais vizinhas fundem automaticamente até Ouro. Use Mover grátis para juntá-las."))
+        if (heroId == HeroId.RHEN && hero.sparks > 0) add(FirstMatchTip("passive", "Sua brasa continua crescendo", "Cada Centelha ganha dá +${rules.rhenBrasaPctPerSpark}% nos Ataques (até ${rules.rhenBrasaMaxPct}%)."))
+        if (heroId == HeroId.ILSA && combat.turnNumber > 1 && !combat.anyHeroLostHpLastTurn) add(FirstMatchTip("passive", "Proteção traz Calmaria", "Se ninguém perder Vida no turno, Ilsa ganha ${rules.ilsaCalmariaSparks} Centelha no próximo início."))
+        if (selected != null && combat.turnNumber > 1) add(FirstMatchTip("discard", "Renove uma carta no fim", "Em Ler, marque 1 carta para descarte livre no fim do turno."))
+        if (combat.turnNumber > 1) add(FirstMatchTip("coop", "Combinem a próxima jogada", "Toque em Combinar para enviar até ${CoopSignalsCatalogue.MAX_PINGS_PER_PLAN} sinais rápidos para a dupla."))
     }
     return candidates.map { it.copy(key = "${heroId.name}:${it.key}") }
         .firstOrNull { it.key !in state.firstMatchTips.acknowledged }
 }
+
+/** MOB-6: the always-on tips of the first fight, in this order (the rest only when their term shows up). */
+internal val CORE_FIRST_FIGHT_TIP_KEYS = listOf("intentions", "actions", "sparks", "confirm")
+
+/** Two equal cards that could still fuse but are apart in the hand: the moment "Mover grátis para juntá-las" means something. */
+private fun hasSeparatedPair(hand: List<HandStack>): Boolean =
+    hand.filter { it.canMergeAutomatically && !it.inTransit }.groupBy { it.abilityId to it.rank }.values.any { it.size >= 2 }
 
 internal fun nextAdventureTip(state: RessonanciaUiState): FirstMatchTip? {
     val adventure = state.adventure ?: return null

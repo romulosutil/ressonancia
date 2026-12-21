@@ -434,7 +434,7 @@ internal fun legalCombatDragChoices(
 ): List<CombatDragChoice> {
     val physicalId = stack.primaryPhysicalId
     fun freeMove(target: MoveTarget) = CombatDragChoice(
-        "Mover com M grátis", CombatDragCommand.Plan(
+        "Mover grátis", CombatDragCommand.Plan(
             PlannedAction(ActionVerb.FREE_MOVE, physicalId, ActionTarget.MoveDestination(target)), -1
         )
     )
@@ -487,7 +487,7 @@ internal fun legalCombatDragChoices(
                 if (!options.canFreeMove) emptyList()
                 else options.moveDestinations.map { option ->
                     freeMove(option.moveTarget).copy(
-                        label = "${option.labelPt}${if (option.triggersMerge) " · fusão" else ""} · M grátis${moveWarningTag(option)}"
+                        label = "${option.labelPt}${if (option.triggersMerge) " · fusão" else ""} · Mover grátis${moveWarningTag(option)}"
                     )
                 }
             } else {

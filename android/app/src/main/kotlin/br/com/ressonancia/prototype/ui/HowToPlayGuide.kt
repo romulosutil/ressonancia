@@ -40,7 +40,7 @@ internal fun HowToPlayGuide(rules: RulesetConfig, onDismiss: () -> Unit, onOpenR
                     Text(titles[page], color = world.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     when (page) {
                         0 -> {
-                            GuideParagraph("Ressonância é um RPG cooperativo de cartas. Você e sua dupla conduzem Rhen e Ilsa por escolhas, combates e uma fogueira até enfrentar Kael.")
+                            GuideParagraph("Ressonância é um RPG cooperativo de cartas. Você e sua dupla conduzem Rhen e Ilsa por uma jornada de escolhas e combates até enfrentar Kael.")
                             GuideParagraph("O objetivo é derrotar os inimigos e manter a dupla de pé. Rhen ataca e provoca; Ilsa protege, controla inimigos e fortalece as cartas de Rhen.")
                             GuideParagraph("No solo, você escolhe um herói e o bot cuida do outro. Em dupla local, cada pessoa prepara seu herói e passa o aparelho. As escolhas da aventura mudam o caminho e a preparação da luta final.")
                             GuideParagraph("Este APK funciona offline, com cenas preparadas. A aventura é salva automaticamente.")

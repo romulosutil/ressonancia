@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.ressonancia.core.model.CardType
 import br.com.ressonancia.core.model.EnemyCombatState
+import br.com.ressonancia.core.content.RulesetConfig
 
 /** A luz ocupa a borda da miniatura, deixando os olhos e a leitura de Vida livres. */
 internal fun Modifier.portraitLight(focus: Color?, guard: Boolean, linked: Boolean, hit: Color,
@@ -156,7 +158,9 @@ internal fun EnemyIntentionLine(
     minimal: Boolean = false,
     compactLargeFont: Boolean = false,
     /** L1-2: the own plan makes this intention not happen (the enemy falls first or is cancelled); the plate shows it struck through. */
-    struckThrough: Boolean = false
+    struckThrough: Boolean = false,
+    /** UX-6: what TalkBack reads instead of the compact text ("ataca Rhen com 12" for "12 → Rhen"); null reads [text] as it is. */
+    spokenPt: String? = null
 ) {
     val world = LocalWorldVisualTheme.current
     val intention = enemy.currentIntention
@@ -204,9 +208,48 @@ internal fun EnemyIntentionLine(
             style = baseStyle,
             modifier = Modifier.weight(1f),
             textModifier = Modifier.testTag("enemy-intent:${enemy.instanceId}")
+                .then(if (spokenPt == null) Modifier else Modifier.semantics { contentDescription = spokenPt })
         )
     }
 }
+
+/**
+ * UX-6 / UX-8: the enemy's intention as TalkBack says it, from the same state the plate shows (no new rule): "ataca Rhen com 12" for
+ * "12 → Rhen", "ganha 6 de Guarda", "intenção cancelada". The number is the announced one (`AnnouncedDamageComponent.basePlusFuriaDamage`), as on
+ * the plate; a special already weakened says so ("enfraquecido", or the cut of the 5.0-J.5).
+ */
+internal fun enemyIntentionSpokenPt(enemy: EnemyCombatState, rules: RulesetConfig?): String {
+    val intention = enemy.currentIntention
+    if (enemy.isControlledThisTurn || intention.isCancelled) return "intenção cancelada"
+    val cut = specialCutPctPt(enemy, rules)
+    val parts = buildList {
+        intention.damageComponents.forEach { comp ->
+            add("ataca ${comp.targetHeroId.displayName} com ${comp.basePlusFuriaDamage}" +
+                (if (comp.appliesSoot) " e aplica Fuligem" else "") +
+                when {
+                    cut != null -> ", corte de $cut"
+                    intention.isSpecial && enemy.specialMitigationPoints > 0 -> ", enfraquecido"
+                    else -> ""
+                })
+        }
+        if (intention.guardGain > 0) add("ganha ${intention.guardGain} de Guarda")
+        if (intention.permanentAttackBuffGain > 0) add("fortalece os próximos golpes em ${intention.permanentAttackBuffGain}")
+        if (intention.immediateChargeGain > 0) add("ganha ${intention.immediateChargeGain} de Carga")
+    }
+    return parts.joinToString(", ").ifEmpty { intention.titlePt }
+}
+
+/**
+ * UX-8: the start of the enemy plate's single TalkBack sentence, "Eco-Lobo 1, 55 de 55" (and its Guarda when it has some). The plate is
+ * one merged button: its intention line adds "ataca Rhen com 12" ([enemyIntentionSpokenPt]), so the whole reads
+ * "Eco-Lobo 1, 55 de 55, ataca Rhen com 12".
+ */
+internal fun enemyPlateDescriptionPt(label: String, enemy: EnemyCombatState): String =
+    if (!enemy.isAlive) "$label, vencido"
+    else "$label, ${enemy.hp} de ${enemy.maxHp}" + if (enemy.guard > 0) ", ${enemy.guard} de Guarda" else ""
+
+/** UX-8: what the enemy plate does when tapped, for TalkBack ("Toque duas vezes para escolher alvo"). */
+internal const val ENEMY_TARGET_CLICK_LABEL_PT = "Escolher alvo"
 
 /**
  * L1-2: "Seu plano: −8 · −6 Guarda" or "Seu plano: Cai antes de agir · evita 12" under the enemy's bars (tag `enemy-plan-line:<id>`).

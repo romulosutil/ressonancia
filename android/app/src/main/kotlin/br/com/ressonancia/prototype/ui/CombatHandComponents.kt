@@ -348,6 +348,9 @@ internal fun FanCardItem(
         modifier.size(cardWidth, cardHeight).semantics {
             contentDescription = "Carta ${positionIndex + 1} de $totalCards: ${RulesetCatalogue.cardDefinition(stack.abilityId, rules).namePt}, ${stack.rank.displayName}, ${roleLabel(stack.cardType)}"
         }, selected = isSelected,
+        // DS-5: bigger painted role icon with a role-coloured tab on the exposed strip; no name cut by the next card.
+        fanStrip = true,
+        showTitle = fanCardShowsTitle(positionIndex, totalCards, isSelected),
         stateLabel = when {
             stack.inTransit -> "Em trânsito"
             stack.inspired -> "Inspirada"

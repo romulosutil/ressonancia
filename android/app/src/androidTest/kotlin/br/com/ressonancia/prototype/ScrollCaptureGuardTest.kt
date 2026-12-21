@@ -49,7 +49,10 @@ class ScrollCaptureGuardTest {
     @Test fun mainActivityExcludesComposeFromLongScreenshot() {
         assumeTrue("Captura longa existe a partir da API 31", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // R-6: sem o pedido de exportação (PR-2), que abriria um diálogo por cima num aparelho com jornada concluída ou no D7.
+        val intent = android.content.Intent(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_EXPORT_PROMPT, false)
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             scenario.onActivity { activity ->
                 val content = activity.findViewById<View>(android.R.id.content)
                 assertTrue("A view de conteúdo precisa da dica EXCLUDE_DESCENDANTS",

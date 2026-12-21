@@ -247,4 +247,36 @@ class CombatPresentationTest {
             assertFalse(frame.concealsHandCardFor(HeroId.RHEN))
         }
     }
+
+    /**
+     * FE-2: every sealed subtype of [CombatDomainEvent] is classified for the projection ("muda estado" × "só celebra"), and only once.
+     * `KClass.sealedSubclasses` needs kotlin-reflect, which the app does not ship; the JVM's PermittedSubclasses attribute (Kotlin emits it
+     * for JVM 17) lists the same subtypes.
+     */
+    @Test fun everyCombatEventSubtypeIsClassifiedForTheProjection() {
+        fun leaves(type: Class<*>): List<Class<*>> {
+            val permitted = type.permittedSubclasses
+            return if (permitted.isNullOrEmpty()) listOf(type) else permitted.flatMap(::leaves)
+        }
+        val root = CombatDomainEvent::class.java.permittedSubclasses
+        assertNotNull("CombatDomainEvent precisa ser sealed com PermittedSubclasses no bytecode (JVM 17)", root)
+        val subtypes = root!!.flatMap(::leaves).map { it.kotlin }.toSet()
+        assertTrue("Subtipos lidos: ${subtypes.size}", subtypes.size >= 40)
+        val changes = CombatPresentation.STATE_CHANGING_EVENTS
+        val celebrates = CombatPresentation.CELEBRATION_ONLY_EVENTS
+        val missing = subtypes - changes - celebrates
+        assertTrue("Subtipos sem classificação no project (CombatPresentation): ${missing.map { it.simpleName }}", missing.isEmpty())
+        assertTrue("Classificados nas duas listas: ${(changes intersect celebrates).map { it.simpleName }}", (changes intersect celebrates).isEmpty())
+        assertTrue("Classes que não são subtipos: ${(changes + celebrates - subtypes).map { it.simpleName }}", (changes + celebrates - subtypes).isEmpty())
+    }
+
+    @Test fun celebrationOnlyEventsKeepTheShownState() {
+        val start = base()
+        val enemy = start.enemies.single()
+        val events = listOf<CombatDomainEvent>(CombatDomainEvent.DoubleResonanceTriggered(enemy.instanceId, "Kael", 30, true))
+        val result = TurnResolutionResult("celebrate", 1, start, events, emptyList(),
+            TurnPlaybackBuilder.buildCauseAndEffectTimeline(events, br.com.ressonancia.core.content.RulesetCatalogue.defaultRuleset), presentationStartState = start)
+        assertTrue(CombatDomainEvent.DoubleResonanceTriggered::class in CombatPresentation.CELEBRATION_ONLY_EVENTS)
+        CombatPresentation.frames(result).forEach { assertEquals(it.before, it.after) }
+    }
 }

@@ -94,6 +94,19 @@ internal object UtilityWeightVariants {
 
     val G0H0 = UtilityWeights(::withoutFocusAndSync)
     val G0H0M0 = UtilityWeights(::withoutFocusAndSync, hysteresisMargin = 0L)
+
+    /**
+     * Rodada 3, BE-3 ([DerivedProfile.EGO_U]): o egoísta derivado do `bridge-8`. Sem valor para o apoio ao parceiro (e') nem para a
+     * Sincronia (h), e a proteção da dupla (c) pela metade: joga o próprio dano e arrisca mais. Os números moram aqui, em `src/test`.
+     */
+    private fun egoistic(c: BotUtilityCatalogue.Consideration): Long = when (c) {
+        BotUtilityCatalogue.Consideration.PARTNER_BONUS, BotUtilityCatalogue.Consideration.SYNC,
+        BotUtilityCatalogue.Consideration.TARGET_PRIORITY -> 0L
+        BotUtilityCatalogue.Consideration.SAFETY_LOSS -> BotUtilityCatalogue.weight(c) / 4
+        else -> BotUtilityCatalogue.weight(c)
+    }
+
+    val EGO = UtilityWeights(::egoistic)
 }
 
 object PlayerProfiles {

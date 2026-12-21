@@ -517,7 +517,7 @@ object TurnPlaybackBuilder {
                             targetEnemyId = ev.enemyId,
                             causeTitlePt = "Carga de ${ev.enemyNamePt}: ${ev.oldCharge} → ${ev.newCharge}",
                             effectSummaryPt = ev.reasonPt +
-                                if (ev.specialMitigationPoints > 0) " (Especial mitigado em -${ev.specialMitigationPoints * config.specialMitigationPctPerChargeRemoved}%)." else ".",
+                                if (ev.specialMitigationPoints > 0) " (Especial mitigado em -${EnemyRules.specialMitigationPctForPoints(ev.specialMitigationPoints, config)}%)." else ".",
                             soundCue = PlaybackSoundCue.CONFIRM,
                             enemyAnimationState = EnemyVisualAnimationState.PREPARE_INTENTION
                         )

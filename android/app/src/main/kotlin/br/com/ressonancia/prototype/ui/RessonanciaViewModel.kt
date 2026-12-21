@@ -121,7 +121,13 @@ data class RessonanciaUiState(
     val pendingEnemyEntranceAttemptId: String? = null,
     val seenSolvarraPrologue: Boolean = false,
     val seenVolteriaPrologue: Boolean = false,
-    val activePrologueEraId: String? = null
+    val activePrologueEraId: String? = null,
+    /** MOB-5: "Vibração" no replay (só arquivo de preferências; ligada por padrão). */
+    val hapticsEnabled: Boolean = true,
+    /** MOB-2 (T, debug only): "Bot avisa antes (bridge-10, teste)". Always false in release ([setBotAnnouncesFirst]). */
+    val botAnnouncesFirst: Boolean = false,
+    /** MOB-2 / R4-2 (memory only): the resultId of the solo turn whose announcement the bot did not keep ("Ilsa mudou de plano"). */
+    val botChangedPlanResultId: String? = null
 ) {
     val diamonds: Int get() = collection.diamonds
 
@@ -612,6 +618,8 @@ class RessonanciaViewModel(
                 )
             }
         }
+        // MOB-5: the vibration switch lives only in the preferences file, whatever the save outcome.
+        _uiState.value = _uiState.value.copy(hapticsEnabled = prefs.hapticsEnabled, botAnnouncesFirst = debugToolsEnabled && prefs.botAnnouncesFirst)
     }
 
     fun navigateTo(screen: AppScreen) {
@@ -699,6 +707,68 @@ class RessonanciaViewModel(
             candidateState = candidate,
             failureMessagePt = "Falha ao salvar a preferência de ambiência."
         )
+    }
+
+    /**
+     * MOB-2 (T): "Bot avisa antes (bridge-10, teste)". Só em debug (release ignora) e só no arquivo de preferências. Ligada, o bot do solo
+     * planeja com [BotPolicies.soloPolicyFor] (bridge-10) e publica o anúncio no plano não confirmado dele ([syncSoloBotAnnouncement]).
+     */
+    fun setBotAnnouncesFirst(enabled: Boolean) {
+        if (!debugToolsEnabled) return
+        val current = _uiState.value
+        if (current.botAnnouncesFirst == enabled) return
+        val candidate = current.copy(botAnnouncesFirst = enabled, statusToastMessage = null)
+        if (saveRepository.savePreferencesAtomic(preferencesSnapshotOf(candidate)).isFailure) {
+            _uiState.value = current.copy(statusToastMessage = "Falha ao salvar a preferência do aviso do bot.")
+            return
+        }
+        _uiState.value = candidate
+        syncSoloBotAnnouncement()
+    }
+
+    /** MOB-2: the debug key as the solo bot reads it; false in release whatever the preferences file says. */
+    private fun soloBotAnnouncesFirst(): Boolean = debugToolsEnabled && _uiState.value.botAnnouncesFirst
+
+    /**
+     * R4-2: whether the bridge-10 PLAN kept the announcement, as the core says ([br.com.ressonancia.core.bot.BotPlanOutcome.announcementKept]:
+     * null outside UTILITY_10 and for a Fallen bot). false → [RessonanciaUiState.botChangedPlanResultId] → strip "Ilsa mudou de plano".
+     * What happens in the resolution (a target that falls first) is not judged here.
+     */
+    internal fun soloBotAnnouncementKept(outcome: br.com.ressonancia.core.bot.BotPlanOutcome?): Boolean? = outcome?.announcementKept
+
+    /**
+     * MOB-2 (T): with the key on, puts the solo bot's announcement ([BotPolicies.announce], pure; it ignores both plans) in the bot's
+     * UNCONFIRMED plan, so the human sees it through the public view (chip by the portrait). On confirmation [confirmActiveHeroPlan]
+     * recomputes the same announcement with the same policy and keeps it. Key off: clears a leftover announcement, so the bot's open plan
+     * is empty as it always was. Memory only: the next save carries it, and a reload recomputes it. Idempotent; no-op outside a local solo
+     * planning phase.
+     */
+    fun syncSoloBotAnnouncement() {
+        val current = _uiState.value
+        val adv = current.adventure ?: return
+        if (adv.mode != GameMode.SOLO_BOT) return
+        val combat = adv.activeCombat ?: return
+        if (combat.phase != CombatPhase.PLANNING) return
+        val botHero = adv.humanHero.partner()
+        val botPlan = combat.planFor(botHero)
+        if (botPlan.isConfirmed) return
+        val signals = if (soloBotAnnouncesFirst() && !combat.hero(botHero).isFallen) {
+            val config = RulesetCatalogue.configFor(combat)
+            BotPolicies.announce(BotPolicies.soloPolicyFor(config, botAnnouncesFirst = true), combat, botHero, config)
+        } else emptyList()
+        if (botPlan.pings == signals) return
+        _uiState.value = current.copy(adventure = adv.copy(activeCombat = combat.updatePlan(botHero) { it.copy(pings = signals) }))
+    }
+
+    /** MOB-5: interruptor "Vibração". Grava só o arquivo de preferências (o save da jornada não muda) antes de a tela mudar. */
+    fun setHapticsEnabled(enabled: Boolean) {
+        val current = _uiState.value
+        val candidate = current.copy(hapticsEnabled = enabled, statusToastMessage = null)
+        if (saveRepository.savePreferencesAtomic(preferencesSnapshotOf(candidate)).isFailure) {
+            _uiState.value = current.copy(statusToastMessage = "Falha ao salvar a preferência de vibração.")
+            return
+        }
+        _uiState.value = candidate
     }
 
     fun setNarrationEnabled(enabled: Boolean) {
@@ -1715,7 +1785,7 @@ class RessonanciaViewModel(
             if (ping in currentPings) {
                 currentPings.remove(ping)
             } else {
-                if (currentPings.size >= 2) {
+                if (currentPings.size >= CoopSignalsCatalogue.MAX_PINGS_PER_PLAN) {
                     currentPings.removeAt(0)
                 }
                 currentPings.add(ping)
@@ -1754,7 +1824,8 @@ class RessonanciaViewModel(
             val botHero = activeHero.partner()
             // 0.6.0 Etapa 8 (B8.10): the solo bot plans with the policy of the fight's ruleset (bridge-8-utilidade; bridge-9-quebra in the
             // 5.0-J.5); the trace (B8.12) goes to the report only, never to the plan (wire) nor on screen.
-            val botPolicy = BotPolicies.soloDefaultFor(RulesetCatalogue.configFor(updatedCombat))
+            // MOB-2 (debug key): the bridge-10 keeps what it announced at the start of the turn; key off = soloDefaultFor, as before.
+            val botPolicy = BotPolicies.soloPolicyFor(RulesetCatalogue.configFor(updatedCombat), soloBotAnnouncesFirst())
             val botOutcome = if (updatedCombat.hero(botHero).isFallen) {
                 null
             } else {
@@ -1772,6 +1843,10 @@ class RessonanciaViewModel(
                 ilsaDurationMs = candidateIlsaDurationMs,
                 botDecisionTraces = botOutcome?.traces.orEmpty()
             )
+            // MOB-2 / R4-2: remember (memory only) the turn whose announcement the bot did not keep, for the discreet "mudou de plano".
+            if (botPolicy.announcesFirst && soloBotAnnouncementKept(botOutcome) == false) {
+                _uiState.value.activeTurnResolutionModal?.resultId?.let { _uiState.value = _uiState.value.copy(botChangedPlanResultId = it) }
+            }
         } else {
             // LOCAL_DUO
             val partnerHero = activeHero.partner()
@@ -1826,7 +1901,7 @@ class RessonanciaViewModel(
 
         val botHero = humanHero.partner()
         // B8.10: same policy as confirmActiveHeroPlan (the solo policy of the fight's ruleset), with its trace for the report (B8.12).
-        val botOutcome = BotPolicies.planWithTrace(BotPolicies.soloDefaultFor(RulesetCatalogue.configFor(combat)), combat, botHero)
+        val botOutcome = BotPolicies.planWithTrace(BotPolicies.soloPolicyFor(RulesetCatalogue.configFor(combat), soloBotAnnouncesFirst()), combat, botHero)
         val updatedCombat = combat
             .updatePlan(humanHero) { HeroTurnPlan(humanHero, isConfirmed = true) }
             .updatePlan(botHero) { botOutcome.plan }
@@ -2090,7 +2165,9 @@ class RessonanciaViewModel(
         duoBreakEnabled = state.duoBreakEnabled,
         seenDuoBreakTip = state.seenDuoBreakTip,
         seenSolvarraPrologue = state.seenSolvarraPrologue,
-        seenVolteriaPrologue = state.seenVolteriaPrologue
+        seenVolteriaPrologue = state.seenVolteriaPrologue,
+        hapticsEnabled = state.hapticsEnabled,
+        botAnnouncesFirst = state.botAnnouncesFirst
     )
 
     private fun persistAndCommitUiState(

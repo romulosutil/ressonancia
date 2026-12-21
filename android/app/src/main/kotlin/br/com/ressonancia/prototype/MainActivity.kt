@@ -58,18 +58,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
-                RessonanciaAppRoot(viewModel = vm, storageDir = storageDir)
+                // R-6: o pedido de exportação só na Activity de produção; um teste instrumentado o desliga pelo extra.
+                RessonanciaAppRoot(viewModel = vm, storageDir = storageDir,
+                    exportPromptEnabled = intent?.getBooleanExtra(EXTRA_EXPORT_PROMPT, true) ?: true)
             }
         }
         // D4-FIX: o "Capturar mais" do sistema derrubava o app dentro do ComposeScrollCaptureCallback (Compose 1.7); ver o guarda.
         findViewById<android.view.View>(android.R.id.content).excludeDescendantsFromScrollCapture()
     }
+
+    companion object {
+        /** R-6: `false` desliga o pedido de exportação (PR-2) nesta Activity; para testes instrumentados. */
+        const val EXTRA_EXPORT_PROMPT = "br.com.ressonancia.prototype.EXPORT_PROMPT"
+    }
 }
 
+/** [exportPromptEnabled]: o pedido de exportação (PR-2); desligado por padrão, ligado só pela [MainActivity] (R-6). */
 @Composable
 fun RessonanciaAppRoot(
     viewModel: RessonanciaViewModel,
-    storageDir: File
+    storageDir: File,
+    exportPromptEnabled: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -200,6 +209,7 @@ fun RessonanciaAppRoot(
         SideEffect { initialHome = false }
     }
     CompositionLocalProvider(LocalBossIntroEnabled provides true, LocalEnemySfx provides enemySfx,
+        LocalBattleHapticsEnabled provides liveUiState.hapticsEnabled,
         LocalBattleSfx provides battleSfx, LocalStopBattleSfx provides stopBattleSfx,
         LocalBattleArtwork provides artwork, LocalPreparedReplayArtwork provides replayArtwork) {
     val reduced = battleMotionReduced(liveUiState.reducedMotionEnabled, systemAnimationsOff())
@@ -355,6 +365,8 @@ fun RessonanciaAppRoot(
                 onJ4UnlockAllTechniquesChange = viewModel::setJ4UnlockAllTechniquesForTest,
                 duoBreakEnabled = uiState.duoBreakEnabled,
                 onDuoBreakChange = viewModel::setDuoBreakEnabled,
+                botAnnouncesFirst = uiState.botAnnouncesFirst,
+                onBotAnnouncesFirstChange = viewModel::setBotAnnouncesFirst,
                 showRemoteMultiplayer = uiState.debugToolsEnabled,
                 showDebugTools = uiState.debugToolsEnabled
             )
@@ -491,6 +503,10 @@ fun RessonanciaAppRoot(
                     viewModel.setMusicAmbienceEnabled(enabled)
                 },
                 onToggleNarration = viewModel::setNarrationEnabled,
+                onToggleHaptics = { enabled ->
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.setHapticsEnabled(enabled)
+                },
                 onChangePlaybackSpeed = { speed ->
                     playCue(PlaybackSoundCue.SELECT)
                     viewModel.setPlaybackSpeedMultiplier(speed)
@@ -522,6 +538,12 @@ fun RessonanciaAppRoot(
                     viewModel.dismissPrologue()
                 }
             )
+        }
+    }
+    // PR-2: o pedido de exportação (fim da 1ª jornada, D7), uma vez por gatilho; nunca sobre o prólogo nem numa luta.
+    if (exportPromptEnabled && liveUiState.activePrologueEraId == null) {
+        RessonanciaTheme(worldThemeForEra(liveUiState.adventure?.journeyEraId()?.takeIf { liveUiState.currentScreen == AppScreen.ADVENTURE_SCENE })) {
+            br.com.ressonancia.prototype.ui.ExportFeedbackPromptHost(liveUiState, storageDir)
         }
     }
     }

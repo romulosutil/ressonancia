@@ -111,4 +111,81 @@ class FirstMatchTipsTest {
         val secret = prepared.planIlsa.copy(paidActions = listOf(PlannedAction(ActionVerb.PASS)))
         assertEquals(nextCombatTip(state, bridge), nextCombatTip(state.copy(adventure = state.adventure!!.copy(activeCombat = prepared.copy(planIlsa = secret))), bridge))
     }
+
+    // --- MOB-6: four tips always, the others only when their term shows up ---
+
+    /** Every tip [nextCombatTip] would show, acknowledging one after the other. */
+    private fun sequence(state: RessonanciaUiState, selected: HandStack? = null): List<String> {
+        var current = state
+        val keys = mutableListOf<String>()
+        while (keys.size < 40) {
+            val tip = nextCombatTip(current, selected) ?: break
+            keys += tip.key
+            current = current.copy(firstMatchTips = current.firstMatchTips.copy(acknowledged = current.firstMatchTips.acknowledged + tip.key))
+        }
+        return keys
+    }
+
+    /** The natural first fight, with a hand of distinct cards (no pair to join) so only the core tips can show. */
+    private fun firstTurn(vm: RessonanciaViewModel, edit: (CombatState) -> CombatState = { it }): RessonanciaUiState {
+        // One adventure per ViewModel: the tips belong to the first adventure only.
+        if (vm.uiState.value.adventure == null) adventure(vm)
+        val state = vm.uiState.value
+        val combat = state.activeCombat!!
+        val distinctHand = combat.rhen.hand.distinctBy { it.abilityId to it.rank }
+        val clean = combat.copy(turnNumber = 1, rhen = combat.rhen.copy(hand = distinctHand, sparks = 0))
+        return state.copy(adventure = state.adventure!!.copy(activeCombat = edit(clean)))
+    }
+
+    @Test fun `first turn shows only intention card-target and fusion-Centelha, and Lutar once an action is chosen`() {
+        val vm = RessonanciaViewModel(SaveRepository(temporary.newFolder()))
+        val state = firstTurn(vm)
+        assertFalse(state.activeCombat!!.enemies.any { it.isAlive && it.currentIntention.isSpecial })
+        assertEquals(listOf("RHEN:intentions", "RHEN:actions", "RHEN:sparks"), sequence(state))
+        val withAction = firstTurn(vm) { c ->
+            c.copy(planRhen = c.planRhen.copy(paidActions = listOf(PlannedAction(ActionVerb.PLAY, c.rhen.hand.first().primaryPhysicalId),
+                PlannedAction.pass(), PlannedAction.pass())))
+        }
+        assertEquals(listOf("RHEN:intentions", "RHEN:confirm", "RHEN:actions", "RHEN:sparks"), sequence(withAction))
+        assertEquals(CORE_FIRST_FIGHT_TIP_KEYS.map { "RHEN:$it" }.toSet(), sequence(withAction).toSet())
+        // The fusion tip carries the merge rule and the catalogue numbers.
+        val sparks = nextCombatTip(withAction.copy(firstMatchTips = withAction.firstMatchTips.copy(
+            acknowledged = setOf("RHEN:intentions", "RHEN:confirm", "RHEN:actions"))))!!
+        val rules = br.com.ressonancia.core.content.RulesetCatalogue.configFor(withAction.activeCombat!!)
+        assertTrue(sparks.body.contains("fundem sozinhas até Ouro"))
+        assertTrue(sparks.body.contains("Com ${rules.sparkMeterMax}, o Supremo acende"))
+    }
+
+    @Test fun `the other tips wait for their term`() {
+        val vm = RessonanciaViewModel(SaveRepository(temporary.newFolder()))
+        val core = setOf("RHEN:intentions", "RHEN:actions", "RHEN:sparks")
+        // A pair of equal cards apart in the hand: "Aproxime cartas iguais".
+        val paired = firstTurn(vm) { c ->
+            val a = c.rhen.hand.first { it.canMergeAutomatically && !it.inTransit }
+            val twin = a.copy(members = a.members.map { it.copy(id = it.id + "-gemea") })
+            c.copy(rhen = c.rhen.copy(hand = c.rhen.hand + twin))
+        }
+        assertEquals(core + "RHEN:merge", sequence(paired).toSet())
+        // A Centelha gained: Brasa Crescente.
+        assertEquals(core + "RHEN:passive", sequence(firstTurn(vm) { c -> c.copy(rhen = c.rhen.copy(sparks = 1)) }).toSet())
+        // From the second turn: Combinar; with a card in hand selected, the free discard too.
+        val second = firstTurn(vm) { c -> c.copy(turnNumber = 2) }
+        assertEquals(core + "RHEN:coop", sequence(second).toSet())
+        val card = second.activeCombat!!.rhen.hand.first()
+        assertTrue(sequence(second, card).containsAll(listOf("RHEN:coop", "RHEN:discard")))
+        assertFalse("RHEN:discard" in sequence(second))
+        assertTrue(nextCombatTip(second.copy(firstMatchTips = second.firstMatchTips.copy(acknowledged = core)))!!.body.contains("Toque em Combinar"))
+    }
+
+    @Test fun `progress saved before MOB-6 keeps every tip already read`() {
+        val vm = RessonanciaViewModel(SaveRepository(temporary.newFolder()))
+        val state = firstTurn(vm) { c -> c.copy(turnNumber = 2) }
+        val id = state.adventure!!.adventureId
+        // The JSON of FirstMatchTipsProgress as the app wrote it before this change (same keys).
+        val old = Json.decodeFromString(FirstMatchTipsProgress.serializer(),
+            """{"adventureId":"$id","acknowledged":["RHEN:intentions","RHEN:merge","RHEN:coop","RHEN:discard"]}""")
+        val restored = state.copy(firstMatchTips = old)
+        assertEquals("RHEN:actions", nextCombatTip(restored)!!.key)
+        assertEquals(listOf("RHEN:actions", "RHEN:sparks"), sequence(restored))
+    }
 }

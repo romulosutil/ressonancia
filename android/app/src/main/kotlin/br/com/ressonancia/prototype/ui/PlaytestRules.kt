@@ -31,6 +31,10 @@ internal object PlaytestRules {
     const val DUO_BREAK_TOGGLE_TAG = "setting-toggle:duo-break"
     const val DUO_BREAK_TOGGLE_LABEL = "Quebra em Dupla (teste)"
     const val DUO_BREAK_TOGGLE_DETAIL = "Regras novas, só em jornadas novas de Solvarra neste aparelho."
+    /** MOB-2 (T): o bot do solo publica os sinais antes de o jogador planejar (bridge-10) e cumpre o que anunciou. Só em debug. */
+    const val BOT_ANNOUNCE_TOGGLE_TAG = "setting-toggle:bot-announces-first"
+    const val BOT_ANNOUNCE_TOGGLE_LABEL = "Bot avisa antes (bridge-10, teste)"
+    const val BOT_ANNOUNCE_TOGGLE_DETAIL = "No solo, o parceiro mostra o que vai fazer antes de você planejar."
     const val BADGE_LABEL = "Regras de teste"
 
     /** A candidata original T.3 que fica selecionável na tela Regras de teste. */

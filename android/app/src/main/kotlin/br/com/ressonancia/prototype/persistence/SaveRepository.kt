@@ -5,6 +5,8 @@ import br.com.ressonancia.core.model.AdventureState
 import br.com.ressonancia.core.model.TurnResolutionResult
 import br.com.ressonancia.core.replay.PlaytestReport
 import br.com.ressonancia.core.replay.ProductTelemetryLog
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,7 +40,16 @@ data class AppPreferencesSnapshot(
     /** A dica do primeiro golpe carregado já foi vista neste aparelho (uma vez, em qualquer rota). */
     val seenDuoBreakTip: Boolean = false,
     val seenSolvarraPrologue: Boolean = false,
-    val seenVolteriaPrologue: Boolean = false
+    val seenVolteriaPrologue: Boolean = false,
+    /** MOB-5: vibração curta no replay (acerto Ouro, Supremo, Ressonância, Quebra, morte e dano na Vida). Só neste arquivo; ligada por padrão. */
+    val hapticsEnabled: Boolean = true,
+    /**
+     * MOB-2 (Lote 2, T): chave de debug "Bot avisa antes (bridge-10, teste)". Desligada por padrão; release ignora. Só neste arquivo, e
+     * [EncodeDefault] NEVER a deixa fora dele enquanto desligada: as preferências de hoje continuam com os mesmos bytes.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val botAnnouncesFirst: Boolean = false
 )
 
 @Serializable

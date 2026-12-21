@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
+import br.com.ressonancia.core.content.EnemySkinCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
@@ -47,6 +48,7 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
         })).simulatedHandAfterPlan }
     }
     val compactStyle = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    val enemyLabels = remember(combat.enemies) { combatEnemyLabelsPt(combat.enemies) }
     Row(Modifier.fillMaxWidth().height(48.dp).testTag("plan-queue"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (plan.freeMove != null) GameOutlinedButton(onClick = onClearMove,
@@ -68,13 +70,7 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
                     val stack = action.originPhysicalCardId?.let { id -> handBefore.firstOrNull { it.containsPhysicalId(id) } ?: hero.findStackByPhysicalId(id) }
                     val card = stack?.let { BattleCardVisual(it.abilityId, it.rank, hero.heroId, it.members.map { c -> c.id }, rules = rules) }
                         ?: if (action.verb == ActionVerb.ULTIMATE) BattleCardVisual(null, CardRank.GOLD, hero.heroId, emptyList(), true, rules = rules) else null
-                    val target = when (val t = action.target) {
-                        is ActionTarget.EnemyTarget -> combat.enemies.indexOfFirst { it.instanceId == t.enemyInstanceId }.let { "Alvo ${it + 1}" }
-                        is ActionTarget.HeroTarget -> t.heroId.displayName
-                        is ActionTarget.PromotionTargets -> "Inspirar"
-                        is ActionTarget.MoveDestination -> "Mover"
-                        else -> ""
-                    }
+                    val target = queuedActionTargetPt(action.target, combat.enemies, enemyLabels)
                     val settle = remember(index) { Animatable(1f) }
                     LaunchedEffect(action, reducedMotion) {
                         if (reducedMotion) settle.snapTo(1f)
@@ -105,6 +101,32 @@ internal fun CompactPlanQueue(combat: CombatState, hero: HeroCombatState, plan: 
         }
     }
 }
+
+/**
+ * UX-6: what a queued action aims at, in the words of the field: the enemy's own plate name ("Eco-Lobo 1", [combatEnemyLabelsPt]),
+ * never "Alvo 1". Unknown enemy (left the fight): its kind's name. The TalkBack line of the chip reads the same name.
+ */
+internal fun queuedActionTargetPt(target: ActionTarget?, enemies: List<EnemyCombatState>, enemyLabels: Map<String, String>): String =
+    when (target) {
+        // A boss's epithet does not fit the 88 dp chip: the catalogue's short name ("Kael", "Aurora"), as in the header. R-9: never
+        // cut by punctuation; every other enemy keeps its whole plate name.
+        is ActionTarget.EnemyTarget -> {
+            val enemy = enemies.firstOrNull { it.instanceId == target.enemyInstanceId }
+            if (enemy != null && bossOf(listOf(enemy)) != null) EnemySkinCatalogue.shortNamePt(enemy.kind)
+            else enemyLabels[target.enemyInstanceId] ?: enemy?.kind?.displayName ?: "Inimigo"
+        }
+        is ActionTarget.HeroTarget -> target.heroId.displayName
+        is ActionTarget.PromotionTargets -> "Inspirar"
+        is ActionTarget.MoveDestination -> "Mover"
+        else -> ""
+    }
+
+/**
+ * A-6 (R2): the target remembered for the selected card ([aimed] = card id to enemy id) survives only while that card stays selected.
+ * A new selection, or none, forgets it.
+ */
+internal fun aimedEnemyForSelection(aimed: Pair<String, String>?, selectedPhysicalCardId: String?): Pair<String, String>? =
+    aimed?.takeIf { selectedPhysicalCardId != null && it.first == selectedPhysicalCardId }
 
 /**
  * L1-1 (UX-2): the engine's result of the aimed card on one enemy, for the chip next to its ◎ and the drag hint. Only formats
@@ -150,12 +172,16 @@ internal fun quickCardEffectSummaryPt(stack: HandStack, rules: RulesetConfig, op
     val target = chosen ?: candidates.firstOrNull()
     val hit = target?.predictedReceivedDamage
     if (hit != null && hit > 0 && rankSpec.baseDamage > 0) {
+        // A-7 (R2): with no target chosen, the extras that can differ per target (Sincronia, Guarda broken) are shown only when every
+        // candidate shares them; otherwise the summary stays neutral and each target's chip tells its own story.
+        val pool = if (chosen != null) listOf(chosen) else candidates
+        val sync = pool.map { it.syncDamage }.distinct().singleOrNull()
+        val breaksGuard = pool.all { it.removesGuardBeforeHit }
         val extras = buildList {
-            val sync = target.syncDamage
             if (sync != null && sync > hit) add("+$sync c/ sinc.")
-            if (target.removesGuardBeforeHit) add("quebra Guarda")
+            if (breaksGuard) add("quebra Guarda")
             val tag = conciseDamageMechanicTagPt(stack.abilityId, options.rank, rules)
-            if (tag != null && !target.removesGuardBeforeHit) add(tag)
+            if (tag != null && !breaksGuard) add(tag)
             else if (tag != null) {
                 val stripped = tag.replace("quebra Guarda, ", "").replace("quebra Guarda", "").trim()
                 if (stripped.isNotEmpty()) add(stripped)

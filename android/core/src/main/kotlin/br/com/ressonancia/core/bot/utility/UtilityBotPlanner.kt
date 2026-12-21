@@ -13,6 +13,7 @@ import br.com.ressonancia.core.rules.CardPlayTargets
 import br.com.ressonancia.core.rules.DuoBreakRules
 import br.com.ressonancia.core.rules.GameEngine
 import br.com.ressonancia.core.rules.PlayTargetKind
+import br.com.ressonancia.core.rules.availableIn
 import br.com.ressonancia.core.rules.effects.EffectOp
 import br.com.ressonancia.core.rules.effects.usesInspirationLimit
 
@@ -43,10 +44,19 @@ import br.com.ressonancia.core.rules.effects.usesInspirationLimit
 object UtilityBotPlanner {
     const val POLICY_VERSION = "bridge-8-utilidade"
 
-    /** The policies this search serves. [BRIDGE_8] is frozen: it never reads the Quebra em Dupla, whatever the ruleset. */
-    enum class Variant(val policyVersion: String, internal val coordinatesBreak: Boolean) {
+    /**
+     * The policies this search serves. [BRIDGE_8] is frozen: it never reads the Quebra em Dupla, whatever the ruleset.
+     *
+     * [BRIDGE_10] (Lote 2, MOB-2; T, behind a key, not the default: AUT-3) is the [BRIDGE_9] that speaks first. At the start of the turn,
+     * before the human plans, it publishes up to [BotUtilityCatalogue.MAX_PINGS] signals ([announce]): the signals of the plan it would make
+     * seeing no signal of the partner, read only from its own state, the partner's public view without plan and the announced intentions.
+     * Then it plans as the bridge-9 does (seeing the human's signals), with one more layer in the class of a plan: the announced signals the
+     * plan does not keep ([PlanSummary.announcementMissing]), right after falls and coordination. Its plan carries the announced signals.
+     */
+    enum class Variant(val policyVersion: String, internal val coordinatesBreak: Boolean, internal val announces: Boolean = false) {
         BRIDGE_8(POLICY_VERSION, coordinatesBreak = false),
-        BRIDGE_9("bridge-9-quebra", coordinatesBreak = true)
+        BRIDGE_9("bridge-9-quebra", coordinatesBreak = true),
+        BRIDGE_10("bridge-10-anuncia", coordinatesBreak = true, announces = true)
     }
 
     /** One evaluated plan, for tests and the report: its actions (padded with passes), falls, class and utility with every consideration. */
@@ -59,7 +69,9 @@ object UtilityBotPlanner {
         /** Value (0..1000) of each consideration, in [Consideration] order. */
         val values: List<Long>,
         /** [Variant.BRIDGE_9] with "Quebrar": hits still missing for the bot's half of the charged blow; 0 otherwise. */
-        val breakShortfall: Int = 0
+        val breakShortfall: Int = 0,
+        /** [Variant.BRIDGE_10]: announced signals this plan does not keep ([UtilityCoordination.keptSignals]); 0 in every other policy. */
+        val announcementMissing: Int = 0
     ) {
         fun value(c: Consideration): Long = values[c.ordinal]
         /**
@@ -81,7 +93,9 @@ object UtilityBotPlanner {
         val capped: Boolean,
         val chosen: PlanSummary?,
         /** Every plan evaluated (each one complete, the rest passed), in evaluation order. */
-        val evaluated: List<PlanSummary>
+        val evaluated: List<PlanSummary>,
+        /** R4-2: [Variant.BRIDGE_10] only, what the chosen plan does with the announcement; null in every other policy. */
+        val announcement: AnnouncementOutcome? = null
     )
 
     fun plan(
@@ -95,7 +109,65 @@ object UtilityBotPlanner {
             return HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion)
         }
         val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
-        return Search(root, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, variant).runPlan()
+        val announcement = announcementOf(state, botHeroId, config, UtilityWeights.CATALOGUE, variant)
+        return Search(root, botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, variant, announcement).runPlan()
+    }
+
+    /**
+     * MOB-2 ([Variant.BRIDGE_10]): the signals the bot publishes at the start of the turn, before the human plans. They are the signals that
+     * its plan would have seeing no signal and no request of the partner ([UtilityCoordination.keptSignals]: Supremo only when the plan uses
+     * it, Congelar, Ponte, Defender, Atacar), in the order of [UtilityCoordination.PING_PRIORITY], among [PingType.availableIn] of [config],
+     * at most [BotUtilityCatalogue.MAX_PINGS]. Reads only the bot's state, the partner's public view and the announced intentions: both
+     * plans of [state] are ignored (the human's signals, request and secret actions come later). Pure and deterministic: the same
+     * turn-start state gives the same list, so the app may show it first and [plan] with [Variant.BRIDGE_10] recomputes the same one.
+     * Empty for a Caído bot.
+     */
+    fun announce(state: CombatState, botHeroId: HeroId, config: RulesetConfig = RulesetCatalogue.configFor(state)): List<PingType> =
+        announceWithWeights(state, botHeroId, config, UtilityWeights.CATALOGUE)
+
+    /** [announce] with the weights of a measurement variant (only `:core` tests; the app never passes them). */
+    internal fun announceWithWeights(state: CombatState, botHeroId: HeroId, config: RulesetConfig, weights: UtilityWeights): List<PingType> {
+        if (state.hero(botHeroId).isFallen) return emptyList()
+        val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
+        val search = Search(root, botHeroId, root.publicPartnerStateFor(botHeroId), config, weights, Variant.BRIDGE_10, emptyList())
+        return search.announcementOf(search.runSearch())
+    }
+
+    private fun announcementOf(state: CombatState, botHeroId: HeroId, config: RulesetConfig, weights: UtilityWeights, variant: Variant): List<PingType> =
+        if (variant.announces) announceWithWeights(state, botHeroId, config, weights) else emptyList()
+
+    /**
+     * [Variant.BRIDGE_10] planning that keeps a GIVEN [announcement] (for instance the signals the app stored on the bot's plan when it
+     * showed them): the same as [planDetailed] with [Variant.BRIDGE_10], which recomputes the announcement from the state. Signals outside
+     * [PingType.availableIn] of [config], repeated ones and those past [BotUtilityCatalogue.MAX_PINGS] are dropped.
+     */
+    fun planHonoring(
+        state: CombatState,
+        botHeroId: HeroId,
+        announcement: List<PingType>,
+        publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
+        config: RulesetConfig = RulesetCatalogue.configFor(state)
+    ): Result = planHonoringWithWeights(state, botHeroId, announcement, publicPartnerState, config, UtilityWeights.CATALOGUE)
+
+    internal fun planHonoringWithWeights(
+        state: CombatState,
+        botHeroId: HeroId,
+        announcement: List<PingType>,
+        publicPartnerState: PartnerPublicState,
+        config: RulesetConfig,
+        weights: UtilityWeights
+    ): Result {
+        val variant = Variant.BRIDGE_10
+        if (state.hero(botHeroId).isFallen) {
+            return Result(
+                HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion), emptyList(), 0, false, null, emptyList(),
+                AnnouncementOutcome.NONE
+            )
+        }
+        val allowed = PingType.availableIn(config)
+        val clean = announcement.distinct().filter { it in allowed }.take(BotUtilityCatalogue.MAX_PINGS)
+        val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
+        return Search(root, botHeroId, publicPartnerState, config, weights, variant, clean).run()
     }
 
     fun planDetailed(
@@ -120,11 +192,15 @@ object UtilityBotPlanner {
         variant: Variant = Variant.BRIDGE_8
     ): Result {
         if (state.hero(botHeroId).isFallen) {
-            return Result(HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion), emptyList(), 0, false, null, emptyList())
+            return Result(
+                HeroTurnPlan(heroId = botHeroId, isConfirmed = true, botPolicyVersion = variant.policyVersion), emptyList(), 0, false, null, emptyList(),
+                if (variant.announces) AnnouncementOutcome.NONE else null
+            )
         }
         // The partner's secret plan is blanked on the copy; the public view keeps its signals and promotion request.
         val root = state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA))
-        return Search(root, botHeroId, publicPartnerState, config, weights, variant).run()
+        val announcement = announcementOf(state, botHeroId, config, weights, variant)
+        return Search(root, botHeroId, publicPartnerState, config, weights, variant, announcement).run()
     }
 
     /**
@@ -137,7 +213,7 @@ object UtilityBotPlanner {
         publicPartnerState: PartnerPublicState = state.publicPartnerStateFor(botHeroId),
         config: RulesetConfig = RulesetCatalogue.configFor(state)
     ): Comparator<List<PlannedAction>> {
-        val search = Search(state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA)), botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, Variant.BRIDGE_8)
+        val search = Search(state.copy(planRhen = HeroTurnPlan(HeroId.RHEN), planIlsa = HeroTurnPlan(HeroId.ILSA)), botHeroId, publicPartnerState, config, UtilityWeights.CATALOGUE, Variant.BRIDGE_8, emptyList())
         return Comparator { a, b -> search.comparePlans(a, b) }
     }
 
@@ -162,7 +238,9 @@ object UtilityBotPlanner {
         /** "Quebrar": own hits still missing for the bot's half ([BreakGoal]); 0 without that goal. */
         val breakShortfall: Int,
         /** "Atacar": weighted value of the own hits on the charged enemy ([BreakGoal]); 0 without that goal. */
-        val breakBonus: Long
+        val breakBonus: Long,
+        /** [Variant.BRIDGE_10]: announced signals not kept by [actions]; 0 without an announcement. */
+        val announcementMissing: Int = 0
     ) {
         val coordinationMissing: Int get() = (if (sendOwed != null) 1 else 0) + (if (promotionOwedSince != null) 1 else 0)
         val utility: Long get() = breakdown.utility + breakBonus
@@ -179,7 +257,9 @@ object UtilityBotPlanner {
         val config: RulesetConfig,
         /** Etapa 9 (B9.10): weights and hysteresis margin of this planning; the catalogue everywhere but in the measurement. */
         val weights: UtilityWeights,
-        val variant: Variant
+        val variant: Variant,
+        /** [Variant.BRIDGE_10]: the signals published at the start of the turn; empty in every other policy (and while announcing). */
+        val announcement: List<PingType>
     ) {
         val breakGoal: BreakGoal? = if (variant.coordinatesBreak) findBreakGoal() else null
         val paid = config.paidActionsPerTurn
@@ -196,7 +276,21 @@ object UtilityBotPlanner {
 
         fun runPlan(): HeroTurnPlan = buildPlan(runSearch())
 
-        private fun runSearch(): Node {
+        /** MOB-2: the signals of [chosen] (see [UtilityBotPlanner.announce]). */
+        fun announcementOf(chosen: Node): List<PingType> {
+            val kept = UtilityCoordination.keptSignals(chosen.actions, chosen.playedStacks, config)
+            val allowed = PingType.availableIn(config)
+            return UtilityCoordination.PING_PRIORITY.filter { it in kept && it in allowed }.take(BotUtilityCatalogue.MAX_PINGS)
+        }
+
+        /** Announced signals that [actions] do not keep. Always 0 without an announcement (bridge-8 and bridge-9 untouched). */
+        private fun missingOf(actions: List<PlannedAction>, playedStacks: List<HandStack?>): Int {
+            if (announcement.isEmpty()) return 0
+            val kept = UtilityCoordination.keptSignals(actions, playedStacks, config)
+            return announcement.count { it !in kept }
+        }
+
+        fun runSearch(): Node {
             val rootEnd = GameEngine.simulateBotTurnEndUntilDetonation(opening.stateAfterFreeMove, config)
             simulations++
             val rootNode = Node(
@@ -207,7 +301,8 @@ object UtilityBotPlanner {
                 inspirationPlanned = false,
                 edgeBridgeReserved = false,
                 breakShortfall = breakShortfall(opening.stateAfterFreeMove),
-                breakBonus = breakBonus(opening.stateAfterFreeMove)
+                breakBonus = breakBonus(opening.stateAfterFreeMove),
+                announcementMissing = missingOf(emptyList(), emptyList())
             )
             evaluated += rootNode
             var beam = listOf(rootNode)
@@ -367,7 +462,8 @@ object UtilityBotPlanner {
             breakdown = node.breakdown,
             inspirationPlanned = node.inspirationPlanned,
             edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state,
-            breakShortfall = node.breakShortfall, breakBonus = node.breakBonus
+            breakShortfall = node.breakShortfall, breakBonus = node.breakBonus,
+            announcementMissing = node.announcementMissing
         ).also { evaluated += it }
 
         /** A coordination action: placed as the bridge-7 places it (no extra validation, so the coordination stays the calibrated one). */
@@ -447,7 +543,8 @@ object UtilityBotPlanner {
                 inspirationPlanned = childInspirationPlanned,
                 edgeBridgeReserved = node.edgeBridgeReserved || st !== node.state,
                 breakShortfall = breakShortfall(step.state),
-                breakBonus = breakBonus(step.state)
+                breakBonus = breakBonus(step.state),
+                announcementMissing = missingOf(node.actions + action, node.playedStacks + stackBefore)
             )
             evaluated += child
             return child
@@ -501,6 +598,7 @@ object UtilityBotPlanner {
             val marks: PlanMarks,
             val falls: Int,
             val breakShortfall: Int,
+            val announcementMissing: Int,
             val utility: Long,
             val eloResolvedThisTurn: Boolean,
             val inspirationResolvedBy: Set<HeroId>,
@@ -545,6 +643,7 @@ object UtilityBotPlanner {
                 marks = node.marks,
                 falls = node.breakdown.falls,
                 breakShortfall = node.breakShortfall,
+                announcementMissing = node.announcementMissing,
                 utility = node.utility,
                 eloResolvedThisTurn = st.eloResolvedThisTurn,
                 inspirationResolvedBy = st.inspirationResolvedBy,
@@ -616,6 +715,8 @@ object UtilityBotPlanner {
             if (c != 0) return@Comparator c
             c = a.coordinationMissing.compareTo(b.coordinationMissing)
             if (c != 0) return@Comparator c
+            c = a.announcementMissing.compareTo(b.announcementMissing)
+            if (c != 0) return@Comparator c
             c = a.breakShortfall.compareTo(b.breakShortfall)
             if (c != 0) return@Comparator c
             c = a.promotionDelay.compareTo(b.promotionDelay)
@@ -628,11 +729,13 @@ object UtilityBotPlanner {
         fun padded(n: Node): List<PlannedAction> = n.actions + List(paid - n.actions.size) { PASS_ACTION }
 
         /**
-         * The class of a plan (B8.2): falls, then coordination not placed, then the called break not covered (always 0 in the bridge-8), then
-         * promotion delay; the utility only orders inside it.
+         * The class of a plan (B8.2): falls, then coordination not placed, then the announced signals not kept (always 0 outside the
+         * bridge-10), then the called break not covered (always 0 in the bridge-8), then promotion delay; the utility only orders inside it.
+         * MOB-2: a promise comes before the break the human called after reading it, never before a fall.
          */
         val selectionClass: Comparator<Node> =
-            compareBy<Node> { it.breakdown.falls }.thenBy { it.coordinationMissing }.thenBy { it.breakShortfall }.thenBy { it.promotionDelay }
+            compareBy<Node> { it.breakdown.falls }.thenBy { it.coordinationMissing }.thenBy { it.announcementMissing }
+                .thenBy { it.breakShortfall }.thenBy { it.promotionDelay }
 
         fun selectWithHysteresis(pool: List<Node>): Node {
             val best = pool.minWith(selectionClass)
@@ -737,7 +840,7 @@ object UtilityBotPlanner {
         fun summary(n: Node): PlanSummary = PlanSummary(
             paidActions = padded(n), falls = n.breakdown.falls, coordinationMissing = n.coordinationMissing,
             promotionDelay = n.promotionDelay, utility = n.utility, values = n.breakdown.values.toList(),
-            breakShortfall = n.breakShortfall
+            breakShortfall = n.breakShortfall, announcementMissing = n.announcementMissing
         )
 
         fun buildPlan(chosen: Node): HeroTurnPlan {
@@ -749,7 +852,8 @@ object UtilityBotPlanner {
                 freeMove = opening.freeMove,
                 paidActions = paidActions,
                 freeDiscardPhysicalCardId = UtilityCoordination.freeDiscard(chosen.state, bot, paidActions, opening.preservedBridgeCardId, config),
-                pings = UtilityCoordination.pings(initialBot, paidActions, playedStacks, config),
+                // MOB-2: the bridge-10 keeps on its plan the signals it published at the start of the turn (what the human saw).
+                pings = if (variant.announces) announcement else UtilityCoordination.pings(initialBot, paidActions, playedStacks, config),
                 promotionRequest = UtilityCoordination.promotionRequest(bot, paidActions, playedStacks, config),
                 isConfirmed = true,
                 botPolicyVersion = variant.policyVersion
@@ -788,7 +892,14 @@ object UtilityBotPlanner {
                     prefixUtility = node.utility
                 )
             }
-            return Result(plan, traces, simulations, capped, summary(chosen), evaluated.map { summary(it) })
+            return Result(plan, traces, simulations, capped, summary(chosen), evaluated.map { summary(it) }, announcementOutcome(chosen))
+        }
+
+        /** R4-2: [Variant.BRIDGE_10] only (null otherwise), the announced signals the chosen plan keeps and the ones it breaks. */
+        fun announcementOutcome(chosen: Node): AnnouncementOutcome? {
+            if (!variant.announces) return null
+            val kept = UtilityCoordination.keptSignals(chosen.actions, chosen.playedStacks, config)
+            return AnnouncementOutcome(announcement, announcement.filter { it in kept }, announcement.filter { it !in kept })
         }
 
         /** The same action for the trace's margin: verb, physical card and target (the slot does not matter). */

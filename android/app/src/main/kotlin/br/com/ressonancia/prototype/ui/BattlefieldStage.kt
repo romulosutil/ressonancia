@@ -405,8 +405,9 @@ internal fun BattlefieldStage(
                                     }
                                 }
                                 .then(
+                                    // R-4: the wide lane only widens the touch; TalkBack's one stop is the plate below.
                                     if (onEnemyClick != null && enemy.isAlive) {
-                                        Modifier.clickable(
+                                        Modifier.clearAndSetSemantics {}.clickable(
                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                             indication = null
                                         ) { onEnemyClick(enemy.instanceId) }
@@ -461,7 +462,11 @@ internal fun BattlefieldStage(
                                 Modifier.offset(x = laneX, y = labelTop).width(laneWidth).zIndex(BattleLayer.HUD)
                                     .onSizeChanged { labelHeights[enemy.instanceId] = it.height }
                                     .testTag("enemy-life:${enemy.instanceId}")
-                                    .then(if (onEnemyClick != null && enemy.isAlive) Modifier.clickable { onEnemyClick(enemy.instanceId) } else Modifier),
+                                    // UX-8: one button for TalkBack, "Eco-Lobo 1, 55 de 55, ataca Rhen com 12" + "Escolher alvo".
+                                    .then(if (onEnemyClick != null && enemy.isAlive) Modifier
+                                        .clickable(onClickLabel = ENEMY_TARGET_CLICK_LABEL_PT, role = Role.Button) { onEnemyClick(enemy.instanceId) }
+                                        .semantics { contentDescription = enemyPlateDescriptionPt(enemyLabel, enemy) }
+                                        else Modifier),
                                 contentAlignment = Alignment.TopCenter
                             ) {
                                 EnemyBattleLabel(
@@ -651,13 +656,16 @@ internal fun BattlefieldStage(
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1, style = heroTextStyle)
                                         if (playbackMode || id != activeHeroId) WordSafeText(
-                                            if (hero.ultimateState == UltimateState.READY) "· U pronto" else "· ${hero.sparks}/${rules.sparkMeterMax} U",
+                                            heroBarUltimatePt(hero, rules),
                                             color = if (hero.sparks >= rules.sparkMeterMax) world.gold else world.accent,
                                             fontWeight = if (hero.sparks >= rules.sparkMeterMax) FontWeight.Bold else FontWeight.SemiBold,
                                             fontSize = if (compactHeroBar) 10.5.sp else 12.sp,
                                             lineHeight = if (compactHeroBar) 12.sp else 14.sp,
                                             maxLines = 1, style = heroTextStyle,
-                                            modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = ultimateStatusPt(hero, rules) })
+                                            // R-5: the anchor where the replay's Centelha mote lands (the meter's own text).
+                                            modifier = Modifier.weight(1f, fill = false)
+                                                .onGloballyPositioned { record(sparkMeterAnchorKey(id), it) }
+                                                .semantics { contentDescription = ultimateStatusPt(hero, rules) })
                                         if (id in selectableHeroIds) WordSafeText("Alvo", color = world.defense,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = if (compactHeroBar) 10.5.sp else 12.sp,
@@ -712,6 +720,11 @@ internal fun BattlefieldStage(
         }
     }
 }
+
+/** UX-6: the meter on the hero's card names its unit ("· Centelhas 2/6", "· Supremo pronto"), not "· 2/6 U". */
+internal fun heroBarUltimatePt(hero: HeroCombatState, rules: RulesetConfig): String =
+    if (hero.ultimateState == UltimateState.READY) "· Supremo pronto"
+    else "· Centelhas ${hero.sparks.coerceAtMost(rules.sparkMeterMax)}/${rules.sparkMeterMax}"
 
 @Composable
 private fun EnemyBattleLabel(
@@ -876,7 +889,8 @@ private fun EnemyBattleLabel(
             drawRoundRect(rimColor, cornerRadius = radius, style = Stroke(0.6.dp.toPx()))
         }
         val intent = if (enemy.currentIntention.isCancelled) "Cancelado" else compactEnemyIntentionPt(enemy, rules)
-        EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true, struckThrough = plan?.strikesIntention == true)
+        EnemyIntentionLine(enemy, intent, tight, Modifier.fillMaxWidth(), minimal = true, struckThrough = plan?.strikesIntention == true,
+            spokenPt = enemyIntentionSpokenPt(enemy, rules))
         if (plan != null) EnemyPlanLine(enemy.instanceId, plan, if (tight) 10.5.sp else 11.5.sp, if (tight) 12.5.sp else 13.5.sp,
             Modifier.fillMaxWidth(), labelTextStyle)
         if (forecast != null && plan?.outcome?.fallsBeforeActing != true) EnemyForecastLine(enemy.instanceId, forecast,

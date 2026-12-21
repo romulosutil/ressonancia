@@ -8,6 +8,26 @@ import br.com.ressonancia.core.model.*
 
 object EnemyRules {
 
+    /**
+     * FE-5 (1): corte, em %, do Especial anunciado de [enemy]: os pontos de mitigação (até [RulesetConfig.specialMitigationMaxPoints])
+     * vezes [RulesetConfig.specialMitigationPctPerChargeRemoved]. 0 quando a intenção não é Especial. É o mesmo número que a resolução
+     * do golpe usa; a UI só formata.
+     */
+    fun specialMitigationPct(enemy: EnemyCombatState, config: RulesetConfig): Int =
+        specialMitigationPct(enemy.currentIntention, enemy.specialMitigationPoints, config)
+
+    /** FE-5 (1), R-1: a mesma conta para uma [intention] e os [points] de mitigação; é a que a resolução do golpe usa. */
+    fun specialMitigationPct(intention: EnemyIntention, points: Int, config: RulesetConfig): Int =
+        if (!intention.isSpecial) 0 else specialMitigationPctForPoints(points, config)
+
+    /** Corte (%) de [points] de mitigação, até o teto do catálogo, quando o Especial já é sabido (ex.: o evento de Carga). */
+    fun specialMitigationPctForPoints(points: Int, config: RulesetConfig): Int =
+        minOf(config.specialMitigationMaxPoints, points.coerceAtLeast(0)) * config.specialMitigationPctPerChargeRemoved
+
+    /** FE-5 (1): o maior corte possível de um Especial no [config] (teto de pontos × % por ponto). */
+    fun maxSpecialMitigationPct(config: RulesetConfig): Int =
+        config.specialMitigationMaxPoints * config.specialMitigationPctPerChargeRemoved
+
     fun furiaBonusForTurn(turnNumber: Int, config: RulesetConfig): Int =
         if (turnNumber >= config.furiaStartTurn) {
             (turnNumber - config.furiaStartTurn + 1) * config.furiaDamagePerTurn
@@ -715,12 +735,7 @@ object EnemyRules {
         var hero = currentState.hero(targetHeroId)
         if (hero.isFallen) return currentState
 
-        val specialMitigationPct = if (intention.isSpecial) {
-            minOf(config.specialMitigationMaxPoints, enemy.specialMitigationPoints) *
-                config.specialMitigationPctPerChargeRemoved
-        } else {
-            0
-        }
+        val specialMitigationPct = EnemyRules.specialMitigationPct(intention, enemy.specialMitigationPoints, config)
         val totalDefenseReductionPct = hero.postureDamageReductionPct + specialMitigationPct
 
         var hit = DamageAndEffectsRules.computeHitNumbers(
