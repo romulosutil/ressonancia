@@ -380,4 +380,52 @@ object MetaProgressionEngine {
             messagePt = "Ciclo da Crônica registrado! +$bonus Cinzas do Elo"
         )
     }
+
+    /** Onda 2: ativa permanentemente a Trilha Dourada do Passe do Elo após verificação da compra. */
+    fun activateEloPassPremium(collection: PlayerCollection, grantId: String): MetaActionOutcome {
+        if (grantId in collection.meta.processedMetaGrantIds || collection.meta.eloPassPremiumOwned) {
+            return MetaActionOutcome(collection, MetaActionStatus.ALREADY_PROCESSED, messagePt = "Passe Dourado já está ativo.")
+        }
+        val nextMeta = collection.meta.copy(
+            eloPassPremiumOwned = true,
+            processedMetaGrantIds = collection.meta.processedMetaGrantIds + grantId
+        )
+        return MetaActionOutcome(
+            collection = collection.copy(meta = nextMeta),
+            status = MetaActionStatus.SUCCESS,
+            messagePt = "Trilha Dourada do Passe do Elo ativada permanentemente!"
+        )
+    }
+
+    /** Onda 2: ativa o Clube do Super Narrador após verificação de assinatura. */
+    fun activateClubSuperNarrator(collection: PlayerCollection, grantId: String): MetaActionOutcome {
+        if (grantId in collection.meta.processedMetaGrantIds && collection.meta.clubSuperNarratorOwned) {
+            return MetaActionOutcome(collection, MetaActionStatus.ALREADY_PROCESSED, messagePt = "Clube do Super Narrador já ativo.")
+        }
+        val nextMeta = collection.meta.copy(
+            clubSuperNarratorOwned = true,
+            processedMetaGrantIds = collection.meta.processedMetaGrantIds + grantId
+        )
+        return MetaActionOutcome(
+            collection = collection.copy(meta = nextMeta),
+            status = MetaActionStatus.SUCCESS,
+            messagePt = "Clube do Super Narrador ativado!"
+        )
+    }
+
+    /** Onda 2 / ECA Digital: liga/desliga confirmação parental adicional antes de abrir a loja externa. */
+    fun setParentalPurchaseGuard(collection: PlayerCollection, enabled: Boolean): PlayerCollection =
+        collection.copy(meta = collection.meta.copy(parentalConfirmPurchases = enabled))
+
+    /** Onda 2: avança de forma monotônica o último dia confiável informado pelo servidor. */
+    fun applyTrustedEpochDay(collection: PlayerCollection, trustedEpochDay: Long): PlayerCollection {
+        val m = collection.meta
+        if (trustedEpochDay <= m.lastTrustedEpochDay && trustedEpochDay <= m.maxEpochDaySeen) return collection
+        return collection.copy(
+            meta = m.copy(
+                lastTrustedEpochDay = maxOf(m.lastTrustedEpochDay, trustedEpochDay),
+                maxEpochDaySeen = maxOf(m.maxEpochDaySeen, trustedEpochDay)
+            )
+        )
+    }
 }

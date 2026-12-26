@@ -281,7 +281,9 @@ fun ModeAndHeroSetupScreen(
     showDebugTools: Boolean = false,
     onReplayPrologue: (() -> Unit)? = null,
     /** "Quebra em Dupla (teste)" (5.0-J.5): só em debug e só nas jornadas novas de Solvarra. */
-    duoBreakEnabled: Boolean = false
+    duoBreakEnabled: Boolean = false,
+    /** Grau da Escada da Fenda selecionado no Hub (0 = padrão, 1..10 = Ascensão). */
+    riftLevel: Int = 0
 ) {
     val world = LocalWorldVisualTheme.current
     val volteria = journey.eraId == br.com.ressonancia.core.content.EraCatalogue.FUTURO_VOLTERIA
@@ -355,6 +357,25 @@ fun ModeAndHeroSetupScreen(
                 if (duoBreakRules) Text("${PlaytestRules.DUO_BREAK_TOGGLE_LABEL} ativa · ${PlaytestRules.duoBreak.rulesetVersion}", color = world.muted,
                     fontSize = 11.sp, modifier = Modifier.testTag("setup-duo-break-note"))
                 if (notice != null) Text(notice, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("setup-notice"))
+                if (riftLevel > 0) {
+                    val spec = br.com.ressonancia.core.content.RiftEscalationCatalogue.specOf(riftLevel)
+                    GameSurface(
+                        color = world.surfaceRaised.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFF59E0BL)),
+                        contentPadding = 10.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("setup-rift-banner")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Escada da Fenda · ${spec.namePt}",
+                                color = androidx.compose.ui.graphics.Color(0xFFF59E0BL),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(spec.summaryPt, color = world.text, fontSize = 11.5.sp, lineHeight = 15.sp)
+                        }
+                    }
+                }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Como vocês vão jogar?", color = world.text, fontWeight = FontWeight.Bold, fontSize = if (tallScreen) 18.sp else 16.sp,

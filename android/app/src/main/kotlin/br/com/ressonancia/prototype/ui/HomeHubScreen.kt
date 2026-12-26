@@ -23,9 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.ressonancia.core.collection.MetaProgressionState
+import br.com.ressonancia.core.collection.SavedDeckPreset
 import br.com.ressonancia.core.content.CollectionCatalogue
 import br.com.ressonancia.core.content.CosmeticSlot
 import br.com.ressonancia.core.content.EraCatalogue
@@ -57,6 +62,10 @@ import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.model.CardAbilityId
 import br.com.ressonancia.core.model.HeroId
 import br.com.ressonancia.core.shop.ShopCatalogue
+import br.com.ressonancia.core.wave2.BillingProductCatalogue
+import br.com.ressonancia.core.wave2.BillingProductSpec
+import br.com.ressonancia.core.wave2.DailyChallengeCatalogue
+import br.com.ressonancia.core.wave2.EcaCompliancePolicy
 import br.com.ressonancia.prototype.R
 
 /** As 5 abas persistentes do Hub "Taverna Viva" (Onda 1). */
@@ -90,7 +99,18 @@ fun HomeHubScreen(
     onClaimDailyStreak: () -> Unit,
     onClaimDailyContract: (contractId: String) -> Unit,
     onClaimEloPassMilestone: (level: Int) -> Unit,
-    onRewriteChronicle: () -> Unit
+    onRewriteChronicle: () -> Unit,
+    todayEpochDay: Long = java.time.LocalDate.now(java.time.ZoneId.systemDefault()).toEpochDay(),
+    onSaveDeckPreset: (HeroId, String) -> Unit = { _, _ -> },
+    onApplyDeckPreset: (HeroId, SavedDeckPreset) -> Unit = { _, _ -> },
+    onClaimEloPassMilestonePremium: (level: Int) -> Unit = {},
+    onStartDailyChallenge: () -> Unit = {},
+    onRefreshLeaderboard: () -> Unit = {},
+    onSyncCloud: () -> Unit = {},
+    onRefreshServerClock: () -> Unit = {},
+    onLaunchBillingProduct: (String) -> Unit = {},
+    onRestoreBillingPurchases: () -> Unit = {},
+    onToggleParentalGuard: (Boolean) -> Unit = {}
 ) {
     val world = LocalWorldVisualTheme.current
     var activeTab by rememberSaveable { mutableStateOf(HubTab.PLAY) }
@@ -145,6 +165,8 @@ fun HomeHubScreen(
                         uiState = uiState,
                         onEquipCosmetic = onEquipCosmetic,
                         onUnlockExtraDeckSlot = onUnlockExtraDeckSlot,
+                        onSaveDeckPreset = onSaveDeckPreset,
+                        onApplyDeckPreset = onApplyDeckPreset,
                         onOpenDeckAndCollection = onOpenCollectionFull
                     )
                     HubTab.SHOP -> HubShopTab(
@@ -152,19 +174,29 @@ fun HomeHubScreen(
                         onBuyBundle = onBuyBundle,
                         onBuyCosmetic = onBuyCosmetic,
                         onEquipCosmetic = onEquipCosmetic,
+                        onLaunchBillingProduct = onLaunchBillingProduct,
+                        onRestoreBillingPurchases = onRestoreBillingPurchases,
+                        onToggleParentalGuard = onToggleParentalGuard,
                         onOpenFullShop = onOpenCollectionFull
                     )
                     HubTab.MISSIONS -> HubMissionsTab(
                         meta = meta,
+                        todayEpochDay = todayEpochDay,
+                        leaderboard = uiState.dailyLeaderboard,
                         onClaimStreak = onClaimDailyStreak,
                         onClaimContract = onClaimDailyContract,
-                        onClaimPassMilestone = onClaimEloPassMilestone
+                        onClaimPassMilestone = onClaimEloPassMilestone,
+                        onClaimPassMilestonePremium = onClaimEloPassMilestonePremium,
+                        onStartDailyChallenge = onStartDailyChallenge,
+                        onRefreshLeaderboard = onRefreshLeaderboard
                     )
                     HubTab.CHRONICLE -> HubChronicleTab(
                         uiState = uiState,
                         onOpenJournal = onOpenJournalClick,
                         onOpenCodex = onOpenCodexClick,
-                        onRewriteChronicle = onRewriteChronicle
+                        onRewriteChronicle = onRewriteChronicle,
+                        onSyncCloud = onSyncCloud,
+                        onRefreshServerClock = onRefreshServerClock
                     )
                 }
             }
@@ -449,10 +481,14 @@ private fun HubHeroesTab(
     uiState: RessonanciaUiState,
     onEquipCosmetic: (CosmeticSlot, String?) -> Unit,
     onUnlockExtraDeckSlot: () -> Unit,
+    onSaveDeckPreset: (HeroId, String) -> Unit,
+    onApplyDeckPreset: (HeroId, SavedDeckPreset) -> Unit,
     onOpenDeckAndCollection: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
     val meta = uiState.collection.meta
+    var presetNameInput by rememberSaveable { mutableStateOf("") }
+    val frameAccent = MetaEconomyCatalogue.cosmeticOf(meta.equippedFrameId)?.let { Color(it.accentHex) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -463,30 +499,64 @@ private fun HubHeroesTab(
             val xp = meta.heroXpIntoLevel(hero)
             val ownedCount = CollectionCatalogue.forSale().count { CollectionCatalogue.ownerOf(it) == hero && uiState.collection.isUnlocked(it) }
             val totalCount = CollectionCatalogue.forSale().count { CollectionCatalogue.ownerOf(it) == hero }
+            val heroPresets = meta.savedDeckPresets[hero].orEmpty()
             GamePanel(
                 colors = CardDefaults.cardColors(containerColor = world.surfaceRaised.copy(alpha = 0.92f)),
-                border = BorderStroke(1.dp, heroSignature(hero).tint.copy(alpha = 0.7f)),
+                border = BorderStroke(if (frameAccent != null) 2.dp else 1.dp, (frameAccent ?: heroSignature(hero).tint).copy(alpha = 0.85f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Image(
-                        painter = painterResource(world.assets.heroPortraitRes(hero)),
-                        contentDescription = hero.displayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(hero.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = GameDisplayFont)
-                            Text("Maestria Nv.$lvl", color = world.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GameSurface(
+                            color = world.background,
+                            border = BorderStroke(if (frameAccent != null) 2.dp else 1.dp, frameAccent ?: heroSignature(hero).tint),
+                            contentPadding = 2.dp,
+                            modifier = Modifier.size(68.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(world.assets.heroPortraitRes(hero)),
+                                contentDescription = hero.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
+                            )
                         }
-                        LinearProgressIndicator(
-                            progress = { (xp.toFloat() / MetaProgressionState.XP_PER_HERO_LEVEL.toFloat()).coerceIn(0f, 1f) },
-                            color = heroSignature(hero).tint,
-                            trackColor = world.background,
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(hero.displayName, color = world.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = GameDisplayFont)
+                                Text("Maestria Nv.$lvl", color = world.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (xp.toFloat() / MetaProgressionState.XP_PER_HERO_LEVEL.toFloat()).coerceIn(0f, 1f) },
+                                color = heroSignature(hero).tint,
+                                trackColor = world.background,
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
+                            )
+                            Text("Técnicas: $ownedCount/$totalCount · ${heroPresets.size}/${meta.maxDeckPresetsPerHero()} presets", color = world.muted, fontSize = 11.sp)
+                        }
+                    }
+                    if (heroPresets.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (preset in heroPresets) {
+                                GameOutlinedButton(onClick = { onApplyDeckPreset(hero, preset) }) {
+                                    Text(preset.name, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = presetNameInput,
+                            onValueChange = { presetNameInput = it.take(24) },
+                            placeholder = { Text("Nome do preset", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text("Técnicas: $ownedCount/$totalCount · ${meta.maxDeckPresetsPerHero()} slots de baralho", color = world.muted, fontSize = 11.sp)
+                        GameOutlinedButton(onClick = {
+                            onSaveDeckPreset(hero, presetNameInput.ifBlank { "Deck ${heroPresets.size + 1}" })
+                            presetNameInput = ""
+                        }) {
+                            Text("Salvar", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -544,30 +614,113 @@ private fun HubShopTab(
     onBuyBundle: (packId: String) -> Unit,
     onBuyCosmetic: (cosmeticId: String) -> Unit,
     onEquipCosmetic: (CosmeticSlot, String?) -> Unit,
+    onLaunchBillingProduct: (String) -> Unit,
+    onRestoreBillingPurchases: () -> Unit,
+    onToggleParentalGuard: (Boolean) -> Unit,
     onOpenFullShop: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
     val meta = uiState.collection.meta
-    var filter by rememberSaveable { mutableIntStateOf(0) } // 0 = Pacotes, 1 = Cosméticos
+    var filter by rememberSaveable { mutableIntStateOf(0) } // 0 = Pacotes, 1 = Cosméticos, 2 = Oficial (Onda 2)
+    var pendingProduct by remember { mutableStateOf<BillingProductSpec?>(null) }
+
+    pendingProduct?.let { prod ->
+        AlertDialog(
+            onDismissRequest = { pendingProduct = null },
+            title = { Text(prod.titlePt, fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(prod.descriptionPt, fontSize = 13.sp)
+                    Text("Valor de referência: ${prod.suggestedPriceBrlLabel}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${EcaCompliancePolicy.LAW_REFERENCE_PT}: ${EcaCompliancePolicy.DISCLOSURE_PT}", fontSize = 11.sp, color = world.muted)
+                    if (meta.parentalConfirmPurchases) {
+                        Text("Confirmação parental ativa: confirme com um responsável antes de prosseguir.", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF59E0BL))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingProduct = null
+                    onLaunchBillingProduct(prod.productId)
+                }) { Text("Continuar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingProduct = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Loja da Ordem", color = world.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GameButton(
                 onClick = { filter = 0 },
                 emphasis = if (filter == 0) GameActionEmphasis.PRIMARY else GameActionEmphasis.SECONDARY,
                 modifier = Modifier.weight(1f)
-            ) { Text("Pacotes (◆)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            ) { WordSafeText("Pacotes (◆)", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             GameButton(
                 onClick = { filter = 1 },
                 emphasis = if (filter == 1) GameActionEmphasis.PRIMARY else GameActionEmphasis.SECONDARY,
                 modifier = Modifier.weight(1f)
-            ) { Text("Cosméticos (Cinzas)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            ) { WordSafeText("Cosméticos", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            GameButton(
+                onClick = { filter = 2 },
+                emphasis = if (filter == 2) GameActionEmphasis.PRIMARY else GameActionEmphasis.SECONDARY,
+                modifier = Modifier.weight(1f)
+            ) { WordSafeText("Oficial", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
         }
 
-        if (filter == 0) {
+        if (filter == 2) {
+            WordSafeText(
+                "${EcaCompliancePolicy.LAW_REFERENCE_PT} · zero gacha/sorteios. Ativação de cobrança real aguarda conta Comerciante na Play Console.",
+                color = world.muted,
+                fontSize = 11.5.sp
+            )
+            for (prod in BillingProductCatalogue.products) {
+                val owned = (prod.productId == BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN && meta.eloPassPremiumOwned) ||
+                    (prod.productId == BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR && meta.clubSuperNarratorOwned)
+                GamePanel(
+                    colors = CardDefaults.cardColors(containerColor = world.surfaceRaised.copy(alpha = 0.92f)),
+                    border = BorderStroke(1.dp, if (owned) world.gold else world.accent.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(prod.titlePt, color = world.text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            Text(prod.descriptionPt, color = world.muted, fontSize = 11.sp)
+                            Text(prod.suggestedPriceBrlLabel, color = world.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (owned) {
+                            Text("Ativo", color = world.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        } else {
+                            GameOutlinedButton(onClick = { pendingProduct = prod }) {
+                                Text("Ver", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            GameSurface(
+                color = world.surfaceRaised.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, world.muted.copy(alpha = 0.3f)),
+                contentPadding = 10.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Confirmação parental (ECA)", color = world.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Exibe aviso extra antes de iniciar qualquer compra.", color = world.muted, fontSize = 11.sp)
+                    }
+                    Switch(checked = meta.parentalConfirmPurchases, onCheckedChange = onToggleParentalGuard)
+                }
+            }
+            GameOutlinedButton(onClick = onRestoreBillingPurchases, modifier = Modifier.fillMaxWidth().testTag("hub-restore-purchases")) {
+                Text("Restaurar compras da Google Play", fontSize = 12.sp)
+            }
+        } else if (filter == 0) {
             WordSafeText(
                 "Pacotes com desconto proporcional: você paga 20 ◆ apenas por cada técnica que ainda não possui.",
                 color = world.muted,
@@ -650,16 +803,51 @@ private fun HubShopTab(
 @Composable
 private fun HubMissionsTab(
     meta: MetaProgressionState,
+    todayEpochDay: Long,
+    leaderboard: List<br.com.ressonancia.core.wave2.DailyLeaderboardEntry>,
     onClaimStreak: () -> Unit,
     onClaimContract: (String) -> Unit,
-    onClaimPassMilestone: (Int) -> Unit
+    onClaimPassMilestone: (Int) -> Unit,
+    onClaimPassMilestonePremium: (Int) -> Unit,
+    onStartDailyChallenge: () -> Unit,
+    onRefreshLeaderboard: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
     val passLevel = MetaEconomyCatalogue.passLevelForXp(meta.eloPassXp)
+    val streakClaimedToday = meta.streakClaimedEpochDay == todayEpochDay
+    val dailyChallenge = remember(todayEpochDay) { DailyChallengeCatalogue.forEpochDay(todayEpochDay) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Desafio Diário (Onda 2)
+        GamePanel(
+            colors = CardDefaults.cardColors(containerColor = world.surfaceRaised.copy(alpha = 0.94f)),
+            border = BorderStroke(1.5.dp, world.accent),
+            modifier = Modifier.fillMaxWidth().testTag("hub-daily-challenge")
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Desafio Diário · ${dailyChallenge.titlePt}", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Fenda F${dailyChallenge.riftLevel}", color = world.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(dailyChallenge.modifierPt, color = world.text, fontSize = 12.sp)
+                Text("Bônus: +${dailyChallenge.bonusEmbers} Cinzas · Seed #${dailyChallenge.seed % 100000}", color = world.muted, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameButton(onClick = onStartDailyChallenge, modifier = Modifier.weight(1f).testTag("hub-daily-play")) {
+                        Text("Jogar desafio", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    GameOutlinedButton(onClick = onRefreshLeaderboard) {
+                        Text("Placar (${leaderboard.size})", fontSize = 11.sp)
+                    }
+                }
+                for (entry in leaderboard.take(5)) {
+                    Text("#${entry.rank} ${entry.displayAlias} · Nota ${entry.grade.labelPt} · ${entry.score} pts (${entry.turnsTaken}t)",
+                        color = world.muted, fontSize = 11.sp)
+                }
+            }
+        }
+
         // Streak Diário (7 dias)
         GamePanel(
             colors = CardDefaults.cardColors(containerColor = world.surfaceRaised.copy(alpha = 0.92f)),
@@ -686,8 +874,16 @@ private fun HubMissionsTab(
                         }
                     }
                 }
-                GameButton(onClick = onClaimStreak, modifier = Modifier.fillMaxWidth().testTag("hub-claim-streak")) {
-                    Text("Resgatar presença diária", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                GameButton(
+                    onClick = onClaimStreak,
+                    enabled = !streakClaimedToday,
+                    modifier = Modifier.fillMaxWidth().testTag("hub-claim-streak")
+                ) {
+                    Text(
+                        if (streakClaimedToday) "Presença de hoje resgatada ✓" else "Resgatar presença diária",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -695,10 +891,8 @@ private fun HubMissionsTab(
         // Contratos Diários (prévia local somente leitura antes da primeira gravação de progresso no perfil)
         Text("Contratos Diários", color = world.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont)
         val contractsToShow = if (meta.dailyContracts.isNotEmpty()) meta.dailyContracts
-        else remember {
-            MetaEconomyCatalogue.generateDailyContracts(
-                java.time.LocalDate.now(java.time.ZoneId.systemDefault()).toEpochDay()
-            )
+        else remember(todayEpochDay) {
+            MetaEconomyCatalogue.generateDailyContracts(todayEpochDay)
         }
         for (c in contractsToShow) {
             GamePanel(
@@ -726,29 +920,45 @@ private fun HubMissionsTab(
             }
         }
 
-        // Passe do Elo Permanente (sem expiração/FOMO)
+        // Passe do Elo Permanente — todos os 25 níveis (sem expiração/FOMO)
         Text("Passe do Elo Permanente · Nv.$passLevel/25", color = world.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont)
-        WordSafeText("Sem prazo nem FOMO: seu progresso nunca expira. Trilha Dourada chega com cobrança oficial na próxima fase.",
-            color = world.muted, fontSize = 11.sp)
-        for (m in MetaEconomyCatalogue.eloPassMilestones.take(10)) {
+        WordSafeText(
+            if (meta.eloPassPremiumOwned) "Trilha Dourada ativa permanentemente! Seu progresso nunca expira."
+            else "Sem prazo nem FOMO: seu progresso nunca expira. Trilha Dourada disponível na aba Loja › Oficial.",
+            color = world.muted,
+            fontSize = 11.sp
+        )
+        for (m in MetaEconomyCatalogue.eloPassMilestones) {
             val unlocked = meta.eloPassXp >= m.xpRequired
-            val claimed = m.level in meta.eloPassClaimedFreeMilestones
+            val claimedFree = m.level in meta.eloPassClaimedFreeMilestones
+            val claimedPremium = m.level in meta.eloPassClaimedPremiumMilestones
             GameSurface(
                 color = world.surfaceRaised.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, if (unlocked && !claimed) world.gold else world.muted.copy(alpha = 0.3f)),
+                border = BorderStroke(1.dp, if (unlocked && (!claimedFree || (meta.eloPassPremiumOwned && !claimedPremium))) world.gold else world.muted.copy(alpha = 0.3f)),
                 contentPadding = 8.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Nv.${m.level}", color = world.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.width(38.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Grátis: ${m.freeTitlePt}", color = world.text, fontSize = 12.sp)
-                        Text("Dourada (prévia): ${m.premiumTitlePt}", color = world.muted, fontSize = 10.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Nv.${m.level}", color = world.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.width(38.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Grátis: ${m.freeTitlePt}", color = world.text, fontSize = 12.sp)
+                            Text(
+                                if (meta.eloPassPremiumOwned) "Dourada: ${m.premiumTitlePt}" else "Dourada (prévia): ${m.premiumTitlePt}",
+                                color = if (meta.eloPassPremiumOwned) world.gold else world.muted,
+                                fontSize = 10.sp
+                            )
+                        }
+                        when {
+                            claimedFree -> Text("✓", color = world.gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            unlocked -> GameButton(onClick = { onClaimPassMilestone(m.level) }) { Text("Coletar", fontSize = 11.sp) }
+                            else -> Text("${m.xpRequired} XP", color = world.muted, fontSize = 10.sp)
+                        }
                     }
-                    when {
-                        claimed -> Text("✓", color = world.gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        unlocked -> GameButton(onClick = { onClaimPassMilestone(m.level) }) { Text("Coletar", fontSize = 11.sp) }
-                        else -> Text("${m.xpRequired} XP", color = world.muted, fontSize = 10.sp)
+                    if (meta.eloPassPremiumOwned && unlocked && !claimedPremium) {
+                        GameOutlinedButton(onClick = { onClaimPassMilestonePremium(m.level) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Resgatar Dourada: ${m.premiumTitlePt}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -761,12 +971,32 @@ private fun HubChronicleTab(
     uiState: RessonanciaUiState,
     onOpenJournal: () -> Unit,
     onOpenCodex: () -> Unit,
-    onRewriteChronicle: () -> Unit
+    onRewriteChronicle: () -> Unit,
+    onSyncCloud: () -> Unit,
+    onRefreshServerClock: () -> Unit
 ) {
     val world = LocalWorldVisualTheme.current
     val meta = uiState.collection.meta
     val entries = remember(uiState.chronicle) { chronicleEntriesPt(uiState.chronicle) }
     val allDecided = entries.all { it.decided }
+    var confirmRewrite by rememberSaveable { mutableStateOf(false) }
+
+    if (confirmRewrite) {
+        AlertDialog(
+            onDismissRequest = { confirmRewrite = false },
+            title = { Text("Fechar ciclo da Crônica?", fontFamily = GameDisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("Você ganha +200 Cinzas do Elo e a linha do tempo recomeça. Seus Diamantes, cartas, cosméticos e descobertas continuam intactos.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRewrite = false
+                    onRewriteChronicle()
+                }) { Text("Confirmar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRewrite = false }) { Text("Cancelar") }
+            }
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
@@ -787,8 +1017,36 @@ private fun HubChronicleTab(
                     }
                 }
                 if (allDecided) {
-                    GameButton(onClick = onRewriteChronicle, modifier = Modifier.fillMaxWidth()) {
+                    GameButton(onClick = { confirmRewrite = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Fechar ciclo (+200 Cinzas) e reescrever", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Nuvem & Relógio Confiável (Onda 2)
+        GamePanel(
+            colors = CardDefaults.cardColors(containerColor = world.surfaceRaised.copy(alpha = 0.90f)),
+            border = BorderStroke(1.dp, world.muted.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth().testTag("hub-cloud-panel")
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Nuvem & Relógio Confiável", color = world.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                    "Versão na nuvem: v${meta.cloudSyncVersion}" +
+                        if (meta.lastTrustedEpochDay > 0L) " · Dia confiável: ${meta.lastTrustedEpochDay}" else " · Proteção monotônica local",
+                    color = world.muted,
+                    fontSize = 11.sp
+                )
+                uiState.cloudSyncStatusPt?.let {
+                    Text(it, color = world.text, fontSize = 11.5.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameButton(onClick = onSyncCloud, modifier = Modifier.weight(1f).testTag("hub-sync-cloud")) {
+                        Text("Sincronizar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    GameOutlinedButton(onClick = onRefreshServerClock, modifier = Modifier.weight(1f)) {
+                        Text("Atualizar hora", fontSize = 12.sp)
                     }
                 }
             }

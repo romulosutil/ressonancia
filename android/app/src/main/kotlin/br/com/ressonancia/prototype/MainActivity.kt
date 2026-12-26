@@ -35,6 +35,9 @@ import br.com.ressonancia.prototype.ui.*
 import java.io.File
 import br.com.ressonancia.prototype.remote.RemoteViewModel
 import br.com.ressonancia.prototype.remote.RemoteSessionRepository
+import br.com.ressonancia.prototype.online.Wave2Repository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,7 +56,11 @@ class MainActivity : ComponentActivity() {
                                 saveRepository,
                                 collectionRepository,
                                 // L1-4: ritmo e retenção num arquivo próprio do aparelho (sem rede); um registro por processo.
-                                productTelemetry = ProductTelemetryStore.obtain(storageDir)
+                                productTelemetry = ProductTelemetryStore.obtain(storageDir),
+                                wave2Repository = Wave2Repository(
+                                    directory = File(noBackupFilesDir, "wave2"),
+                                    allowLoopbackHttp = BuildConfig.DEBUG
+                                )
                             ) as T
                         }
                     }
@@ -185,6 +192,8 @@ fun RessonanciaAppRoot(
     // Test-only advanced option from "Mais": the seed the next new journey starts with.
     var testSeedText by rememberSaveable { mutableStateOf(DEFAULT_TEST_SEED_TEXT) }
     var homeEntranceSeen by rememberSaveable { mutableStateOf(false) }
+    var showHubCodex by rememberSaveable { mutableStateOf(false) }
+    val ioScope = rememberCoroutineScope()
     // Training, report/options and the remote pair test are opened from "Mais" and return there.
     val backTarget = when (liveUiState.currentScreen) {
         AppScreen.REFERENCE_SCENARIOS, AppScreen.REPORT_AND_SETTINGS, AppScreen.REMOTE_ROOM -> AppScreen.MORE
@@ -319,7 +328,7 @@ fun RessonanciaAppRoot(
                 },
                 onOpenCodexClick = {
                     playCue(PlaybackSoundCue.SELECT)
-                    viewModel.navigateTo(AppScreen.COLLECTION)
+                    showHubCodex = true
                 },
                 onBuyBundle = { packId ->
                     playCue(PlaybackSoundCue.CONFIRM)
@@ -352,8 +361,51 @@ fun RessonanciaAppRoot(
                 onRewriteChronicle = {
                     playCue(PlaybackSoundCue.CONFIRM)
                     viewModel.rewriteChronicleWithCycleReward()
+                },
+                todayEpochDay = viewModel.todayEpochDay(),
+                onSaveDeckPreset = viewModel::saveDeckPresetFromCurrent,
+                onApplyDeckPreset = viewModel::applyDeckPreset,
+                onClaimEloPassMilestonePremium = { level ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.claimEloPassMilestonePremium(level)
+                },
+                onStartDailyChallenge = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.startDailyChallenge()
+                },
+                onRefreshLeaderboard = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    ioScope.launch(Dispatchers.IO) { viewModel.refreshDailyLeaderboard() }
+                },
+                onSyncCloud = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    ioScope.launch(Dispatchers.IO) { viewModel.syncCloudProfile() }
+                },
+                onRefreshServerClock = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    ioScope.launch(Dispatchers.IO) { viewModel.refreshServerClock() }
+                },
+                onLaunchBillingProduct = { productId ->
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.attemptBillingPurchase(productId)
+                },
+                onRestoreBillingPurchases = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.restoreBillingPurchases()
+                },
+                onToggleParentalGuard = { enabled ->
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.setParentalPurchaseGuard(enabled)
                 }
             )
+            if (showHubCodex) {
+                CodexDialog(
+                    view = remember(uiState.collection, uiState.codexSeen, uiState.chronicle, uiState.volteriaUnlocked) {
+                        codexViewOf(uiState.collection, uiState.codexSeen, uiState.chronicle, uiState.volteriaUnlocked)
+                    },
+                    onClose = { showHubCodex = false }
+                )
+            }
         }
 
         AppScreen.COLLECTION -> {
@@ -439,7 +491,8 @@ fun RessonanciaAppRoot(
                 onReplayPrologue = {
                     playCue(PlaybackSoundCue.SELECT)
                     viewModel.openPrologue(uiState.setupJourney.eraId)
-                }
+                },
+                riftLevel = uiState.setupRiftLevel
             )
         }
 

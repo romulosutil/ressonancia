@@ -12,6 +12,10 @@ import br.com.ressonancia.core.collection.PlayerCollection
 import br.com.ressonancia.core.collection.PurchaseOutcome
 import br.com.ressonancia.core.collection.PurchaseRecord
 import br.com.ressonancia.core.collection.PurchaseStatus
+import br.com.ressonancia.core.collection.SavedDeckPreset
+import br.com.ressonancia.core.wave2.CloudProfileMerger
+import br.com.ressonancia.core.wave2.CloudProfilePayload
+import br.com.ressonancia.core.wave2.CloudProfileRecord
 import br.com.ressonancia.core.content.AchievementCatalogue
 import br.com.ressonancia.core.content.CollectionCatalogue
 import br.com.ressonancia.core.content.CosmeticSlot
@@ -204,6 +208,52 @@ class ProfileEconomy(
 
     fun recordChronicleCycle(cycleKey: String): MetaActionOutcome =
         commitMetaOutcome(MetaProgressionEngine.recordChronicleCycle(collection, cycleKey))
+
+    fun saveDeckPreset(heroId: HeroId, preset: SavedDeckPreset): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.saveDeckPreset(collection, heroId, preset))
+
+    fun claimEloPassMilestone(level: Int, premium: Boolean): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.claimEloPassMilestone(collection, level, premium = premium))
+
+    fun activateEloPassPremium(grantId: String): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.activateEloPassPremium(collection, grantId))
+
+    fun activateClubSuperNarrator(grantId: String): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.activateClubSuperNarrator(collection, grantId))
+
+    fun setParentalPurchaseGuard(enabled: Boolean): Boolean {
+        val next = MetaProgressionEngine.setParentalPurchaseGuard(collection, enabled)
+        return commit(profile.copy(collection = next))
+    }
+
+    fun applyTrustedEpochDay(trustedEpochDay: Long) {
+        val next = MetaProgressionEngine.applyTrustedEpochDay(collection, trustedEpochDay)
+        if (next != collection) commit(profile.copy(collection = next))
+    }
+
+    fun toCloudPayload(): CloudProfilePayload = CloudProfilePayload(
+        collection = collection,
+        chronicleOutcomes = profile.chronicle.outcomes,
+        codexSeen = profile.codexSeen
+    )
+
+    fun applyCloudSyncedRecord(record: CloudProfileRecord): Boolean {
+        val merged = CloudProfileMerger.merge(
+            local = toCloudPayload(),
+            remote = record.payload,
+            preferLocalBalances = true
+        )
+        val nextMeta = merged.collection.meta.copy(
+            cloudSyncVersion = maxOf(merged.collection.meta.cloudSyncVersion, record.version),
+            lastCloudSyncEpochMs = maxOf(merged.collection.meta.lastCloudSyncEpochMs, record.updatedAtMs)
+        )
+        val candidate = profile.copy(
+            collection = merged.collection.copy(meta = nextMeta),
+            chronicle = profile.chronicle.copy(outcomes = merged.chronicleOutcomes),
+            codexSeen = merged.codexSeen
+        )
+        return commit(candidate)
+    }
 
     /**
      * Pays the discoveries (achievement keys, eras-e-economia §2) of a journey of [definition] not yet redeemed by this profile, in order,

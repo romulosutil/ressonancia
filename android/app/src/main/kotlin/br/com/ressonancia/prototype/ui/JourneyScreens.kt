@@ -590,6 +590,23 @@ internal fun JourneySceneScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(journeyActHeaderPt(adventure), color = world.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = GameDisplayFont,
                         modifier = Modifier.testTag("journey-act-header").semantics { heading() })
+                    if (journey.metaRewardsEnabled || journey.riftLevel > 0) {
+                        val tags = buildList {
+                            if (journey.riftLevel > 0) add("Fenda F${journey.riftLevel}")
+                            if (journey.eloStreak > 0) add("Chama x${journey.eloStreak}")
+                            if (journey.scarStacks > 0) add("Cicatriz −${(journey.scarStacks * 15).coerceAtMost(50)}%")
+                            if (journey.emberPot > 0) add("Pote ${journey.emberPot}")
+                        }
+                        if (tags.isNotEmpty()) {
+                            Text(
+                                tags.joinToString(" · "),
+                                color = world.gold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("journey-meta-status")
+                            )
+                        }
+                    }
                     JourneyPerkStrip(journey.perks, size = 18.dp)
                 }
                 if (narrator != null) JourneyNarratorControls(narrator, compactVoice = true)
@@ -863,6 +880,7 @@ internal fun JourneyEndScreen(
     onNewJourney: () -> Unit,
     onOpenJournal: () -> Unit,
     onReturnHome: () -> Unit,
+    onOpenCollection: (() -> Unit)? = null,
     narration: NarrationHooks = NarrationHooks()
 ) {
     val world = LocalWorldVisualTheme.current
@@ -943,6 +961,14 @@ internal fun JourneyEndScreen(
                                 lineHeight = 16.sp,
                                 modifier = Modifier.padding(top = 4.dp).testTag("journey-end-trial-card")
                             )
+                            if (onOpenCollection != null) {
+                                GameOutlinedButton(
+                                    onClick = onOpenCollection,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("journey-end-open-collection")
+                                ) {
+                                    Text("Abrir Coleção", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                     loaned.note?.let { Text(it, color = world.muted, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.testTag("journey-end-loan-note")) }
@@ -1061,6 +1087,10 @@ private fun JourneyPhaseContent(
             onReturnHome = {
                 onPlaySoundCue(PlaybackSoundCue.SELECT)
                 viewModel.navigateTo(AppScreen.HOME)
+            },
+            onOpenCollection = {
+                onPlaySoundCue(PlaybackSoundCue.SELECT)
+                viewModel.navigateTo(AppScreen.COLLECTION)
             },
             narration = narration
         )

@@ -24,6 +24,15 @@ import br.com.ressonancia.core.content.VictoryRewardKind
 import br.com.ressonancia.core.collection.CombatGrade
 import br.com.ressonancia.core.collection.CombatGradeCalculator
 import br.com.ressonancia.core.collection.MetaActionStatus
+import br.com.ressonancia.core.collection.SavedDeckPreset
+import br.com.ressonancia.core.wave2.BillingAvailability
+import br.com.ressonancia.core.wave2.DailyChallengeCatalogue
+import br.com.ressonancia.core.wave2.DailyLeaderboardEntry
+import br.com.ressonancia.prototype.billing.BillingFlowResult
+import br.com.ressonancia.prototype.billing.BillingGateway
+import br.com.ressonancia.prototype.billing.LocalReadinessBillingGateway
+import br.com.ressonancia.prototype.online.CloudSyncResult
+import br.com.ressonancia.prototype.online.Wave2Repository
 import br.com.ressonancia.core.content.CosmeticSlot
 import br.com.ressonancia.core.content.MetaEconomyCatalogue
 import br.com.ressonancia.core.content.RiftEscalationCatalogue
@@ -138,7 +147,11 @@ data class RessonanciaUiState(
     /** MOB-2 / R4-2 (memory only): the resultId of the solo turn whose announcement the bot did not keep ("Ilsa mudou de plano"). */
     val botChangedPlanResultId: String? = null,
     /** Ritual visual celebratório ativo (Onda 1: compras, contratos, streak, Passe, nota S e fim de jornada). */
-    val activeRewardRitual: RewardRitualData? = null
+    val activeRewardRitual: RewardRitualData? = null,
+    /** Onda 2: status de sincronização em nuvem / relógio confiável. */
+    val cloudSyncStatusPt: String? = null,
+    val dailyLeaderboard: List<DailyLeaderboardEntry> = emptyList(),
+    val billingAvailability: BillingAvailability = BillingAvailability.MERCHANT_PENDING
 ) {
     val diamonds: Int get() = collection.diamonds
 
@@ -244,6 +257,10 @@ class RessonanciaViewModel(
     private val debugToolsEnabled: Boolean = BuildConfig.DEBUG,
     /** L1-4: registro local de ritmo e retenção (arquivo próprio). Só recebe chamadas; nada dele volta ao jogo. Null: desligado. */
     private val productTelemetry: ProductTelemetryStore? = null,
+    /** Onda 2: repositório offline-first de Cloud Save, relógio confiável e Desafio Diário. */
+    private val wave2Repository: Wave2Repository? = null,
+    /** Onda 2: fronteira de cobrança real (Play Billing quando a conta Comerciante for ativada). */
+    private val billingGateway: BillingGateway = LocalReadinessBillingGateway(),
     /** Last, so the tests' trailing lambda (`RessonanciaViewModel(repo) { clock }`) stays the clock. */
     private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
@@ -940,7 +957,173 @@ class RessonanciaViewModel(
         }
 
     private fun currentEpochDay(): Long =
-        java.time.LocalDate.now(java.time.ZoneId.systemDefault()).toEpochDay()
+        wave2Repository?.effectiveEpochDay(economy.collection.meta.maxEpochDaySeen)
+            ?: java.time.LocalDate.now(java.time.ZoneId.systemDefault()).toEpochDay()
+
+    fun todayEpochDay(): Long = currentEpochDay()
+
+    fun saveDeckPresetFromCurrent(heroId: HeroId, name: String) {
+        val cleanName = name.trim().take(24)
+        if (cleanName.isEmpty()) {
+            _uiState.value = _uiState.value.copy(statusToastMessage = "Informe um nome para o baralho.")
+            return
+        }
+        val config = if (!debugToolsEnabled || _uiState.value.j4TechniquesEnabled)
+            RulesetCatalogue.closedTestJourneyRuleset else RulesetCatalogue.localJourneyRuleset
+        val abilities = economy.collection.deckSelection(config).abilities[heroId].orEmpty()
+        if (abilities.size != 3) {
+            _uiState.value = _uiState.value.copy(statusToastMessage = "Monte 3 técnicas válidas antes de salvar o preset.")
+            return
+        }
+        val preset = SavedDeckPreset(
+            name = cleanName,
+            abilities = abilities,
+            bridge = economy.collection.lastBridge
+        )
+        val out = economy.saveDeckPreset(heroId, preset)
+        if (out.status == MetaActionStatus.SUCCESS) publishProfile()
+        _uiState.value = _uiState.value.copy(statusToastMessage = out.messagePt)
+    }
+
+    fun applyDeckPreset(heroId: HeroId, preset: SavedDeckPreset) {
+        val config = if (!debugToolsEnabled || _uiState.value.j4TechniquesEnabled)
+            RulesetCatalogue.closedTestJourneyRuleset else RulesetCatalogue.localJourneyRuleset
+        val currentDecks = economy.collection.deckSelection(config).abilities.toMutableMap()
+        currentDecks[heroId] = preset.abilities
+        saveDeckChoice(currentDecks, preset.bridge, config)
+        _uiState.value = _uiState.value.copy(statusToastMessage = "Baralho \"${preset.name}\" aplicado para ${heroId.displayName}.")
+    }
+
+    fun setParentalPurchaseGuard(enabled: Boolean) {
+        if (economy.setParentalPurchaseGuard(enabled)) {
+            publishProfile()
+            _uiState.value = _uiState.value.copy(
+                statusToastMessage = if (enabled) "Confirmação parental ativada." else "Confirmação parental desativada."
+            )
+        }
+    }
+
+    fun attemptBillingPurchase(productId: String) {
+        val result = billingGateway.launchPurchase(productId)
+        _uiState.value = _uiState.value.copy(billingAvailability = billingGateway.availability)
+        when (result) {
+            is BillingFlowResult.Verified -> {
+                val out = when (productId) {
+                    br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN ->
+                        economy.activateEloPassPremium(result.grantId)
+                    br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR ->
+                        economy.activateClubSuperNarrator(result.grantId)
+                    else -> null
+                }
+                if (out != null && out.status == MetaActionStatus.SUCCESS) publishProfile()
+                showRewardRitual(
+                    RewardRitualData(
+                        eyebrowPt = "Compra verificada",
+                        titlePt = "Item liberado!",
+                        subtitlePt = result.messagePt,
+                        isDiamondPurchase = true
+                    )
+                )
+            }
+            is BillingFlowResult.PendingMerchantSetup -> {
+                _uiState.value = _uiState.value.copy(statusToastMessage = result.messagePt)
+            }
+            is BillingFlowResult.Failed -> {
+                _uiState.value = _uiState.value.copy(statusToastMessage = result.messagePt)
+            }
+        }
+    }
+
+    fun restoreBillingPurchases() {
+        val restored = billingGateway.restorePurchases()
+        if (restored.isEmpty()) {
+            _uiState.value = _uiState.value.copy(
+                billingAvailability = billingGateway.availability,
+                statusToastMessage = "Nenhuma compra externa para restaurar (cobrança real aguarda ativação na Play Console)."
+            )
+            return
+        }
+        var count = 0
+        for (item in restored.filterIsInstance<BillingFlowResult.Verified>()) {
+            when (item.productId) {
+                br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN -> {
+                    economy.activateEloPassPremium(item.grantId); count++
+                }
+                br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR -> {
+                    economy.activateClubSuperNarrator(item.grantId); count++
+                }
+            }
+        }
+        if (count > 0) publishProfile()
+        _uiState.value = _uiState.value.copy(statusToastMessage = "$count compra(s) restaurada(s).")
+    }
+
+    fun refreshServerClock(): String {
+        val repo = wave2Repository ?: return "Servidor não configurado (proteção monotônica local ativa)."
+        val (snap, msg) = repo.refreshServerTime()
+        if (snap != null) {
+            economy.applyTrustedEpochDay(snap.serverEpochDay)
+            publishProfile()
+        }
+        _uiState.value = _uiState.value.copy(cloudSyncStatusPt = msg, statusToastMessage = msg)
+        return msg
+    }
+
+    fun syncCloudProfile(): String {
+        val repo = wave2Repository ?: return "Servidor de nuvem não configurado. Save local seguro neste aparelho."
+        return when (val out = repo.syncProfile(economy.toCloudPayload())) {
+            is CloudSyncResult.Synced -> {
+                economy.applyCloudSyncedRecord(out.record)
+                publishProfile()
+                _uiState.value = _uiState.value.copy(cloudSyncStatusPt = out.messagePt, statusToastMessage = out.messagePt)
+                out.messagePt
+            }
+            is CloudSyncResult.Offline -> {
+                _uiState.value = _uiState.value.copy(cloudSyncStatusPt = out.messagePt, statusToastMessage = out.messagePt)
+                out.messagePt
+            }
+            is CloudSyncResult.Error -> {
+                _uiState.value = _uiState.value.copy(cloudSyncStatusPt = out.messagePt, statusToastMessage = out.messagePt)
+                out.messagePt
+            }
+        }
+    }
+
+    fun refreshDailyLeaderboard() {
+        val repo = wave2Repository ?: return
+        val (entries, err) = repo.fetchLeaderboard(currentEpochDay())
+        _uiState.value = _uiState.value.copy(
+            dailyLeaderboard = entries,
+            cloudSyncStatusPt = err ?: _uiState.value.cloudSyncStatusPt
+        )
+    }
+
+    fun startDailyChallenge() {
+        val challenge = DailyChallengeCatalogue.forEpochDay(currentEpochDay())
+        startNewJourney(
+            mode = GameMode.SOLO_BOT,
+            humanHero = HeroId.RHEN,
+            customSeed = challenge.seed,
+            definition = JourneyCatalogue.world1,
+            config = RulesetCatalogue.closedTestJourneyRuleset,
+            riftLevel = challenge.riftLevel
+        )
+    }
+
+    fun claimEloPassMilestonePremium(level: Int) {
+        val out = economy.claimEloPassMilestone(level, premium = true)
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Trilha Dourada · Nv.$level",
+                    titlePt = "Recompensa exclusiva!",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = if (out.embersDelta > 0) "+${out.embersDelta} Cinzas" else "Desbloqueado"
+                )
+            )
+        }
+    }
 
     private fun pickTrialCardFor(seed: Long, config: RulesetConfig): CardAbilityId? {
         val candidates = config.collectibleAbilities.filter {

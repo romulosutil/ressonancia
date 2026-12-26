@@ -242,7 +242,21 @@ data class MetaProgressionState(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val totalCombatsGraded: Int = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val totalSGrades: Int = 0
+    val totalSGrades: Int = 0,
+    /** Onda 2: Clube do Super Narrador ativo (assinatura verificada). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val clubSuperNarratorOwned: Boolean = false,
+    /** Onda 2: versão do último snapshot sincronizado na nuvem (controle otimista de conflito). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val cloudSyncVersion: Long = 0L,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val lastCloudSyncEpochMs: Long = 0L,
+    /** Onda 2: último epochDay confirmado pelo relógio do servidor. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val lastTrustedEpochDay: Long = 0L,
+    /** Onda 2 / ECA Digital (Lei 15.211/2025): exigir confirmação extra antes de iniciar compra. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val parentalConfirmPurchases: Boolean = false
 ) {
     init {
         require(masteryEmbers >= 0) { "Cinzas do Elo não podem ser negativas ($masteryEmbers)." }
