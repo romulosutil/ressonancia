@@ -1,5 +1,8 @@
 package br.com.ressonancia.prototype.ui
 
+import br.com.ressonancia.core.content.BanterLine
+import br.com.ressonancia.core.content.BanterTrigger
+import br.com.ressonancia.core.content.CombatBanterCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.model.*
@@ -167,6 +170,31 @@ internal data class BattleFrame(
         is CombatDomainEvent.EnemyBlowBroken -> "Golpe quebrado"
         is CombatDomainEvent.PackDispersed -> "Matilha dispersa"
         else -> step.causeTitlePt
+    }
+
+    /** Fala curta contextual do quadro (não vaza cartas ocultas do parceiro nem altera RNG/duração do replay). */
+    val banterLine: BanterLine? get() = when (val ev = event) {
+        is CombatDomainEvent.DoubleResonanceTriggered -> CombatBanterCatalogue.pick(BanterTrigger.DOUBLE_RESONANCE, turnNumber = before.turnNumber)
+        is CombatDomainEvent.DamageDealtToEnemy -> if (ev.isResonance) {
+            CombatBanterCatalogue.pick(BanterTrigger.DOUBLE_RESONANCE, turnNumber = before.turnNumber)
+        } else null
+        is CombatDomainEvent.BossPhase2Entered -> {
+            val bossKind = before.enemies.firstOrNull { it.instanceId == ev.enemyId }?.kind
+            CombatBanterCatalogue.pick(BanterTrigger.BOSS_PHASE_2, enemyKind = bossKind, turnNumber = before.turnNumber)
+        }
+        is CombatDomainEvent.EnemyBlowBroken -> CombatBanterCatalogue.pick(BanterTrigger.DUO_BREAK, turnNumber = before.turnNumber)
+        is CombatDomainEvent.BridgeTransferred -> CombatBanterCatalogue.pick(BanterTrigger.BRIDGE_SENT, heroId = ev.fromHero, turnNumber = before.turnNumber)
+        is CombatDomainEvent.ActionExecuted -> if (ev.verb == ActionVerb.ULTIMATE) {
+            CombatBanterCatalogue.pick(BanterTrigger.ULTIMATE_CAST, heroId = ev.heroId, turnNumber = before.turnNumber)
+        } else null
+        is CombatDomainEvent.EnemyDefeated -> CombatBanterCatalogue.pick(BanterTrigger.ENEMY_DEFEATED, turnNumber = before.turnNumber)
+        is CombatDomainEvent.HeroFallen -> CombatBanterCatalogue.pick(BanterTrigger.HERO_FALLEN, heroId = ev.heroId, turnNumber = before.turnNumber)
+        is CombatDomainEvent.DamageDealtToHero -> {
+            val targetHero = after.hero(ev.targetHeroId)
+            val lowHp = targetHero.hp in 1..(targetHero.maxHp * 25 / 100)
+            if (lowHp) CombatBanterCatalogue.pick(BanterTrigger.HERO_LOW_HP, heroId = ev.targetHeroId, turnNumber = before.turnNumber) else null
+        }
+        else -> null
     }
 
     /** Short arena copy; the full saved event history remains available for inspection. */

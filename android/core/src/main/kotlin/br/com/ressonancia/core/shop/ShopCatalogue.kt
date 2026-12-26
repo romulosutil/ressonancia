@@ -149,6 +149,17 @@ object ShopCatalogue {
 
     fun techniquePack(packId: String): Sku? = byIdIndex[techniquePackSkuId(packId)]
 
+    /**
+     * Preço proporcional em Diamantes de um pacote de técnicas J.4 (`60 ◆` cheio = `20 ◆` por carta faltante).
+     * Cartas já possuídas abatem o preço automaticamente; retorna `null` se o pacote não existir ou `0` se todas já forem possuídas.
+     */
+    fun diamondBundlePrice(packId: String, collection: br.com.ressonancia.core.collection.PlayerCollection): Int? {
+        val pack = CollectionCatalogue.j4TechniquePacks.firstOrNull { it.packId == packId } ?: return null
+        val missing = pack.abilities.count { !collection.isUnlocked(it) }
+        if (missing == 0) return 0
+        return missing * br.com.ressonancia.core.content.MetaEconomyCatalogue.TECHNIQUE_BUNDLE_PER_MISSING_DIAMONDS
+    }
+
     /** True quando o mundo de [eraId] está à venda (nunca nesta versão: preço T, cobrança F). */
     fun isWorldOnSale(eraId: String): Boolean = world(eraId)?.onSale == true
 

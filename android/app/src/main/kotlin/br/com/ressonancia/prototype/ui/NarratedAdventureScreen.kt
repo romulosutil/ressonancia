@@ -56,6 +56,7 @@ fun AdventureSceneScreen(
     narrationEnabled: Boolean = true,
     narration: NarrationPlaybackState = NarrationPlaybackState(),
     onNarrate: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    onStopNarration: (() -> Unit)? = null,
     onToggleNarration: (Boolean) -> Unit = {},
     tipContent: @Composable () -> Unit = {},
     endingContent: @Composable () -> Unit = {},
@@ -76,7 +77,9 @@ fun AdventureSceneScreen(
     var selectedId by remember(sceneKey) { mutableStateOf<String?>(null) }
     var showDetails by remember(sceneKey) { mutableStateOf(false) }
     // Same narrator clock as the journey screens (JourneyNarration.kt); leaving this screen is handled by MainActivity.
-    val playhead = rememberNarrationPlayhead(sceneKey, clip, narration, narrationEnabled, reducedMotionEnabled, onNarrate)
+    val playhead = rememberNarrationPlayhead(
+        sceneKey, clip, narration, narrationEnabled, reducedMotionEnabled, onNarrate, stopOnLeave = onStopNarration
+    )
     val position = playhead.positionMs
     val progress = playhead.progress
     val background = world.assets.sceneBackgroundRes(adventure)

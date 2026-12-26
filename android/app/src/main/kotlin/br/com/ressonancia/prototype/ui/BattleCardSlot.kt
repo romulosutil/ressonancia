@@ -167,7 +167,9 @@ private fun BattleCardFrame(
                 }
                 .then(if (rankChange && !reduced) Modifier.rankSpecular(progress, tint) else Modifier)
                 .testTag(if (rankChange) "battle-rank-card" else "battle-effect-card"),
-                concealed = concealed)
+                concealed = concealed,
+                artFromRank = if (rankChange) frame.artRankBefore else null,
+                artBlend = if (rankChange) rankUpArtBlend(progress(), reduced) else 1f)
         }
     }
 }

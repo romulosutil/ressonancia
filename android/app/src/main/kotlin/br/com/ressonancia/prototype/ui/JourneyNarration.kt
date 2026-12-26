@@ -59,7 +59,9 @@ internal data class NarrationHooks(
     /** (scene key, raw resource, restart) = SoundEffectsManager.playNarration. */
     val onNarrate: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     val onStop: () -> Unit = {},
-    val onToggle: (Boolean) -> Unit = {}
+    val onToggle: (Boolean) -> Unit = {},
+    /** False enquanto um overlay (ex.: Prólogo) estiver aberto por cima da cena, evitando cortar a auto-narração do Ato 1. */
+    val autoPlay: Boolean = true
 )
 
 /** Act scene id of the journey (JourneyAct.sceneId) -> its narration clip (Presente and Voltéria). */
@@ -117,7 +119,8 @@ internal fun rememberNarrationPlayhead(
     narrationEnabled: Boolean,
     reducedMotionEnabled: Boolean,
     onNarrate: (String, Int, Boolean) -> Unit,
-    stopOnLeave: (() -> Unit)? = null
+    stopOnLeave: (() -> Unit)? = null,
+    autoPlay: Boolean = true
 ): NarrationPlayhead {
     val duration = clip?.durationMs ?: 12000
     val quietMotion = remember(sceneKey) { Animatable(0f) }
@@ -125,8 +128,8 @@ internal fun rememberNarrationPlayhead(
     if (narration.key == sceneKey) SideEffect {
         lastVoiceProgress = (narration.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     }
-    LaunchedEffect(sceneKey, narrationEnabled) {
-        if (clip != null && narrationEnabled) onNarrate(sceneKey, clip.resource, true)
+    LaunchedEffect(sceneKey, narrationEnabled, autoPlay) {
+        if (clip != null && narrationEnabled && autoPlay) onNarrate(sceneKey, clip.resource, true)
     }
     if (stopOnLeave != null) {
         val playingKey by rememberUpdatedState(narration.key)
@@ -276,8 +279,24 @@ internal class JourneyNarrator(val sceneKey: String, val clip: NarrationClip, va
 @Composable
 internal fun rememberJourneyNarrator(sceneKey: String, clipId: String?, hooks: NarrationHooks): JourneyNarrator? {
     val clip = clipId?.let { NarrationAssets.clips[it] } ?: return null
-    val playhead = rememberNarrationPlayhead(sceneKey, clip, hooks.state, hooks.enabled, hooks.reducedMotion, hooks.onNarrate, hooks.onStop)
+    val playhead = rememberNarrationPlayhead(
+        sceneKey, clip, hooks.state, hooks.enabled, hooks.reducedMotion, hooks.onNarrate, hooks.onStop, hooks.autoPlay
+    )
     return JourneyNarrator(sceneKey, clip, playhead, hooks.state.key == sceneKey && hooks.state.isPlaying, hooks)
+}
+
+/** Legenda contextual para etapas da jornada que ainda não possuem clipe de voz dedicado. */
+internal fun journeyFallbackCaptionPt(adventure: AdventureState): String? {
+    val journey = adventure.journey ?: return null
+    val presente = (adventure.journeyEraId() ?: EraCatalogue.PRESENTE) == EraCatalogue.PRESENTE
+    return when (journey.phase) {
+        JourneyPhase.LOAN_PICK -> "Uma técnica esquecida ecoa neste ato — escolham quem a leva até o fim."
+        JourneyPhase.POST_FIGHT_LOAN_PICK -> "A vitória abriu uma lembrança da era. Escolham uma técnica emprestada."
+        JourneyPhase.MERCHANT -> if (presente) "O mercador da estrada abre a mesa entre as cinzas. Aproveitem a pausa."
+            else "No mercado suspenso, circuitos e técnicas mudam de mão em silêncio."
+        JourneyPhase.DECK -> "Antes de cruzar o próximo portão, ajustem o baralho e a Ponte da dupla."
+        else -> null
+    }
 }
 
 /** The caption in sync with the voice (TalkBack reads it politely as it changes). */

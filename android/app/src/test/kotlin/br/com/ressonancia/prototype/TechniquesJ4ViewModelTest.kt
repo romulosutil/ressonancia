@@ -93,19 +93,19 @@ class TechniquesJ4ViewModelTest {
     fun defaultsUseJ4WithAutoLoanInClosedTestAndDebugTogglesKeepJ2AndT3Available() {
         val prefs = AppPreferencesSnapshot()
         assertTrue(prefs.j4TechniquesEnabled)
-        assertTrue(prefs.j4UnlockAllTechniquesForTest)
+        assertFalse(prefs.j4UnlockAllTechniquesForTest)
         assertFalse(prefs.playtestRulesEnabled)
 
         val dir = folders.newFolder("j4_toggle")
         val vm = vm(dir)
-        // Sem tocar em nenhum interruptor, Nova Jornada inicia em 5.0-J.4 com kit base J.4.
+        // Sem tocar em nenhum interruptor, Nova Jornada inicia em 5.0-J.4 com kit base J.4 e sem empréstimo universal automático.
         vm.openJourneySetup()
         vm.startSetupJourney(GameMode.SOLO_BOT, HeroId.RHEN, 100L)
         val j4Default = vm.uiState.value.adventure!!
         assertEquals("5.0-J.4", j4Default.rulesetVersion)
         assertEquals(CollectionCatalogue.j4BaseAbilities(HeroId.RHEN), JourneyDirector.effectiveDeck(j4Default, HeroId.RHEN))
         assertEquals(CollectionCatalogue.j4BaseAbilities(HeroId.ILSA), JourneyDirector.effectiveDeck(j4Default, HeroId.ILSA))
-        assertEquals(RulesetCatalogue.rulesetJ4.journeyAbilities, vm.testLoanedCardsFor(j4Default))
+        assertTrue(vm.testLoanedCardsFor(j4Default).isEmpty())
 
         // Em debug, desligar J.4 volta para 5.0-J.2; ligar T.3 desliga J.4 e vice-versa.
         vm.setJ4TechniquesEnabled(false)
@@ -141,13 +141,13 @@ class TechniquesJ4ViewModelTest {
         val dir = folders.newFolder("j4_release_mode")
         val saveRepo = SaveRepository(dir)
         val colRepo = CollectionRepository(dir)
-        // Prefs gravados como se fossem de debug com T.3 ligado e J.4/empréstimo desligados.
+        // Prefs gravados como se fossem de debug com T.3 ligado, J.4 desligado e empréstimo de teste ligado.
         assertTrue(
             saveRepo.savePreferencesAtomic(
                 AppPreferencesSnapshot(
                     playtestRulesEnabled = true,
                     j4TechniquesEnabled = false,
-                    j4UnlockAllTechniquesForTest = false
+                    j4UnlockAllTechniquesForTest = true
                 )
             ).isSuccess
         )
@@ -163,28 +163,31 @@ class TechniquesJ4ViewModelTest {
         assertFalse(initial.debugToolsEnabled)
         assertFalse(initial.playtestRulesEnabled)
         assertTrue(initial.j4TechniquesEnabled)
-        assertTrue(initial.j4UnlockAllTechniquesForTest)
+        assertFalse(initial.j4UnlockAllTechniquesForTest)
 
         // Navegar para REMOTE_ROOM ou alterar toggles de debug em release não funciona.
         releaseVm.navigateTo(AppScreen.REMOTE_ROOM)
         assertEquals(AppScreen.MORE, releaseVm.uiState.value.currentScreen)
         releaseVm.setPlaytestRulesEnabled(true)
         releaseVm.setJ4TechniquesEnabled(false)
-        releaseVm.setJ4UnlockAllTechniquesForTest(false)
+        releaseVm.setJ4UnlockAllTechniquesForTest(true)
         assertFalse(releaseVm.uiState.value.playtestRulesEnabled)
         assertTrue(releaseVm.uiState.value.j4TechniquesEnabled)
-        assertTrue(releaseVm.uiState.value.j4UnlockAllTechniquesForTest)
+        assertFalse(releaseVm.uiState.value.j4UnlockAllTechniquesForTest)
 
-        // Em release, a semente é sorteada e o modo aberto vale mesmo com a preferência de debug desligada.
+        // Em release, a semente é sorteada e o empréstimo universal fica desligado (AUT-1).
         releaseVm.openJourneySetup()
         releaseVm.startSetupJourney(GameMode.SOLO_BOT, HeroId.RHEN, customSeed = 12345L)
         val adv = releaseVm.uiState.value.adventure!!
         assertEquals("5.0-J.4", adv.rulesetVersion)
         assertEquals(919191L, adv.seed)
-        assertEquals(RulesetCatalogue.rulesetJ4.journeyAbilities, releaseVm.testLoanedCardsFor(adv, unlockAll = false))
+        assertTrue(releaseVm.testLoanedCardsFor(adv, unlockAll = false).isEmpty())
+        assertTrue(releaseVm.testLoanedCardsFor(adv, unlockAll = true).isEmpty())
         assertTrue(releaseVm.uiState.value.collection.unlocked.values.flatten().none { it in RulesetCatalogue.j4TechniqueAbilities })
         assertTrue(adv.journey!!.owned.values.flatten().none { it in RulesetCatalogue.j4TechniqueAbilities })
-        assertTrue(adv.journey!!.loaned.values.flatten().none { it in RulesetCatalogue.j4TechniqueAbilities })
+        val loanedCards = adv.journey!!.loaned.values.flatten()
+        assertTrue("No máximo 1 Carta em Teste emprestada na jornada", loanedCards.size <= 1)
+        assertTrue(loanedCards.all { it == adv.journey!!.trialCardId })
     }
 
     @Test
@@ -203,8 +206,10 @@ class TechniquesJ4ViewModelTest {
         assertEquals(JourneyPhase.DECK, atDeck.journey!!.phase)
 
         val extraLoaned = vm.testLoanedCardsFor(atDeck)
-        assertEquals(RulesetCatalogue.rulesetJ4.journeyAbilities, extraLoaned)
+        val expectedLoaned = RulesetCatalogue.rulesetJ4.collectibleAbilities.intersect(RulesetCatalogue.cardsFor(RulesetCatalogue.rulesetJ4).keys)
+        assertEquals(expectedLoaned, extraLoaned)
         assertTrue(extraLoaned.containsAll(RulesetCatalogue.j4TechniqueAbilities))
+        assertFalse(CardAbilityId.PONTE_DE_GEADA in extraLoaned)
 
         val store = ProfileEntitlements.ofJourney(
             collection = vm.uiState.value.collection,
@@ -223,17 +228,17 @@ class TechniquesJ4ViewModelTest {
             HeroId.RHEN to listOf(CardAbilityId.GATILHO_CONTINUO, CardAbilityId.CORTE_SOLAR, CardAbilityId.MURALHA_RUBRA),
             HeroId.ILSA to listOf(CardAbilityId.NEVASCA_DE_DIAMANTES, CardAbilityId.SENTENCA_DA_AURORA, CardAbilityId.VEU_ESPELHADO)
         )
-        vm.confirmJourneyDeck(customDecks, CardAbilityId.PONTE_DE_GEADA)
+        vm.confirmJourneyDeck(customDecks, CardAbilityId.PONTE_FLAMEJANTE)
 
         val afterConfirm = vm.uiState.value
         val combat = afterConfirm.adventure?.activeCombat
         assertTrue("combate deveria começar com as técnicas do TEST_LOAN", combat != null)
         val rhenCombatAbilities = (combat!!.rhen.hand.map { it.abilityId } + combat.rhen.drawPile.map { it.abilityId }).toSet()
         val ilsaCombatAbilities = (combat.ilsa.hand.map { it.abilityId } + combat.ilsa.drawPile.map { it.abilityId }).toSet()
-        assertEquals(customDecks.getValue(HeroId.RHEN).toSet() + CardAbilityId.PONTE_DE_GEADA, rhenCombatAbilities)
+        assertEquals(customDecks.getValue(HeroId.RHEN).toSet() + CardAbilityId.PONTE_FLAMEJANTE, rhenCombatAbilities)
         assertFalse(CardAbilityId.GOLPE_DE_FORJA in rhenCombatAbilities)
         assertFalse(CardAbilityId.CLAMOR_DA_FORJA in rhenCombatAbilities)
-        assertEquals(customDecks.getValue(HeroId.ILSA).toSet() + CardAbilityId.PONTE_DE_GEADA, ilsaCombatAbilities)
+        assertEquals(customDecks.getValue(HeroId.ILSA).toSet() + CardAbilityId.PONTE_FLAMEJANTE, ilsaCombatAbilities)
         assertFalse(CardAbilityId.AGULHA_DE_CRISTAL in ilsaCombatAbilities)
         assertFalse(CardAbilityId.ELO_DE_RESSONANCIA in ilsaCombatAbilities)
 
@@ -241,7 +246,7 @@ class TechniquesJ4ViewModelTest {
         assertTrue(afterConfirm.collection.purchases.isEmpty())
         assertTrue(afterConfirm.diamondLedger.isEmpty())
         assertEquals(atDeck.journey!!.owned, afterConfirm.adventure!!.journey!!.owned)
-        assertTrue("JourneyState.loaned nunca recebe TEST_LOAN", afterConfirm.adventure!!.journey!!.loaned.values.flatten().none { it in extraLoaned })
+        assertEquals("JourneyState.loaned nunca recebe TEST_LOAN", atDeck.journey!!.loaned, afterConfirm.adventure!!.journey!!.loaned)
         assertTrue(afterConfirm.adventure!!.journey!!.loanedBridges.isEmpty())
         assertEquals(CardAbilityId.PONTE_FLAMEJANTE, CollectionRepository(dir).load().profile.collection.lastBridge)
 
@@ -252,7 +257,7 @@ class TechniquesJ4ViewModelTest {
         val retryIlsaAbilities = (retryCombat.ilsa.hand.map { it.abilityId } + retryCombat.ilsa.drawPile.map { it.abilityId }).toSet()
         assertTrue(CardAbilityId.GATILHO_CONTINUO in retryRhenAbilities)
         assertTrue(CardAbilityId.CORTE_SOLAR in retryRhenAbilities)
-        assertTrue(CardAbilityId.PONTE_DE_GEADA in retryRhenAbilities)
+        assertTrue(CardAbilityId.PONTE_FLAMEJANTE in retryRhenAbilities)
         assertTrue(CardAbilityId.NEVASCA_DE_DIAMANTES in retryIlsaAbilities)
         assertTrue(CardAbilityId.SENTENCA_DA_AURORA in retryIlsaAbilities)
 
@@ -300,25 +305,21 @@ class TechniquesJ4ViewModelTest {
             assertEquals(config.rulesetVersion, deck.rulesetVersion)
             assertEquals(JourneyPhase.DECK, journey.phase)
             val loans = viewModel.testLoanedCardsFor(deck, unlockAll = false)
-            assertEquals(config.journeyAbilities, loans)
+            assertTrue("Em release, o empréstimo universal deve estar desligado (AUT-1)", loans.isEmpty())
             val real = ProfileEntitlements.ofCollection(collection, config = config)
             val store = ProfileEntitlements.ofJourney(collection, journey, testLoanedCards = loans, config = config)
-            for (card in loans) {
+            for (card in HeroId.entries.flatMap { CollectionCatalogue.baseAbilities(it, config) }) {
                 val grant = CardGrant(card)
-                assertEquals(card.name, real.sourceOf(grant) ?: EntitlementSource.TEST_LOAN, store.sourceOf(grant))
+                assertEquals(card.name, EntitlementSource.BASE, store.sourceOf(grant))
             }
-            assertEquals(setOf(CardAbilityId.PONTE_FLAMEJANTE, CardAbilityId.PONTE_DE_GEADA, CardAbilityId.ALVORADA_DUPLA),
-                JourneyDirector.availableBridges(deck, extraLoaned = loans).toSet())
             for (hero in HeroId.entries) {
                 val base = CollectionCatalogue.baseAbilities(hero, config)
-                val expected = base + loans.filter { CollectionCatalogue.ownerOf(it) == hero }
                 assertEquals(base, JourneyDirector.effectiveDeck(deck, hero, loans))
-                assertEquals(expected.toSet(), JourneyDirector.availableAbilities(deck, hero, extraLoaned = loans).toSet())
             }
-            viewModel.confirmJourneyDeck(mapOf(HeroId.RHEN to cards), bridge)
+            viewModel.confirmJourneyDeck(mapOf(HeroId.RHEN to CollectionCatalogue.baseAbilities(HeroId.RHEN, config)), CardAbilityId.PONTE_FLAMEJANTE)
             assertEquals(AppScreen.COMBAT, viewModel.uiState.value.currentScreen)
             val persisted = (saveRepo.load() as SaveLoadOutcome.Loaded).snapshot.adventure
-            assertEquals(bridge, persisted.journey!!.bridgeAbility)
+            assertEquals(CardAbilityId.PONTE_FLAMEJANTE, persisted.journey!!.bridgeAbility)
             assertEquals(journey.owned, persisted.journey!!.owned)
             assertEquals(journey.loaned, persisted.journey!!.loaned)
             assertEquals(journey.loanedBridges, persisted.journey!!.loanedBridges)
@@ -328,11 +329,11 @@ class TechniquesJ4ViewModelTest {
             assertEquals(persisted.activeCombat, resumed.uiState.value.activeCombat)
             resumed.retryCurrentFightWithFullHp()
             val retry = resumed.uiState.value.activeCombat!!
-            assertEquals(RulesetCatalogue.cardDefinition(bridge, config).namePt, GameEngine.bridgeNameInPlay(retry, config))
+            assertEquals(RulesetCatalogue.cardDefinition(CardAbilityId.PONTE_FLAMEJANTE, config).namePt, GameEngine.bridgeNameInPlay(retry, config))
         }
 
         assertOpen(fresh, PlayerCollection(), JourneyCatalogue.WORLD1_ID, RulesetCatalogue.rulesetJ4, "opt_j1_vila",
-            listOf(CardAbilityId.CORTE_SOLAR, CardAbilityId.GATILHO_CONTINUO, CardAbilityId.IMPACTO_ALVORECER), CardAbilityId.PONTE_DE_GEADA)
+            CollectionCatalogue.baseAbilities(HeroId.RHEN, RulesetCatalogue.rulesetJ4), CardAbilityId.PONTE_FLAMEJANTE)
         assertFalse(fresh.uiState.value.volteriaUnlocked)
         val finished = collectionRepo.load().profile.let {
             it.copy(collection = it.collection.copy(redeemedAchievementKeys = setOf(AchievementCatalogue.volteriaUnlockKey)))
@@ -341,7 +342,7 @@ class TechniquesJ4ViewModelTest {
         val unlocked = release()
         assertTrue(unlocked.uiState.value.volteriaUnlocked)
         assertOpen(unlocked, finished.collection, JourneyCatalogue.VOLTERIA_ID, RulesetCatalogue.rulesetJ2, "opt_v1_mercado",
-            listOf(CardAbilityId.CANHAO_DE_FORJA, CardAbilityId.FORNALHA_AZUL, CardAbilityId.POSTURA_LEAO), CardAbilityId.ALVORADA_DUPLA)
+            CollectionCatalogue.baseAbilities(HeroId.RHEN, RulesetCatalogue.rulesetJ2), CardAbilityId.PONTE_FLAMEJANTE)
     }
 
     @Test
@@ -489,10 +490,11 @@ class TechniquesJ4ViewModelTest {
             assertTrue("${card.code} deveria estar à venda", ShopCatalogue.byId(SkuId(ShopCatalogue.CARD_PREFIX + card.code))!!.onSale)
         }
 
-        // Compra de uma técnica aprovada com Diamantes vira DIAMONDS (e prevalece sobre TEST_LOAN em jornada); carta fora da loja é recusada.
+        // Compra de uma técnica aprovada com Diamantes vira DIAMONDS (e prevalece sobre TEST_LOAN em debug); carta fora da loja é recusada.
         val dir = folders.newFolder("j4_buy_apt")
         assertTrue(CollectionRepository(dir).saveAtomic(br.com.ressonancia.prototype.persistence.CollectionProfile(collection = fresh)).isSuccess)
         val buyVm = vm(dir)
+        buyVm.setJ4UnlockAllTechniquesForTest(true)
         buyVm.openJourneySetup()
         buyVm.startSetupJourney(GameMode.SOLO_BOT, HeroId.RHEN, 310L)
         val aptCard = apt.first()

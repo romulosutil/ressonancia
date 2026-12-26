@@ -2,6 +2,10 @@ package br.com.ressonancia.prototype.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -116,6 +120,7 @@ private fun HomeIntroStage(diamonds: Int?, animateEntrance: Boolean) {
             }
         })
         if (animateEntrance) HomeIntroMagic(progress, Modifier.matchParentSize())
+        else AmbientHomeEmbers(Modifier.matchParentSize())
 
         if (diamonds != null) {
             DiamondBalanceChip(diamonds, Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 10.dp), framed = false)
@@ -253,4 +258,39 @@ private fun HomeIntroMagic(progress: () -> Float, modifier: Modifier) {
 private fun reveal(value: Float, start: Float, end: Float): Float {
     val step = ((value - start) / (end - start)).coerceIn(0f, 1f)
     return step * step * (3f - 2f * step)
+}
+
+/** Brasas suaves em loop contínuo após a abertura inicial (mantém a taverna viva sem Stroke/geometria vetorial). */
+@Composable
+private fun AmbientHomeEmbers(modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "home-ambient-embers")
+    val drift = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "ember-drift"
+    )
+    val sparks = remember {
+        val random = Random(91)
+        List(14) {
+            IntroSpark(
+                origin = Offset(0.10f + random.nextFloat() * 0.80f, 0.55f + random.nextFloat() * 0.42f),
+                drift = Offset((random.nextFloat() - 0.5f) * 0.14f, -0.30f - random.nextFloat() * 0.28f),
+                start = random.nextFloat(),
+                radius = 0.8f + random.nextFloat() * 1.1f
+            )
+        }
+    }
+    Canvas(modifier) {
+        val t = drift.value
+        for (spark in sparks) {
+            val flight = (t + spark.start) % 1f
+            val pos = spark.origin + spark.drift * flight
+            val point = Offset(pos.x * size.width, pos.y * size.height)
+            val opacity = reveal(flight, 0f, 0.2f) * (1f - reveal(flight, 0.65f, 1f))
+            val radius = spark.radius.dp.toPx()
+            drawCircle(IntroGold, radius * 2.4f, point, alpha = opacity * 0.18f)
+            drawCircle(IntroIvory, radius, point, alpha = opacity * 0.55f)
+        }
+    }
 }

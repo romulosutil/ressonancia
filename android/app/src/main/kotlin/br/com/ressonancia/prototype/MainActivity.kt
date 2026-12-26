@@ -58,9 +58,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
-                // R-6: o pedido de exportação só na Activity de produção; um teste instrumentado o desliga pelo extra.
+                // R-6: o pedido de exportação só em debug (ou quando o extra pedir explicitamente); evita diálogo de dev no release.
                 RessonanciaAppRoot(viewModel = vm, storageDir = storageDir,
-                    exportPromptEnabled = intent?.getBooleanExtra(EXTRA_EXPORT_PROMPT, true) ?: true)
+                    exportPromptEnabled = intent?.getBooleanExtra(EXTRA_EXPORT_PROMPT, BuildConfig.DEBUG) ?: BuildConfig.DEBUG)
             }
         }
         // D4-FIX: o "Capturar mais" do sistema derrubava o app dentro do ComposeScrollCaptureCallback (Compose 1.7); ver o guarda.
@@ -125,7 +125,7 @@ fun RessonanciaAppRoot(
         else -> 1
     }
     val eraId = when (liveUiState.currentScreen) {
-        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT -> liveUiState.adventure?.journeyEraId()
+        AppScreen.ADVENTURE_SCENE, AppScreen.COMBAT, AppScreen.REMOTE_ROOM -> liveUiState.adventure?.journeyEraId()
         AppScreen.MODE_SETUP -> liveUiState.setupJourney.eraId
         else -> null
     }
@@ -146,7 +146,11 @@ fun RessonanciaAppRoot(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> soundManager.onAppForegrounded()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> soundManager.onAppBackgrounded()
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.persistPlaybackProgressIfNeeded()
+                    soundManager.onAppBackgrounded()
+                }
+                Lifecycle.Event.ON_STOP -> soundManager.onAppBackgrounded()
                 Lifecycle.Event.ON_DESTROY -> soundManager.release()
                 else -> Unit
             }
@@ -285,31 +289,70 @@ fun RessonanciaAppRoot(
         AppScreen.HOME -> {
             val playEntrance = remember { !homeEntranceSeen }
             LaunchedEffect(Unit) { homeEntranceSeen = true }
-            HomeScreen(
+            HomeHubScreen(
                 uiState = uiState,
+                playEntrance = playEntrance,
                 onContinueClick = {
                     playCue(PlaybackSoundCue.CONFIRM)
                     viewModel.continueSavedAdventure()
                 },
-                onNewAdventureClick = {
+                onStartJourneyClick = { eraId, riftLevel ->
                     playCue(PlaybackSoundCue.SELECT)
-                    viewModel.openJourneySetup()
+                    val targetId = if (eraId == EraCatalogue.FUTURO_VOLTERIA) {
+                        br.com.ressonancia.core.content.JourneyCatalogue.VOLTERIA_ID
+                    } else {
+                        br.com.ressonancia.core.content.JourneyCatalogue.WORLD1_ID
+                    }
+                    viewModel.openJourneySetup(targetId, riftLevel)
                 },
-                onVolteriaClick = {
-                    playCue(PlaybackSoundCue.SELECT)
-                    viewModel.openJourneySetup(br.com.ressonancia.core.content.JourneyCatalogue.VOLTERIA_ID)
-                },
-                onMoreClick = {
+                onOpenSettingsClick = {
                     playCue(PlaybackSoundCue.SELECT)
                     viewModel.navigateTo(AppScreen.MORE)
                 },
-                onJournalClick = { viewModel.navigateTo(AppScreen.VICTORY_JOURNAL) },
-                onOpenCollection = {
+                onOpenCollectionFull = {
                     playCue(PlaybackSoundCue.SELECT)
                     viewModel.navigateTo(AppScreen.COLLECTION)
                 },
-                diamonds = uiState.diamonds,
-                playEntrance = playEntrance
+                onOpenJournalClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.VICTORY_JOURNAL)
+                },
+                onOpenCodexClick = {
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.navigateTo(AppScreen.COLLECTION)
+                },
+                onBuyBundle = { packId ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.purchaseTechniqueBundle(packId)
+                },
+                onBuyCosmetic = { cosmeticId ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.purchaseCosmetic(cosmeticId)
+                },
+                onEquipCosmetic = { slot, cosmeticId ->
+                    playCue(PlaybackSoundCue.SELECT)
+                    viewModel.equipCosmetic(slot, cosmeticId)
+                },
+                onUnlockExtraDeckSlot = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.unlockExtraDeckSlot()
+                },
+                onClaimDailyStreak = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.claimDailyStreak()
+                },
+                onClaimDailyContract = { contractId ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.claimDailyContract(contractId)
+                },
+                onClaimEloPassMilestone = { level ->
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.claimEloPassMilestone(level)
+                },
+                onRewriteChronicle = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.rewriteChronicleWithCycleReward()
+                }
             )
         }
 
@@ -409,6 +452,7 @@ fun RessonanciaAppRoot(
                     state = narrationPlayback,
                     enabled = uiState.narrationEnabled,
                     reducedMotion = uiState.reducedMotionEnabled,
+                    autoPlay = liveUiState.activePrologueEraId == null,
                     onNarrate = soundManager::playNarration,
                     onStop = soundManager::stopNarration,
                     onToggle = viewModel::setNarrationEnabled
@@ -431,6 +475,7 @@ fun RessonanciaAppRoot(
                     narrationEnabled = uiState.narrationEnabled,
                     narration = narrationPlayback,
                     onNarrate = soundManager::playNarration,
+                    onStopNarration = soundManager::stopNarration,
                     onToggleNarration = viewModel::setNarrationEnabled,
                     onSelectOption = { optId ->
                         playCue(PlaybackSoundCue.CONFIRM)
@@ -540,8 +585,21 @@ fun RessonanciaAppRoot(
             )
         }
     }
+    liveUiState.activeRewardRitual?.let { ritual ->
+        RessonanciaTheme(worldThemeForEra(liveUiState.adventure?.journeyEraId())) {
+            RewardRitualOverlay(
+                data = ritual,
+                reducedMotion = liveUiState.reducedMotionEnabled,
+                onPrimaryAction = {
+                    playCue(PlaybackSoundCue.CONFIRM)
+                    viewModel.dismissRewardRitual()
+                },
+                onDismiss = { viewModel.dismissRewardRitual() }
+            )
+        }
+    }
     // PR-2: o pedido de exportação (fim da 1ª jornada, D7), uma vez por gatilho; nunca sobre o prólogo nem numa luta.
-    if (exportPromptEnabled && liveUiState.activePrologueEraId == null) {
+    if (exportPromptEnabled && liveUiState.activePrologueEraId == null && liveUiState.activeRewardRitual == null) {
         RessonanciaTheme(worldThemeForEra(liveUiState.adventure?.journeyEraId()?.takeIf { liveUiState.currentScreen == AppScreen.ADVENTURE_SCENE })) {
             br.com.ressonancia.prototype.ui.ExportFeedbackPromptHost(liveUiState, storageDir)
         }

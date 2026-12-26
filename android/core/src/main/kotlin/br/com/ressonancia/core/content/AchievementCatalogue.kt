@@ -193,6 +193,25 @@ object AchievementCatalogue {
     }
 
     /**
+     * Custo da vitrine vigente do `5.0-J.4` usando os 6 pacotes proporcionais de técnicas (`60 ◆` cada = `360 ◆`)
+     * + as 7 cartas clássicas da era (`20 + 6×40 = 260 ◆`) = `620 ◆`.
+     * Somado ao orçamento do Presente (`90 ◆`) + Escada da Fenda (`100 ◆`) = `190 ◆`, resulta em `r = 190/620 ≈ 0,306`
+     * (dentro da faixa alvo `0,25–0,35` e 100% em múltiplos limpos de `20 ◆`, sem saldo encalhado).
+     */
+    fun bundleShopCost(config: RulesetConfig = RulesetCatalogue.rulesetJ4): Int {
+        val allForSale = CollectionCatalogue.forSale(config)
+        val techniqueIds = HeroId.entries.flatMap { CollectionCatalogue.j4TechniqueAbilities(it) }.toSet()
+        val nonTechniqueCount = allForSale.count { it !in techniqueIds }
+        val nonTechniqueCost = if (nonTechniqueCount == 0) 0
+        else minOf(CollectionCatalogue.FIRST_PURCHASE_PRICE, CollectionCatalogue.CARD_PRICE) + (nonTechniqueCount - 1) * CollectionCatalogue.CARD_PRICE
+        val fullPacksCount = CollectionCatalogue.j4TechniquePacks.count { pack -> pack.abilities.all { it in allForSale } }
+        return nonTechniqueCost + fullPacksCount * MetaEconomyCatalogue.TECHNIQUE_BUNDLE_FULL_DIAMONDS
+    }
+
+    /** Orçamento total do Presente incluindo as primeiras conclusões da Escada da Fenda (graus 1..10). */
+    fun presenteBudgetWithRifts(): Int = budget(ERA_PRESENTE) + RiftEscalationCatalogue.totalFirstClearDiamonds
+
+    /**
      * B5.12: the catalogue cost of the cards of era [eraId] (C of an era whose cards are not on sale yet): every collectible card
      * ([CollectionCatalogue.collectibleAbilities] and the Pontes) whose [CardDefinition.eraId] is [eraId], on sale or not, at
      * [CollectionCatalogue.CARD_PRICE] each, with no first-purchase discount (that one belongs to the profile and is already in the

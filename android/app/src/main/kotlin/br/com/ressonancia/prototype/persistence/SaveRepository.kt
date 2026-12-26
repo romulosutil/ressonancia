@@ -33,8 +33,8 @@ data class AppPreferencesSnapshot(
     val playtestRulesEnabled: Boolean = false,
     /** "Conjunto 5.0-J.4 (padrão do Teste Fechado #1)" para NOVAS jornadas locais (só arquivo de preferências). */
     val j4TechniquesEnabled: Boolean = true,
-    /** Interruptor do debug para o modo aberto das jornadas. As cartas e Pontes emprestadas ficam em memória. */
-    val j4UnlockAllTechniquesForTest: Boolean = true,
+    /** Interruptor do debug para o modo aberto das jornadas. Desligado por padrão para preservar a economia. */
+    val j4UnlockAllTechniquesForTest: Boolean = false,
     /** "Quebra em Dupla (teste)" (5.0-J.5) para NOVAS jornadas locais de Solvarra. Desligado por padrão; só em debug. */
     val duoBreakEnabled: Boolean = false,
     /** A dica do primeiro golpe carregado já foi vista neste aparelho (uma vez, em qualquer rota). */

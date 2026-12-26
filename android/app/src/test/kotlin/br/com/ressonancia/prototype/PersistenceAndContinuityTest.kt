@@ -860,6 +860,7 @@ class PersistenceAndContinuityTest {
         val midStep = minOf(2, modal.causeAndEffectSteps.size)
         vm1.updateTurnPlaybackStepIndex(midStep)
         assertEquals(midStep, vm1.uiState.value.activeTurnPlaybackStepIndex)
+        vm1.persistPlaybackProgressIfNeeded()
         val rngStepBeforeRestart = vm1.uiState.value.activeCombat!!.rng.stepCount
 
         val vmReopenedMidSequence = RessonanciaViewModel(SaveRepository(dir))

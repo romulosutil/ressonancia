@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import br.com.ressonancia.core.model.PlaybackSoundCue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -106,7 +107,8 @@ fun DeckSelectionScreen(
     initialBridge: CardAbilityId = RulesetCatalogue.defaultBridgeAbility,
     /** Pontes lent to the pair for this journey (B5.10: the Alvorada Dupla from the workshop): selectable like an unlocked one, "Emprestada". */
     loanedBridges: Set<CardAbilityId> = emptySet(),
-    showOpenTestNotice: Boolean = false
+    showOpenTestNotice: Boolean = false,
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {}
 ) {
     val world = LocalWorldVisualTheme.current
     val haptics = LocalHapticFeedback.current
@@ -163,6 +165,7 @@ fun DeckSelectionScreen(
                     onToggle = {
                         val next = bridges[(bridges.indexOf(currentBridge) + 1) % bridges.size]
                         bridgeName = next.name
+                        onPlaySoundCue(PlaybackSoundCue.BRIDGE)
                         hint = bridgeLinePt(next, loaned = bridgeIsLoaned(next), config = config)
                     }
                 )

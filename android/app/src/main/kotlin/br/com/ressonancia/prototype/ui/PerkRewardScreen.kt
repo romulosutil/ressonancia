@@ -302,6 +302,16 @@ internal fun PerkRewardScreen(
             }
 
             if (journey.lastLevelUp != null) LevelUpBanner(journey.lastLevelUp!!)
+            if (narrator != null) {
+                JourneyNarratorCaption(
+                    narrator = narrator,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    color = world.text.copy(alpha = 0.90f),
+                    maxLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
             if (notice != null) NoticeBanner(notice)
             if (status != null) NoticeBanner(status, "journey-remote-status")
 

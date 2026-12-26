@@ -13,6 +13,7 @@ import br.com.ressonancia.core.bot.BotPolicyId
 import br.com.ressonancia.core.bot.utility.BotDecisionTrace
 import br.com.ressonancia.core.content.AchievementCatalogue
 import br.com.ressonancia.core.content.BotUtilityCatalogue
+import br.com.ressonancia.core.content.CollectionCatalogue
 import br.com.ressonancia.core.content.EraCatalogue
 import br.com.ressonancia.core.content.EraPayability
 import br.com.ressonancia.core.content.JourneyCatalogue
@@ -20,6 +21,12 @@ import br.com.ressonancia.core.content.JourneyDefinition
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.content.VictoryRewardKind
+import br.com.ressonancia.core.collection.CombatGrade
+import br.com.ressonancia.core.collection.CombatGradeCalculator
+import br.com.ressonancia.core.collection.MetaActionStatus
+import br.com.ressonancia.core.content.CosmeticSlot
+import br.com.ressonancia.core.content.MetaEconomyCatalogue
+import br.com.ressonancia.core.content.RiftEscalationCatalogue
 import br.com.ressonancia.core.model.*
 import br.com.ressonancia.core.replay.*
 import br.com.ressonancia.core.rules.GameEngine
@@ -84,8 +91,8 @@ data class RessonanciaUiState(
     val playtestRulesEnabled: Boolean = false,
     /** "Conjunto 5.0-J.4 (padrão do Teste Fechado #1)" para NOVAS jornadas locais (ligado por padrão). */
     val j4TechniquesEnabled: Boolean = true,
-    /** Modo aberto do Teste Fechado: empréstimo em memória das cartas e Pontes do ruleset da jornada. */
-    val j4UnlockAllTechniquesForTest: Boolean = true,
+    /** Modo aberto de teste (somente debug): empréstimo em memória das cartas aprovadas do ruleset. Desligado em release (AUT-1). */
+    val j4UnlockAllTechniquesForTest: Boolean = false,
     /** "Quebra em Dupla (teste)": a próxima jornada nova de Solvarra neste aparelho usa o 5.0-J.5 (só em debug, desligado por padrão). */
     val duoBreakEnabled: Boolean = false,
     /** A dica do primeiro golpe carregado já foi vista neste aparelho ([duoBreakTip]). */
@@ -112,6 +119,8 @@ data class RessonanciaUiState(
      * default, Voltéria after "Voltéria (piloto)" on the title screen ([RessonanciaViewModel.openJourneySetup]). Not saved.
      */
     val setupJourneyId: String = JourneyCatalogue.WORLD1_ID,
+    /** Grau da Escada da Fenda selecionado no Hub para a próxima jornada (0 = padrão, 1..10 = Ascensão). */
+    val setupRiftLevel: Int = 0,
     /**
      * One sentence on the setup screen about why it shows the Presente: Voltéria was asked for by a profile that no longer has it ("Regras
      * de teste" turned off after starting Voltéria by them): [VOLTERIA_LOCKED_SETUP_NOTICE_PT]. Null otherwise. Not saved.
@@ -127,7 +136,9 @@ data class RessonanciaUiState(
     /** MOB-2 (T, debug only): "Bot avisa antes (bridge-10, teste)". Always false in release ([setBotAnnouncesFirst]). */
     val botAnnouncesFirst: Boolean = false,
     /** MOB-2 / R4-2 (memory only): the resultId of the solo turn whose announcement the bot did not keep ("Ilsa mudou de plano"). */
-    val botChangedPlanResultId: String? = null
+    val botChangedPlanResultId: String? = null,
+    /** Ritual visual celebratório ativo (Onda 1: compras, contratos, streak, Passe, nota S e fim de jornada). */
+    val activeRewardRitual: RewardRitualData? = null
 ) {
     val diamonds: Int get() = collection.diamonds
 
@@ -410,7 +421,7 @@ class RessonanciaViewModel(
         val progress = saveRepository.loadVictoryProgressOrDefault()
         val effectivePlaytest = debugToolsEnabled && prefs.playtestRulesEnabled
         val effectiveJ4 = if (debugToolsEnabled) prefs.j4TechniquesEnabled else true
-        val effectiveJ4Loan = if (debugToolsEnabled) prefs.j4UnlockAllTechniquesForTest else true
+        val effectiveJ4Loan = debugToolsEnabled && prefs.j4UnlockAllTechniquesForTest
         val effectiveDuoBreak = debugToolsEnabled && prefs.duoBreakEnabled
         when (val outcome = saveRepository.load()) {
             is SaveLoadOutcome.NoSaveFound -> {
@@ -793,19 +804,27 @@ class RessonanciaViewModel(
         )
     }
 
+    /** FE-1: mantém o avanço do replay apenas em memória (elimina 2 fsyncs por passo na main thread). Persiste ao pular ou em ON_PAUSE. */
     fun updateTurnPlaybackStepIndex(stepIndex: Int) {
         val current = _uiState.value
         val modal = current.activeTurnResolutionModal ?: return
         val maxIdx = maxOf(0, modal.causeAndEffectSteps.size)
         val clamped = stepIndex.coerceIn(0, maxIdx)
         if (clamped == current.activeTurnPlaybackStepIndex) return
-        val candidate = current.copy(
+        _uiState.value = current.copy(
             activeTurnPlaybackStepIndex = clamped,
             statusToastMessage = null
         )
+        observeTelemetry()
+    }
+
+    /** Persiste o índice atual de replay (chamado ao pular animação ou em ON_PAUSE). */
+    fun persistPlaybackProgressIfNeeded() {
+        val current = _uiState.value
+        val modal = current.activeTurnResolutionModal ?: return
         persistAndCommitUiState(
-            commitId = "${modal.resultId}_step_$clamped",
-            candidateState = candidate,
+            commitId = "${modal.resultId}_step_${current.activeTurnPlaybackStepIndex}",
+            candidateState = current,
             failureMessagePt = "Falha ao salvar o progresso da apresentação."
         )
     }
@@ -815,6 +834,7 @@ class RessonanciaViewModel(
         val modal = current.activeTurnResolutionModal ?: return
         productTelemetry?.onReplaySkipped(current.activeTurnPlaybackStepIndex)
         updateTurnPlaybackStepIndex(modal.causeAndEffectSteps.size)
+        persistPlaybackProgressIfNeeded()
     }
 
     fun setAccessibleHandListMode(enabled: Boolean) {
@@ -907,17 +927,162 @@ class RessonanciaViewModel(
         }
     }
 
-    /** Empréstimo em memória para jornadas locais, conforme o catálogo do save. Em release fica sempre ligado. */
+    /** Empréstimo em memória somente em debug quando ligado manualmente; exclui sempre cartas reprovadas (`unsoldAbilities`). */
     fun testLoanedCardsFor(
         adventure: AdventureState?,
         unlockAll: Boolean = _uiState.value.j4UnlockAllTechniquesForTest
     ): Set<CardAbilityId> =
-        if (adventure?.journey != null && (unlockAll || !debugToolsEnabled)) {
+        if (adventure?.journey != null && debugToolsEnabled && unlockAll) {
             val config = RulesetCatalogue.configFor(adventure)
-            config.journeyAbilities.intersect(RulesetCatalogue.cardsFor(config).keys)
+            config.collectibleAbilities.intersect(RulesetCatalogue.cardsFor(config).keys)
         } else {
             emptySet()
         }
+
+    private fun currentEpochDay(): Long =
+        java.time.LocalDate.now(java.time.ZoneId.systemDefault()).toEpochDay()
+
+    private fun pickTrialCardFor(seed: Long, config: RulesetConfig): CardAbilityId? {
+        val candidates = config.collectibleAbilities.filter {
+            !economy.collection.isUnlocked(it) && it in RulesetCatalogue.cardsFor(config).keys
+        }.sortedBy { it.code }
+        if (candidates.isEmpty()) return null
+        val idx = (kotlin.math.abs(seed % candidates.size.toLong())).toInt()
+        return candidates[idx]
+    }
+
+    fun dismissRewardRitual() {
+        _uiState.value = _uiState.value.copy(activeRewardRitual = null)
+    }
+
+    fun showRewardRitual(data: RewardRitualData) {
+        _uiState.value = _uiState.value.copy(activeRewardRitual = data)
+    }
+
+    fun purchaseTechniqueBundle(packId: String): PurchaseResult {
+        val result = economy.purchaseBundle(packId, UUID.randomUUID().toString())
+        if (result.status == ShopStatus.PURCHASED) {
+            publishProfile()
+            val packName = CollectionCatalogue.j4TechniquePacks.firstOrNull { it.packId == packId }?.namePt ?: packId
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Pacote desbloqueado",
+                    titlePt = packName,
+                    subtitlePt = "Todas as técnicas do pacote foram adicionadas à sua coleção. Saldo: ${diamondsPt(result.balance)}.",
+                    badgeTextPt = "−${result.charged} ◆",
+                    primaryActionPt = "Continuar",
+                    isDiamondPurchase = true
+                )
+            )
+        }
+        return result
+    }
+
+    fun purchaseCosmetic(cosmeticId: String) {
+        val out = economy.purchaseCosmetic(cosmeticId)
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            val item = MetaEconomyCatalogue.cosmeticOf(cosmeticId)
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Cosmético equipado",
+                    titlePt = item?.namePt ?: "Novo visual",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = "${out.embersDelta} Cinzas",
+                    accentColorHex = item?.accentHex ?: 0xFFE9B949L
+                )
+            )
+        } else if (out.messagePt.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(statusToastMessage = out.messagePt)
+        }
+    }
+
+    fun equipCosmetic(slot: CosmeticSlot, cosmeticId: String?) {
+        val out = economy.equipCosmetic(slot, cosmeticId)
+        if (out.status == MetaActionStatus.SUCCESS) publishProfile()
+    }
+
+    fun unlockExtraDeckSlot() {
+        val out = economy.unlockExtraDeckSlot()
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Baralho expandido",
+                    titlePt = "Novo slot desbloqueado!",
+                    subtitlePt = "Agora você pode salvar até ${economy.collection.meta.maxDeckPresetsPerHero()} baralhos por herói.",
+                    badgeTextPt = "${out.embersDelta} Cinzas"
+                )
+            )
+        } else if (out.messagePt.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(statusToastMessage = out.messagePt)
+        }
+    }
+
+    fun claimDailyStreak() {
+        val out = economy.claimDailyStreak(currentEpochDay())
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Vigília do Elo",
+                    titlePt = "Dia ${economy.collection.meta.dailyStreakDays} resgatado!",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = "+${out.embersDelta} Cinzas"
+                )
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(statusToastMessage = "Presença de hoje já resgatada.")
+        }
+    }
+
+    fun claimDailyContract(contractId: String) {
+        val out = economy.claimDailyContract(contractId)
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Contrato concluído",
+                    titlePt = "Recompensa da Ordem",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = "+${out.embersDelta} Cinzas"
+                )
+            )
+        }
+    }
+
+    fun claimEloPassMilestone(level: Int) {
+        val out = economy.claimEloPassMilestone(level)
+        if (out.status == MetaActionStatus.SUCCESS) {
+            publishProfile()
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Passe do Elo · Nv.$level",
+                    titlePt = "Marco resgatado!",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = if (out.diamondsDelta > 0) "+${out.diamondsDelta} ◆ · +${out.embersDelta} Cinzas" else "+${out.embersDelta} Cinzas",
+                    isDiamondPurchase = out.diamondsDelta > 0
+                )
+            )
+        }
+    }
+
+    fun rewriteChronicleWithCycleReward() {
+        val cycleNum = economy.collection.meta.completedChronicleCycles + 1
+        val out = economy.recordChronicleCycle("chronicle_cycle_$cycleNum")
+        economy.rewriteChronicle()
+        publishProfile()
+        if (out.status == MetaActionStatus.SUCCESS) {
+            showRewardRitual(
+                RewardRitualData(
+                    eyebrowPt = "Ciclo da Crônica",
+                    titlePt = "Linha do tempo reescrita!",
+                    subtitlePt = out.messagePt,
+                    badgeTextPt = "+${out.embersDelta} Cinzas"
+                )
+            )
+        }
+    }
 
     /**
      * [config] is the ruleset of the new adventure; null = from the saved "Regras de teste" preference (off = T.2). A restart passes
@@ -1066,15 +1231,17 @@ class RessonanciaViewModel(
      * for a profile that has it ([RessonanciaUiState.volteriaUnlocked], B4.2): otherwise (e.g. "Nova jornada" at the end of a Voltéria
      * started by "Regras de teste", now turned off) the setup of the Presente opens, with one sentence saying when Voltéria opens.
      */
-    fun openJourneySetup(definitionId: String = JourneyCatalogue.WORLD1_ID) {
+    fun openJourneySetup(definitionId: String = JourneyCatalogue.WORLD1_ID, riftLevel: Int = 0) {
         val current = _uiState.value
         val definition = JourneyCatalogue.definitionOrNull(definitionId) ?: return
+        val safeRift = riftLevel.coerceIn(0, RiftEscalationCatalogue.MAX_RIFT_LEVEL)
         if (definition.id == JourneyCatalogue.VOLTERIA_ID && !current.volteriaUnlocked) {
             _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = JourneyCatalogue.WORLD1_ID,
-                setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
+                setupRiftLevel = safeRift, setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
             return
         }
-        _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = definition.id, setupNoticePt = null, statusToastMessage = null)
+        _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = definition.id,
+            setupRiftLevel = safeRift, setupNoticePt = null, statusToastMessage = null)
     }
 
     /**
@@ -1099,22 +1266,23 @@ class RessonanciaViewModel(
         saveRepository.savePreferencesAtomic(preferencesSnapshotOf(next))
     }
 
-    fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null) {
+    fun startSetupJourney(mode: GameMode, humanHero: HeroId, customSeed: Long? = null, riftLevel: Int = 0) {
         val current = _uiState.value
         val definition = current.setupJourney
         val effectiveSeed = if (debugToolsEnabled) customSeed else null
+        val effectiveRift = if (riftLevel > 0) riftLevel else current.setupRiftLevel
         when {
             definition.id == JourneyCatalogue.VOLTERIA_ID -> {
-                if (current.volteriaUnlocked) startNewJourney(mode, humanHero, effectiveSeed, definition)
+                if (current.volteriaUnlocked) startNewJourney(mode, humanHero, effectiveSeed, definition, riftLevel = effectiveRift)
                 else _uiState.value = current.copy(currentScreen = AppScreen.MODE_SETUP, setupJourneyId = JourneyCatalogue.WORLD1_ID,
                     setupNoticePt = VOLTERIA_LOCKED_SETUP_NOTICE_PT, statusToastMessage = null)
             }
             debugToolsEnabled && current.playtestRulesEnabled -> startNewAdventure(mode, humanHero, effectiveSeed)
             debugToolsEnabled && current.duoBreakEnabled ->
-                startNewJourney(mode, humanHero, effectiveSeed, definition, PlaytestRules.duoBreak)
+                startNewJourney(mode, humanHero, effectiveSeed, definition, PlaytestRules.duoBreak, riftLevel = effectiveRift)
             !debugToolsEnabled || current.j4TechniquesEnabled ->
-                startNewJourney(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset)
-            else -> startNewJourney(mode, humanHero, effectiveSeed, definition)
+                startNewJourney(mode, humanHero, effectiveSeed, definition, RulesetCatalogue.closedTestJourneyRuleset, riftLevel = effectiveRift)
+            else -> startNewJourney(mode, humanHero, effectiveSeed, definition, riftLevel = effectiveRift)
         }
         val after = _uiState.value
         val launchedEra = after.adventure?.takeIf { it.journey != null }?.journeyEraId() ?: return
@@ -1144,12 +1312,14 @@ class RessonanciaViewModel(
         humanHero: HeroId,
         customSeed: Long? = null,
         definition: JourneyDefinition = JourneyCatalogue.world1,
-        config: RulesetConfig = RulesetCatalogue.localJourneyRuleset
+        config: RulesetConfig = RulesetCatalogue.localJourneyRuleset,
+        riftLevel: Int = 0
     ) {
         val seed = customSeed ?: seedGenerator()
         val sessionId = "sess_${UUID.randomUUID().toString().take(8)}"
         val adventureId = "adv_${UUID.randomUUID().toString().take(8)}"
         val initialDecks = economy.collection.deckSelection(config)
+        val trialCard = pickTrialCardFor(seed, config)
         val newAdv = AdventureEngine.createNewJourney(
             adventureId = adventureId,
             sessionId = sessionId,
@@ -1160,10 +1330,11 @@ class RessonanciaViewModel(
             config = config,
             owned = ownedCards(config),
             decks = initialDecks,
-            // 0.5.0: offline journeys (solo with bot and the local pair) play the Provas; remote rooms are created by the server without them.
             provasEnabled = true,
-            // 0.6.0: the journey freezes the profile's Crônica as it is now (JourneyState.chronicleSnapshot); it never reads it again.
-            chronicle = economy.profile.chronicle
+            chronicle = economy.profile.chronicle,
+            riftLevel = riftLevel,
+            trialCardId = trialCard,
+            metaRewardsEnabled = true
         )
         // B7.12: o relatório já nasce com a decisão do ato 1, que está no estado devolvido pelo motor (gravado pelo mesmo save).
         val initialReport = syncReportWithAdventure(PlaytestReport(
@@ -1269,9 +1440,16 @@ class RessonanciaViewModel(
     fun puzzleFinish(giveUp: Boolean): Boolean {
         val adv = _uiState.value.adventure ?: return false
         val journey = adv.journey ?: return false
-        return persistPuzzleStep("finish", commandId = "puzzle_finish_${adv.adventureId}_a${journey.actIndex}") { a, id ->
+        val saved = persistPuzzleStep("finish", commandId = "puzzle_finish_${adv.adventureId}_a${journey.actIndex}") { a, id ->
             JourneyDirector.puzzleFinish(a, giveUp, id)
         }
+        if (saved && !giveUp) {
+            val outcome = _uiState.value.adventure?.journey?.provaResults?.lastOrNull()?.outcome
+            val optimal = outcome == PuzzleOutcome.CROSSED_WITH_RELIC || outcome == PuzzleOutcome.SEALS_ALIGNED
+            economy.recordProvaCompleted("prova_${adv.adventureId}_a${journey.actIndex}", currentEpochDay(), optimal = optimal)
+            publishProfile()
+        }
+        return saved
     }
 
     /**
@@ -2092,6 +2270,90 @@ class RessonanciaViewModel(
                     if (economy.isReadOnly) "Conquista em uníssono não creditada: a coleção está em somente leitura."
                     else "Não foi possível gravar a conquista em uníssono agora."
                 )
+            }
+        }
+        val nextJourney = nextAdv.journey
+        val grade = nextJourney?.lastCombatGrade
+        if (saved && nextJourney != null && grade != null && (nextJourney.metaRewardsEnabled || nextJourney.riftLevel > 0)) {
+            val fallenCount = (if (combat.rhen.hp <= 0) 1 else 0) + (if (combat.ilsa.hp <= 0) 1 else 0)
+            val maxHpSum = (adv.rhenMaxHp + adv.ilsaMaxHp).coerceAtLeast(1)
+            val hpPct = (((if (combat.rhen.hp <= 0) 0 else combat.rhen.hp) + (if (combat.ilsa.hp <= 0) 0 else combat.ilsa.hp)) * 100 / maxHpSum).coerceIn(0, 100)
+            val fightReward = adv.journey?.let { JourneyDirector.currentCombat(adv)?.reward }
+            val isBoss = fightReward == VictoryRewardKind.BOSS
+            val isElite = fightReward == VictoryRewardKind.ELITE
+            val gradeResult = CombatGradeCalculator.evaluate(
+                turnsTaken = combat.turnNumber,
+                targetTurns = CombatGradeCalculator.defaultTargetTurns(isElite = isElite, isBoss = isBoss),
+                heroHpPctRemaining = hpPct,
+                fallenCount = fallenCount,
+                retriesUsedInFight = adv.journey?.retriesUsedInCurrentFight ?: 0,
+                resonanceCount = if (combat.resonanceTriggeredThisCombat) 1 else 0,
+                duoBreakCount = combat.duoBreak.brokenEnemyIds.size,
+                isElite = isElite,
+                isBoss = isBoss,
+                eloStreak = adv.journey?.eloStreak ?: 0,
+                riftLevel = nextJourney.riftLevel
+            )
+            val epochDay = currentEpochDay()
+            val usedDecks = HeroId.entries.associateWith { JourneyDirector.effectiveDeck(adv, it, testLoanedCardsFor(adv)) }
+            val bridgesPlayed = updatedReport.naturalAttempts
+                .firstOrNull { it.combatId == combat.combatId && it.attemptId == combat.attemptId }
+                ?.heroTurnLogs?.count { it.bridgeSent } ?: 0
+            val metaOut = economy.recordCombatMeta(
+                grantId = "combat_${combat.combatId}_${combat.attemptId}",
+                epochDay = epochDay,
+                gradeResult = gradeResult,
+                embersToCreditNow = nextJourney.lastCombatEmbersEarned,
+                usedCardsByHero = usedDecks,
+                bridgesPlayed = bridgesPlayed,
+                resonancesTriggered = if (combat.resonanceTriggeredThisCombat) 1 else 0
+            )
+            if (nextJourney.actIndex > (adv.journey?.actIndex ?: 0)) {
+                economy.recordActAdvanced("act_${adv.adventureId}_${nextJourney.actIndex}", epochDay)
+            }
+            if (nextJourney.phase == JourneyPhase.FINISHED) {
+                val endOut = economy.recordJourneyCompleted(
+                    grantId = "journey_end_${adv.adventureId}",
+                    eraId = adv.journeyEraId() ?: EraCatalogue.PRESENTE,
+                    riftLevel = nextJourney.riftLevel,
+                    emberPotReleased = nextJourney.emberPot
+                )
+                publishProfile()
+                val gradeHex = when (grade) {
+                    CombatGrade.S -> 0xFFFACC15L
+                    CombatGrade.A -> 0xFF38BDF8L
+                    CombatGrade.B -> 0xFFD97736L
+                    CombatGrade.C -> 0xFF9CA3AFL
+                }
+                showRewardRitual(
+                    RewardRitualData(
+                        eyebrowPt = if (nextJourney.riftLevel > 0) "Fenda Grau ${nextJourney.riftLevel} vencida!" else "Jornada concluída!",
+                        titlePt = "Nota ${grade.labelPt} · Vitória da Dupla",
+                        subtitlePt = buildString {
+                            append("Pote da Jornada liberado: +${nextJourney.emberPot} Cinzas")
+                            if (endOut.diamondsDelta > 0) append(" · +${endOut.diamondsDelta} ◆ da 1ª vitória na Fenda!")
+                            append(".")
+                        },
+                        badgeTextPt = if (endOut.diamondsDelta > 0) "+${endOut.diamondsDelta} ◆ · +${endOut.embersDelta} Cinzas" else "+${endOut.embersDelta} Cinzas",
+                        primaryActionPt = "Ver resumo",
+                        accentColorHex = gradeHex,
+                        isDiamondPurchase = endOut.diamondsDelta > 0
+                    )
+                )
+            } else {
+                publishProfile()
+                if (grade == CombatGrade.S) {
+                    showRewardRitual(
+                        RewardRitualData(
+                            eyebrowPt = "Combate impecável",
+                            titlePt = "Nota S!",
+                            subtitlePt = "${metaOut.messagePt.ifBlank { "Vitória perfeita sem repetir a luta." }} Chama do Elo: ${nextJourney.eloStreak}.",
+                            badgeTextPt = "+${nextJourney.lastCombatEmbersEarned} Cinzas",
+                            primaryActionPt = "Avançar",
+                            accentColorHex = 0xFFFACC15L
+                        )
+                    )
+                }
             }
         }
     }

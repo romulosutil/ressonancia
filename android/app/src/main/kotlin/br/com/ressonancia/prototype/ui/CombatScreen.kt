@@ -1286,11 +1286,16 @@ private fun CombatPlanningScreen(
 
         // 9. Victory / Defeat Overlay (shown once turn summary modal is dismissed or immediately)
         if (sceneActive && (combat.phase == CombatPhase.VICTORY || combat.phase == CombatPhase.DEFEAT)) {
-            LaunchedEffect(combat.phase) {
-                if (combat.phase == CombatPhase.VICTORY) {
-                    onPlaySoundCue(PlaybackSoundCue.VICTORY)
-                } else if (combat.phase == CombatPhase.DEFEAT) {
-                    onPlaySoundCue(PlaybackSoundCue.DEFEAT)
+            val endCueKey = "${combat.combatId}:${combat.attemptId}:${combat.phase}"
+            var playedEndCueKey by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(endCueKey) {
+                if (playedEndCueKey != endCueKey) {
+                    playedEndCueKey = endCueKey
+                    if (combat.phase == CombatPhase.VICTORY) {
+                        onPlaySoundCue(PlaybackSoundCue.VICTORY)
+                    } else if (combat.phase == CombatPhase.DEFEAT) {
+                        onPlaySoundCue(PlaybackSoundCue.DEFEAT)
+                    }
                 }
             }
             VictoryOrDefeatDialog(

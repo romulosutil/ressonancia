@@ -3,13 +3,18 @@ package br.com.ressonancia.prototype.economy
 import br.com.ressonancia.core.chronicle.Chronicle
 import br.com.ressonancia.core.chronicle.PivotWrite
 import br.com.ressonancia.core.collection.CollectionEntitlements
+import br.com.ressonancia.core.collection.CombatGradeResult
 import br.com.ressonancia.core.collection.EntitlementSource
+import br.com.ressonancia.core.collection.MetaActionOutcome
+import br.com.ressonancia.core.collection.MetaActionStatus
+import br.com.ressonancia.core.collection.MetaProgressionEngine
 import br.com.ressonancia.core.collection.PlayerCollection
 import br.com.ressonancia.core.collection.PurchaseOutcome
 import br.com.ressonancia.core.collection.PurchaseRecord
 import br.com.ressonancia.core.collection.PurchaseStatus
 import br.com.ressonancia.core.content.AchievementCatalogue
 import br.com.ressonancia.core.content.CollectionCatalogue
+import br.com.ressonancia.core.content.CosmeticSlot
 import br.com.ressonancia.core.content.EraCatalogue
 import br.com.ressonancia.core.content.EraPayability
 import br.com.ressonancia.core.content.JourneyDefinition
@@ -118,6 +123,87 @@ class ProfileEconomy(
         return if (commit(candidate)) PurchaseResult(ShopStatus.PURCHASED, outcome.charged, candidate.collection.diamonds)
         else PurchaseResult(if (isReadOnly) ShopStatus.READ_ONLY else ShopStatus.SAVE_FAILED, 0, before.diamonds)
     }
+
+    /** Compra proporcional de pacote de técnicas J.4 em Diamantes (20 ◆ por carta faltante), atômica e idempotente. */
+    fun purchaseBundle(packId: String, purchaseId: String): PurchaseResult {
+        val before = collection
+        val outcome = before.purchaseBundleWithDiamonds(packId, purchaseId)
+        val status = when (outcome.status) {
+            PurchaseStatus.PURCHASED -> ShopStatus.PURCHASED
+            PurchaseStatus.ALREADY_PROCESSED -> ShopStatus.ALREADY_PROCESSED
+            PurchaseStatus.INSUFFICIENT_DIAMONDS -> ShopStatus.INSUFFICIENT_DIAMONDS
+            PurchaseStatus.ALREADY_OWNED -> ShopStatus.ALREADY_OWNED
+            PurchaseStatus.NOT_FOR_SALE -> ShopStatus.NOT_FOR_SALE
+        }
+        if (status != ShopStatus.PURCHASED) return PurchaseResult(status, 0, before.diamonds)
+        val entry = LedgerEntry(
+            EconomyReport.SHOP_ENTRY_PREFIX + purchaseId,
+            LedgerOrigin.SHOP,
+            -outcome.charged,
+            "pacote:$packId"
+        )
+        val candidate = profile.copy(collection = outcome.collection, ledger = profile.ledger.appendOnce(entry))
+        return if (commit(candidate)) PurchaseResult(ShopStatus.PURCHASED, outcome.charged, candidate.collection.diamonds)
+        else PurchaseResult(if (isReadOnly) ShopStatus.READ_ONLY else ShopStatus.SAVE_FAILED, 0, before.diamonds)
+    }
+
+    private fun commitMetaOutcome(outcome: MetaActionOutcome): MetaActionOutcome {
+        if (outcome.status != MetaActionStatus.SUCCESS) return outcome
+        val candidate = profile.copy(collection = outcome.collection)
+        return if (commit(candidate)) outcome
+        else MetaActionOutcome(collection, MetaActionStatus.INVALID, messagePt = "Não foi possível salvar agora.")
+    }
+
+    fun ensureDailyState(epochDay: Long) {
+        val next = MetaProgressionEngine.ensureDailyState(collection, epochDay)
+        if (next != collection) commit(profile.copy(collection = next))
+    }
+
+    fun recordCombatMeta(
+        grantId: String,
+        epochDay: Long,
+        gradeResult: CombatGradeResult,
+        embersToCreditNow: Int,
+        usedCardsByHero: Map<HeroId, List<CardAbilityId>>,
+        bridgesPlayed: Int,
+        resonancesTriggered: Int
+    ): MetaActionOutcome = commitMetaOutcome(
+        MetaProgressionEngine.recordCombatVictory(
+            collection, grantId, epochDay, gradeResult, embersToCreditNow, usedCardsByHero, bridgesPlayed, resonancesTriggered
+        )
+    )
+
+    fun recordActAdvanced(grantId: String, epochDay: Long) {
+        val next = MetaProgressionEngine.recordActAdvanced(collection, grantId, epochDay)
+        if (next != collection) commit(profile.copy(collection = next))
+    }
+
+    fun recordProvaCompleted(grantId: String, epochDay: Long, optimal: Boolean = false): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.recordProvaCompleted(collection, grantId, epochDay, optimal))
+
+    fun recordJourneyCompleted(grantId: String, eraId: String, riftLevel: Int, emberPotReleased: Int): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.recordJourneyCompleted(collection, grantId, eraId, riftLevel, emberPotReleased))
+
+    fun claimDailyStreak(epochDay: Long): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.claimDailyStreak(collection, epochDay))
+
+    fun claimDailyContract(contractId: String): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.claimDailyContract(collection, contractId))
+
+    fun claimEloPassMilestone(level: Int): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.claimEloPassMilestone(collection, level, premium = false))
+
+    fun purchaseCosmetic(cosmeticId: String): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.purchaseCosmetic(collection, cosmeticId))
+
+    fun equipCosmetic(slot: CosmeticSlot, cosmeticId: String?): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.equipCosmetic(collection, slot, cosmeticId))
+
+    fun unlockExtraDeckSlot(): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.unlockExtraDeckSlot(collection))
+
+    fun recordChronicleCycle(cycleKey: String): MetaActionOutcome =
+        commitMetaOutcome(MetaProgressionEngine.recordChronicleCycle(collection, cycleKey))
 
     /**
      * Pays the discoveries (achievement keys, eras-e-economia §2) of a journey of [definition] not yet redeemed by this profile, in order,

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +44,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -571,6 +574,17 @@ internal fun BattlePlaybackScreen(
         sparkMoteHero?.let { hero ->
             SparkMoteOverlay(replayAnchors, hero, progress, Modifier.matchParentSize().zIndex(BattleLayer.IMPACT))
         }
+        frame?.banterLine?.takeIf { playbackActive }?.let { banter ->
+            BattleBanterBubble(
+                speakerName = banter.speakerNamePt,
+                text = banter.textPt,
+                accentColor = banter.heroId?.let { heroSignature(it).tint } ?: world.gold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                    .zIndex(BattleLayer.IMPACT + 1f)
+            )
+        }
     }
     if (showDetails && playbackActive) {
         var detailIndex by remember(result.resultId) { mutableIntStateOf(index) }
@@ -614,6 +628,50 @@ private fun SparkMoteOverlay(anchors: BattleOverlayAnchors, hero: HeroId, progre
             val land = (t - .78f) / .22f
             drawVfxSprite(sprites.arcaneAura, to, (22f + 18f * land).dp.toPx(), alpha = (1f - land) * .7f,
                 blendMode = BlendMode.Screen, tint = VfxPalette.CardGold)
+        }
+    }
+}
+
+/** Balão pintado de fala curta em combate (Onda 1): zero geometria vetorial chapada, não atrasa o replay. */
+@Composable
+private fun BattleBanterBubble(
+    speakerName: String,
+    text: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val world = LocalWorldVisualTheme.current
+    GameSurface(
+        color = world.surfaceRaised.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.8f)),
+        shape = GameShapes.Panel,
+        contentPadding = 8.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("battle-banter-bubble")
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                speakerName.uppercase(),
+                color = accentColor,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            WordSafeText(
+                "“$text”",
+                color = world.text,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                style = TextStyle(fontStyle = FontStyle.Italic),
+                maxLines = 2,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

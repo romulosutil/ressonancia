@@ -3,6 +3,7 @@
 package br.com.ressonancia.core.model
 
 import br.com.ressonancia.core.chronicle.Chronicle
+import br.com.ressonancia.core.collection.CombatGrade
 import br.com.ressonancia.core.content.VictoryRewardKind
 import br.com.ressonancia.core.narrator.NarratorDecisionRecord
 import kotlinx.serialization.EncodeDefault
@@ -174,7 +175,33 @@ data class JourneyState(
      * recomputed, identical; the first record is the next decision).
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val narratorDecisions: List<NarratorDecisionRecord> = emptyList()
+    val narratorDecisions: List<NarratorDecisionRecord> = emptyList(),
+    /** Grau da Escada da Fenda (0 = Jornada Padrão, 1..10 = Ascensão). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val riftLevel: Int = 0,
+    /** Chama do Elo: vitórias limpas seguidas na jornada (zera ao repetir luta). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val eloStreak: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val retriesUsedInRun: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val retriesUsedInCurrentFight: Int = 0,
+    /** Cicatrizes acumuladas por retry em Fendas >= 3 (−15% HP máx. por pilha, piso 50%). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val scarStacks: Int = 0,
+    /** Pote da Jornada: 50% das Cinzas dos Atos 1–2 retidas até fechar o Ato 5 (anti-farm). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val emberPot: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val lastCombatGrade: CombatGrade? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val lastCombatEmbersEarned: Int = 0,
+    /** Carta em Teste desta jornada (1 técnica elegível emprestada até o fim da run). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val trialCardId: CardAbilityId? = null,
+    /** Liga Nota S/A/B/C, Chama do Elo, Pote da Jornada e custos de retry (false em saves/goldens/remoto legados). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val metaRewardsEnabled: Boolean = false
 ) {
     fun loanedFor(heroId: HeroId): List<CardAbilityId> = loaned[heroId] ?: emptyList()
 

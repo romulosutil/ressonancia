@@ -139,6 +139,17 @@ class VfxStyleGuardrailTest {
     }
 
     @Test
+    fun `telas novas da Onda 1 usam sprites pintados e zero geometria CorelDraw`() {
+        val ritual = File(uiSourceDir(), "RewardRitualOverlay.kt").readText()
+        assertTrue("RewardRitualOverlay deve usar rememberVfxRenderKit()", ritual.contains("rememberVfxRenderKit()"))
+        assertTrue("RewardRitualOverlay deve usar vfx_blessing_seal", ritual.contains("vfx_blessing_seal"))
+        assertNoVectorGeometry("RewardRitualOverlay", ritual)
+
+        val hub = File(uiSourceDir(), "HomeHubScreen.kt").readText()
+        assertNoVectorGeometry("HomeHubScreen", hub)
+    }
+
+    @Test
     fun `todos os sprites VFX pintados e medalhoes existem em drawable-nodpi`() {
         val dir = drawableDir()
         val requiredAssets = listOf(

@@ -517,11 +517,16 @@ fun MoreScreen(
             ) {
                 GameOutlinedButton(onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showGuide = true },
                     modifier = Modifier.fillMaxWidth().testTag("more-guide")) { Text("Como jogar", fontWeight = FontWeight.SemiBold) }
-                GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
-                    Text("Treinar combos · Cenários de teste", fontWeight = FontWeight.SemiBold)
+                if (showDebugTools) {
+                    GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
+                        Text("Treinar combos · Cenários de teste", fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 GameOutlinedButton(onClick = onReportAndSettingsClick, modifier = Modifier.fillMaxWidth().testTag("more-report")) {
-                    Text("Opções · Exportar relatório de feedback", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (showDebugTools) "Opções · Exportar relatório de feedback" else "Configurações",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 if (!showDebugTools) {
                     GameOutlinedButton(
@@ -1051,8 +1056,8 @@ fun ReportAndSettingsScreen(
             }
         }
 
-        // Export Report Section (§14)
-        GamePanel(
+        // Export Report Section (§14) — oculta em release (desprototipação Onda 1)
+        if (uiState.debugToolsEnabled) GamePanel(
             colors = CardDefaults.cardColors(containerColor = world.surfaceRaised),
             border = BorderStroke(1.dp, world.gold),
             modifier = Modifier.fillMaxWidth()

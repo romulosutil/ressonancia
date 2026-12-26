@@ -3,6 +3,7 @@ package br.com.ressonancia.core.adventure
 import br.com.ressonancia.core.bot.BotPolicyId
 import br.com.ressonancia.core.chronicle.Chronicle
 import br.com.ressonancia.core.chronicle.EchoRules
+import br.com.ressonancia.core.collection.CombatGradeCalculator
 import br.com.ressonancia.core.content.CollectionCatalogue
 import br.com.ressonancia.core.content.DeckRules
 import br.com.ressonancia.core.content.DeckSelection
@@ -17,6 +18,7 @@ import br.com.ressonancia.core.content.JourneyOption
 import br.com.ressonancia.core.content.JourneyProva
 import br.com.ressonancia.core.content.ProvaSkin
 import br.com.ressonancia.core.content.PuzzleCatalogue
+import br.com.ressonancia.core.content.RiftEscalationCatalogue
 import br.com.ressonancia.core.content.RulesetCatalogue
 import br.com.ressonancia.core.content.RulesetConfig
 import br.com.ressonancia.core.content.SynergyRules
@@ -79,12 +81,35 @@ object JourneyDirector {
         decks: DeckSelection?,
         provasEnabled: Boolean = false,
         /** The profile's Crônica: its [Chronicle.snapshot] is frozen in [JourneyState.chronicleSnapshot]; nothing changes it afterwards. */
-        chronicle: Chronicle = Chronicle()
+        chronicle: Chronicle = Chronicle(),
+        riftLevel: Int = 0,
+        trialCardId: CardAbilityId? = null,
+        metaRewardsEnabled: Boolean = false
     ): AdventureState {
         require(config.collectibleAbilities.isNotEmpty()) { "A jornada exige um ruleset com cartas colecionáveis (5.0-J.1)." }
         JourneyCatalogue.register(definition) // a state stores only the id; synthetic definitions (tests, future worlds) resolve through the registry
+        val clampedRift = riftLevel.coerceIn(RiftEscalationCatalogue.MIN_RIFT_LEVEL, RiftEscalationCatalogue.MAX_RIFT_LEVEL)
+        val trialOwner = trialCardId?.let { CollectionCatalogue.ownerOf(it) }
+        val initialLoaned = if (trialCardId != null && trialOwner != null && trialCardId in config.collectibleAbilities) {
+            mapOf(trialOwner to listOf(trialCardId))
+        } else {
+            emptyMap()
+        }
+        val initialLoanedBridges = if (trialCardId != null && trialOwner == null && trialCardId in config.collectibleAbilities) {
+            listOf(trialCardId)
+        } else {
+            emptyList()
+        }
         val base = JourneyState(
-            definitionId = definition.id, owned = owned ?: emptyMap(), provasEnabled = provasEnabled, chronicleSnapshot = chronicle.snapshot()
+            definitionId = definition.id,
+            owned = owned ?: emptyMap(),
+            provasEnabled = provasEnabled,
+            chronicleSnapshot = chronicle.snapshot(),
+            loaned = initialLoaned,
+            loanedBridges = initialLoanedBridges,
+            riftLevel = clampedRift,
+            trialCardId = trialCardId?.takeIf { it in config.collectibleAbilities },
+            metaRewardsEnabled = metaRewardsEnabled
         )
         val withDecks = decks?.let { sel ->
             val withAbilities = HeroId.entries.fold(base) { j, h ->
@@ -869,18 +894,35 @@ object JourneyDirector {
         val eraId = definitionOf(a).eraIdOf(j.actIndex)
         val mods = JourneyBalance.modifiersFor(j.actIndex + 1, j.perks, a.rhenMaxHp, a.ilsaMaxHp, j.lastStandSpent, eraId, decision.modifierId)
             .copy(announcePerks = j.provasEnabled)
-        val cfg = JourneyBalance.deriveConfig(config, mods)
+        val baseCfg = JourneyBalance.deriveConfig(config, mods)
+        val riftSpec = RiftEscalationCatalogue.specOf(j.riftLevel)
+        val cfg = if (j.riftLevel > 0) {
+            baseCfg.copy(
+                ecoLoboMaxHp = RiftEscalationCatalogue.scaleEnemyHp(baseCfg.ecoLoboMaxHp, j.riftLevel),
+                sentinelaMaxHp = RiftEscalationCatalogue.scaleEnemyHp(baseCfg.sentinelaMaxHp, j.riftLevel),
+                ancestralMaxHp = RiftEscalationCatalogue.scaleEnemyHp(baseCfg.ancestralMaxHp, j.riftLevel),
+                kaelMaxHp = RiftEscalationCatalogue.scaleEnemyHp(baseCfg.kaelMaxHp, j.riftLevel),
+                kaelPhase2ThresholdHp = RiftEscalationCatalogue.scaleEnemyHp(baseCfg.kaelPhase2ThresholdHp, j.riftLevel),
+                furiaStartTurn = riftSpec.furyStartTurnOverride ?: baseCfg.furiaStartTurn
+            )
+        } else {
+            baseCfg
+        }
         val deck = DeckSelection(HeroId.entries.associateWith { effectiveDeck(a, it, extraLoaned) }, bridgeAbility = effectiveBridge(a, extraLoaned))
         val nodeSeed = combatSeedFor(a.seed, decision)
         val seed = if (retry && cfg.retryVariesSeed) AdventureEngine.retrySeedFor(nodeSeed, attemptNumber) else nodeSeed
-        val bossCharge = if (fight.enemies.any { takesOpeningCharge(it) }) kaelOpeningCharge(j) else 0
+        val bossCharge = if (fight.enemies.any { takesOpeningCharge(it) }) {
+            (kaelOpeningCharge(j) + riftSpec.bossOpeningChargeBonus).coerceIn(0, 3)
+        } else 0
+        val effectiveRhenMax = RiftEscalationCatalogue.applyScarPenalty(a.rhenMaxHp, j.scarStacks, j.riftLevel)
+        val effectiveIlsaMax = RiftEscalationCatalogue.applyScarPenalty(a.ilsaMaxHp, j.scarStacks, j.riftLevel)
         var combat = GameEngine.setupCombat(
             combatId = "combat_${a.adventureId}_j${j.actIndex + 1}_${fight.combatKey}",
             attemptId = "attempt_$attemptNumber",
             seed = seed,
             enemiesToSpawn = fight.enemies,
-            rhenStartHp = if (fullHp) a.rhenMaxHp else a.rhenHp,
-            ilsaStartHp = if (fullHp) a.ilsaMaxHp else a.ilsaHp,
+            rhenStartHp = (if (fullHp) effectiveRhenMax else a.rhenHp).coerceAtMost(effectiveRhenMax),
+            ilsaStartHp = (if (fullHp) effectiveIlsaMax else a.ilsaHp).coerceAtMost(effectiveIlsaMax),
             bridgeBonusDamageFixed = JourneyBalance.bridgeBonusFixed(j.restBridgeBonus, j.perks),
             bossOpeningCharge = bossCharge,
             heroOpeningSparks = JourneyBalance.startSparks(j.perks),
@@ -946,7 +988,11 @@ object JourneyDirector {
         if (NarratorTurn.offerablePerks().none { it !in withLevel.perks }) return advanceToNextAct(leveled, withLevel)
         // Etapa 7 (B7.2): the offer is the Narrador's decision, recorded in this transition; the step copies it from the record.
         val decided = NarratorTurn.decide(leveled.copy(journey = withLevel), NarratorDecisionKind.PERK_OFFER)
-        val offer = decisionFor(decided, j.actIndex, NarratorDecisionKind.PERK_OFFER).perkOffer
+        val rawOffer = decisionFor(decided, j.actIndex, NarratorDecisionKind.PERK_OFFER).perkOffer
+        val riftSpec = RiftEscalationCatalogue.specOf(withLevel.riftLevel)
+        val offer = if (riftSpec.retryReducesPerkOffer && withLevel.retriesUsedInRun > 0 && rawOffer.size > 2) {
+            rawOffer.take(2)
+        } else rawOffer
         if (offer.isEmpty()) return advanceToNextAct(decided, decided.journey!!)
         return decided.copy(
             currentNode = AdventureNodeId.JOURNEY_SCENE,
@@ -1080,8 +1126,14 @@ object JourneyDirector {
         if (combat.phase != CombatPhase.VICTORY || j.phase != JourneyPhase.COMBAT) return adventure
         val fight = currentCombat(adventure) ?: return adventure
 
-        val recoveredRhen = if (combat.rhen.hp <= 0) adventure.rhenMaxHp * config.fallenPostVictoryRecoveryPct / 100 else combat.rhen.hp
-        val recoveredIlsa = if (combat.ilsa.hp <= 0) adventure.ilsaMaxHp * config.fallenPostVictoryRecoveryPct / 100 else combat.ilsa.hp
+        val trackMeta = j.metaRewardsEnabled || j.riftLevel > 0
+        val riftSpec = RiftEscalationCatalogue.specOf(j.riftLevel)
+        val recoveredRhen = if (combat.rhen.hp <= 0) {
+            riftSpec.fallenRecoveryPctOverride ?: (adventure.rhenMaxHp * config.fallenPostVictoryRecoveryPct / 100)
+        } else combat.rhen.hp
+        val recoveredIlsa = if (combat.ilsa.hp <= 0) {
+            riftSpec.fallenRecoveryPctOverride ?: (adventure.ilsaMaxHp * config.fallenPostVictoryRecoveryPct / 100)
+        } else combat.ilsa.hp
         val summary = CombatResultSummary(
             combatId = combat.combatId,
             attemptId = combat.attemptId,
@@ -1101,7 +1153,42 @@ object JourneyDirector {
         )
         // Luz-fátua is once per journey: a confirmed victory in which it saved someone spends it (a retried defeat is discarded, see retry).
         val spent = j.lastStandSpent || combat.perkTriggers.lastStandUsed
-        val jj = appendRewards(if (spent != j.lastStandSpent) j.copy(lastStandSpent = true) else j,
+        val jUpdated = if (trackMeta) {
+            val fallenCount = (if (combat.rhen.hp <= 0) 1 else 0) + (if (combat.ilsa.hp <= 0) 1 else 0)
+            val maxHpSum = (adventure.rhenMaxHp + adventure.ilsaMaxHp).coerceAtLeast(1)
+            val hpPctRemaining = ((recoveredRhen + recoveredIlsa) * 100 / maxHpSum).coerceIn(0, 100)
+            val isBoss = fight.reward == VictoryRewardKind.BOSS
+            val isElite = fight.reward == VictoryRewardKind.ELITE
+            val gradeResult = CombatGradeCalculator.evaluate(
+                turnsTaken = combat.turnNumber,
+                targetTurns = CombatGradeCalculator.defaultTargetTurns(isElite = isElite, isBoss = isBoss),
+                heroHpPctRemaining = hpPctRemaining,
+                fallenCount = fallenCount,
+                retriesUsedInFight = j.retriesUsedInCurrentFight,
+                resonanceCount = if (combat.resonanceTriggeredThisCombat) 1 else 0,
+                duoBreakCount = combat.duoBreak.brokenEnemyIds.size,
+                isElite = isElite,
+                isBoss = isBoss,
+                eloStreak = j.eloStreak,
+                riftLevel = j.riftLevel
+            )
+            // Pote da Jornada: 50% das Cinzas dos Atos 1–2 ficam retidas até fechar o Ato 5 (anti-farm).
+            val holdInPot = if (j.actIndex <= 1) gradeResult.totalEmbers / 2 else 0
+            val nextStreak = if (j.retriesUsedInCurrentFight == 0) j.eloStreak + 1 else 0
+            j.copy(
+                lastStandSpent = spent,
+                eloStreak = nextStreak,
+                retriesUsedInCurrentFight = 0,
+                emberPot = j.emberPot + holdInPot,
+                lastCombatGrade = gradeResult.grade,
+                lastCombatEmbersEarned = gradeResult.totalEmbers - holdInPot
+            )
+        } else if (spent != j.lastStandSpent) {
+            j.copy(lastStandSpent = true)
+        } else {
+            j
+        }
+        val jj = appendRewards(jUpdated,
             listOf(JourneyRewardEvent(victoryId(adventure, j.actIndex, fight.combatKey), fight.reward)))
         // B5.9 (D6): a won fight that is not the last, in an era that lends, offers each hero a card of the era before the act ends.
         if (lendsAfterThisFight(a.copy(journey = jj))) {
@@ -1231,6 +1318,9 @@ object JourneyDirector {
         val j = adventure.journey ?: return adventure
         val prev = adventure.activeCombat ?: return adventure
         if (j.phase != JourneyPhase.COMBAT) return adventure
+        val trackMeta = j.metaRewardsEnabled || j.riftLevel > 0
+        val riftSpec = RiftEscalationCatalogue.specOf(j.riftLevel)
+        if (riftSpec.retriesAllowed != null && j.retriesUsedInRun >= riftSpec.retriesAllowed) return adventure
         val defeated = if (prev.phase == CombatPhase.DEFEAT) CombatResultSummary(
             combatId = prev.combatId,
             attemptId = prev.attemptId,
@@ -1241,13 +1331,28 @@ object JourneyDirector {
             ilsaEndHp = prev.ilsa.hp
         ) else null
         val next = adventure.attemptCounter + 1
-        val staged = adventure.copy(rhenHp = adventure.rhenMaxHp, ilsaHp = adventure.ilsaMaxHp)
+        val nextScars = if (trackMeta && riftSpec.retryScarHpPenaltyPct > 0) j.scarStacks + 1 else j.scarStacks
+        val jAfterRetry = if (trackMeta) j.copy(
+            eloStreak = 0,
+            retriesUsedInRun = j.retriesUsedInRun + 1,
+            retriesUsedInCurrentFight = j.retriesUsedInCurrentFight + 1,
+            scarStacks = nextScars
+        ) else j
+        val effRhenMax = RiftEscalationCatalogue.applyScarPenalty(adventure.rhenMaxHp, nextScars, j.riftLevel)
+        val effIlsaMax = RiftEscalationCatalogue.applyScarPenalty(adventure.ilsaMaxHp, nextScars, j.riftLevel)
+        val staged = if (trackMeta) adventure.copy(rhenHp = effRhenMax, ilsaHp = effIlsaMax, journey = jAfterRetry)
+        else adventure.copy(rhenHp = adventure.rhenMaxHp, ilsaHp = adventure.ilsaMaxHp)
         val combat = buildCombat(staged, config, next, fullHp = true, retry = true, extraLoaned = extraLoaned)
         val fightTitle = currentCombat(adventure)?.encounterTitlePt
+        val retryNote = when {
+            !trackMeta -> ""
+            nextScars > j.scarStacks -> " · Cicatriz −${riftSpec.retryScarHpPenaltyPct}% HP máx."
+            else -> " · Chama do Elo apagada"
+        }
         val retrySummaryPt = if (fightTitle != null) {
-            "Combate em andamento: $fightTitle (tentativa $next)."
+            "Combate em andamento: $fightTitle (tentativa $next$retryNote)."
         } else {
-            "Combate em andamento (tentativa $next)."
+            "Combate em andamento (tentativa $next$retryNote)."
         }
         return staged.copy(
             attemptCounter = next,

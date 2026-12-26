@@ -51,6 +51,7 @@ import br.com.ressonancia.core.model.CardRarity
 import br.com.ressonancia.core.model.GameMode
 import br.com.ressonancia.core.model.HeroId
 import br.com.ressonancia.core.model.JourneyPhase
+import br.com.ressonancia.core.model.PlaybackSoundCue
 import br.com.ressonancia.prototype.ui.vfx.vfxEaseOutCubic
 import kotlinx.coroutines.launch
 
@@ -171,7 +172,9 @@ internal fun JourneyPostFightLoanScreen(
     notice: String?,
     onConfirm: (CardAbilityId) -> Unit,
     onReturnHome: () -> Unit,
-    reducedMotion: Boolean = false
+    reducedMotion: Boolean = false,
+    narration: NarrationHooks = NarrationHooks(),
+    onPlaySoundCue: (PlaybackSoundCue) -> Unit = {}
 ) {
     val world = LocalWorldVisualTheme.current
     val journey = adventure.journey ?: return
@@ -226,6 +229,9 @@ internal fun JourneyPostFightLoanScreen(
             }
 
             if (notice != null) NoticeBanner(notice)
+            journeyFallbackCaptionPt(adventure)?.let { fallback ->
+                JourneyNarratorBar("postloan:$stepKey", null, narration, Modifier.fillMaxWidth(), captionOnlyPt = fallback, maxCaptionLines = 2)
+            }
 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 WordSafeText(
@@ -300,6 +306,7 @@ internal fun JourneyPostFightLoanScreen(
                                     selected = card == selected,
                                     availableHeight = cardHeight,
                                     onSelect = {
+                                        onPlaySoundCue(PlaybackSoundCue.DRAW)
                                         selectedName = card.card.name
                                         detailsExpanded = false
                                     }
@@ -321,6 +328,7 @@ internal fun JourneyPostFightLoanScreen(
                                     rules = rules,
                                     selected = card == selected,
                                     onSelect = {
+                                        onPlaySoundCue(PlaybackSoundCue.DRAW)
                                         selectedName = card.card.name
                                         detailsExpanded = false
                                     }
@@ -393,7 +401,10 @@ internal fun JourneyPostFightLoanScreen(
                             }
                         }
                         GameButton(
-                            onClick = { onConfirm(selected.card) },
+                            onClick = {
+                                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                                onConfirm(selected.card)
+                            },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("post-fight-loan-confirm:${selected.card.name}")
                         ) {
                             WordSafeText("${view.hero.displayName} leva ${selected.namePt}", fontWeight = FontWeight.Bold, maxLines = 1)

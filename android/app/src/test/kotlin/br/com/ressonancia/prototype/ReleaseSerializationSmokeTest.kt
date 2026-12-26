@@ -76,24 +76,16 @@ class ReleaseSerializationSmokeTest {
         assertEquals(20261124L, advStart.seed)
         assertTrue("narratorDecisions deve registrar a cena do ato 1", advStart.journey!!.narratorDecisions.isNotEmpty())
 
-        // 3. Escolhe a 1ª opção da cena do Ato 1 e confirma o deck usando técnicas emprestadas (TEST_LOAN).
+        // 3. Escolhe a 1ª opção da cena do Ato 1 e confirma o deck base (em release, empréstimo universal fica desligado — AUT-1).
         val act1Option = AdventureEngine.currentValidatedScene(advStart).options.first().optionId
         vm1.selectNarrativeOptionInSoloOrConfirm(act1Option)
         assertEquals(JourneyPhase.DECK, vm1.uiState.value.adventure!!.journey!!.phase)
 
         val loaned = vm1.testLoanedCardsFor(vm1.uiState.value.adventure)
-        assertEquals(RulesetCatalogue.rulesetJ4.journeyAbilities, loaned)
+        assertTrue("Em release, empréstimo universal deve ser vazio", loaned.isEmpty())
         val j4Decks = mapOf(
-            HeroId.RHEN to listOf(
-                CardAbilityId.GATILHO_CONTINUO,
-                CardAbilityId.DESPERTAR_RUBRO,
-                CardAbilityId.MURALHA_RUBRA
-            ),
-            HeroId.ILSA to listOf(
-                CardAbilityId.SENTENCA_DA_AURORA,
-                CardAbilityId.AGULHA_DE_CRISTAL,
-                CardAbilityId.VEU_ESPELHADO
-            )
+            HeroId.RHEN to CollectionCatalogue.baseAbilities(HeroId.RHEN, RulesetCatalogue.rulesetJ4),
+            HeroId.ILSA to CollectionCatalogue.baseAbilities(HeroId.ILSA, RulesetCatalogue.rulesetJ4)
         )
         vm1.confirmJourneyDeck(j4Decks)
         assertEquals(AppScreen.COMBAT, vm1.uiState.value.currentScreen)

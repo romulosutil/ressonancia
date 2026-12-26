@@ -235,9 +235,10 @@ class JourneyViewModelTest {
         vm.startNewJourney(GameMode.SOLO_BOT, HeroId.RHEN, 9L)
         vm.selectNarrativeOptionInSoloOrConfirm("opt_j1_vila")
         val before = vm.uiState.value.adventure
-        // Corte Solar is not unlocked and not loaned.
+        // Escolhe uma carta colecionável de Rhen que não foi sorteada como Carta em Teste desta jornada.
+        val forbidden = CollectionCatalogue.collectibleAbilities(HeroId.RHEN).first { it != before!!.journey!!.trialCardId }
         vm.confirmJourneyDeck(mapOf(
-            HeroId.RHEN to listOf(CardAbilityId.POSTURA_LEAO, CardAbilityId.INVESTIDA_RUBRA, CardAbilityId.CORTE_SOLAR),
+            HeroId.RHEN to listOf(CardAbilityId.POSTURA_LEAO, CardAbilityId.INVESTIDA_RUBRA, forbidden),
             HeroId.ILSA to CollectionCatalogue.baseAbilities(HeroId.ILSA)
         ))
         assertEquals(before, vm.uiState.value.adventure)

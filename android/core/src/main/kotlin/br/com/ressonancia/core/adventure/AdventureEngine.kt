@@ -248,8 +248,13 @@ object AdventureEngine {
          * 0.6.0: the profile's Crônica; the journey freezes its snapshot ([JourneyState.chronicleSnapshot]) and never reads the profile's
          * one again. Remote rooms keep the default (empty), so their state and saves are unchanged.
          */
-        chronicle: Chronicle = Chronicle()
-    ): AdventureState = JourneyDirector.create(adventureId, sessionId, seed, mode, humanHero, definition, config, owned, decks, provasEnabled, chronicle)
+        chronicle: Chronicle = Chronicle(),
+        riftLevel: Int = 0,
+        trialCardId: CardAbilityId? = null,
+        metaRewardsEnabled: Boolean = false
+    ): AdventureState = JourneyDirector.create(
+        adventureId, sessionId, seed, mode, humanHero, definition, config, owned, decks, provasEnabled, chronicle, riftLevel, trialCardId, metaRewardsEnabled
+    )
 
     fun currentValidatedScene(
         adventure: AdventureState,

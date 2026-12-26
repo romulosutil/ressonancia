@@ -96,7 +96,9 @@ data class PlayerCollection(
     val purchaseIds: Set<String> = emptySet(),
     val lastBridge: CardAbilityId = CardAbilityId.PONTE_FLAMEJANTE,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val purchases: List<PurchaseRecord> = emptyList()
+    val purchases: List<PurchaseRecord> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val meta: MetaProgressionState = MetaProgressionState()
 ) {
     init {
         require(diamonds >= 0) { "Diamantes não podem ser negativos ($diamonds)." }
@@ -255,6 +257,33 @@ data class PlayerCollection(
         val outcome = purchase(cardId, purchaseId, price)
         if (outcome.status != PurchaseStatus.PURCHASED) return outcome
         return outcome.copy(collection = outcome.collection.copy(purchases = purchases + PurchaseRecord(purchaseId, skuId, outcome.charged)))
+    }
+
+    /**
+     * Compra um pacote de técnicas J.4 com **preço proporcional em Diamantes** (`20 ◆` por carta faltante, `60 ◆` cheio).
+     * Idempotente por [purchaseId]; não cobra cartas já possuídas nem permite saldo negativo.
+     * Mantém todas as chamadas de [unlock] dentro de [PlayerCollection], respeitando `ShopCatalogueTest`.
+     */
+    fun purchaseBundleWithDiamonds(packId: String, purchaseId: String): PurchaseOutcome {
+        if (purchaseId in purchaseIds) return PurchaseOutcome(this, PurchaseStatus.ALREADY_PROCESSED, 0)
+        val pack = CollectionCatalogue.j4TechniquePacks.firstOrNull { it.packId == packId }
+            ?: return PurchaseOutcome(this, PurchaseStatus.NOT_FOR_SALE, 0)
+        val missing = pack.abilities.filter { !isUnlocked(it) }
+        if (missing.isEmpty()) return PurchaseOutcome(this, PurchaseStatus.ALREADY_OWNED, 0)
+        val price = ShopCatalogue.diamondBundlePrice(packId, this)
+            ?: return PurchaseOutcome(this, PurchaseStatus.NOT_FOR_SALE, 0)
+        if (diamonds < price) return PurchaseOutcome(this, PurchaseStatus.INSUFFICIENT_DIAMONDS, 0)
+        var updated = this
+        for (card in missing) {
+            updated = updated.unlock(card)
+        }
+        val skuId = ShopCatalogue.techniquePackSkuId(packId)
+        val finalCollection = updated.copy(
+            diamonds = diamonds - price,
+            purchaseIds = purchaseIds + purchaseId,
+            purchases = purchases + PurchaseRecord(purchaseId, skuId, price)
+        )
+        return PurchaseOutcome(finalCollection, PurchaseStatus.PURCHASED, price)
     }
 
     /**

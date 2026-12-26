@@ -300,6 +300,16 @@ internal fun ProvaScreen(
                 TextButton(onClick = onReturnHome, modifier = Modifier.heightIn(min = 48.dp)) { Text("Início") }
             }
             if (largeText) title()
+            if (narrator != null) {
+                JourneyNarratorCaption(
+                    narrator = narrator,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    color = world.text.copy(alpha = 0.90f),
+                    maxLines = 2,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
             when (snapshot.kind) {
                 PuzzleKind.PANTANO -> SwampProvaContent(snapshot, adventure.mode == GameMode.LOCAL_DUO, reduced, onMove, onUndo, onReset, finish, onHint,
                     onPlaySoundCue, volteriaLook)

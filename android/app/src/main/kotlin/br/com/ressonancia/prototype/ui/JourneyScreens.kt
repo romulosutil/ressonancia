@@ -607,6 +607,10 @@ internal fun JourneySceneScreen(
             }
             if (narrator != null) {
                 JourneyNarratorCard(narrator, Modifier.fillMaxWidth())
+            } else {
+                journeyFallbackCaptionPt(adventure)?.let { fallback ->
+                    JourneyNarratorBar(sceneKey, null, narration, Modifier.fillMaxWidth(), captionOnlyPt = fallback, maxCaptionLines = 2)
+                }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (notice != null) NoticeBanner(notice)
@@ -811,22 +815,34 @@ internal fun JourneyMerchantStep(
     /** B6.9: a jornada do mercador, para o rótulo "Emprestada até o fim desta jornada" (a compra continua lendo só a coleção). */
     journey: JourneyState? = null,
     rules: br.com.ressonancia.core.content.RulesetConfig = RulesetCatalogue.localJourneyRuleset,
-    testLoanedCards: Set<CardAbilityId> = emptySet()
+    testLoanedCards: Set<CardAbilityId> = emptySet(),
+    onSaveDeck: (Map<HeroId, List<CardAbilityId>>, CardAbilityId) -> Unit = { _, _ -> },
+    narration: NarrationHooks = NarrationHooks(),
+    captionOnlyPt: String? = null
 ) {
-    CollectionScreen(
-        collection = collection,
-        notice = notice,
-        onPurchase = onPurchase,
-        onSaveDeck = { _, _ -> },
-        onBack = onContinue,
-        onPlaySoundCue = onPlaySoundCue,
-        merchant = true,
-        backgroundRes = backgroundRes,
-        journeyEntitlements = remember(collection, journey, testLoanedCards, rules) {
-            journey?.let { ProfileEntitlements.ofJourney(collection, it, testLoanedCards = testLoanedCards, config = rules) }
-        },
-        rules = rules
-    )
+    Column(Modifier.fillMaxSize()) {
+        if (captionOnlyPt != null) {
+            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                JourneyNarratorBar("merchant:${journey?.actIndex ?: 0}", null, narration, captionOnlyPt = captionOnlyPt, maxCaptionLines = 2)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CollectionScreen(
+                collection = collection,
+                notice = notice,
+                onPurchase = onPurchase,
+                onSaveDeck = onSaveDeck,
+                onBack = onContinue,
+                onPlaySoundCue = onPlaySoundCue,
+                merchant = true,
+                backgroundRes = backgroundRes,
+                journeyEntitlements = remember(collection, journey, testLoanedCards, rules) {
+                    journey?.let { ProfileEntitlements.ofJourney(collection, it, testLoanedCards = testLoanedCards, config = rules) }
+                },
+                rules = rules
+            )
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -866,6 +882,21 @@ internal fun JourneyEndScreen(
                 if (notice != null) NoticeBanner(notice)
                 EndSection("Recompensa") {
                     val texts = journeyEndRewardTextsPt(adventure, collection, ledger)
+                    journey.lastCombatGrade?.let { grade ->
+                        val gradeColor = combatGradeAccent(grade)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                                .background(rewardBannerBrush(gradeColor, world.surfaceRaised), GameShapes.Button)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("journey-end-grade")
+                        ) {
+                            Text("NOTA ${grade.labelPt}", color = gradeColor, fontWeight = FontWeight.Black, fontSize = 15.sp, fontFamily = GameDisplayFont)
+                            if (journey.riftLevel > 0) Text("Fenda Grau ${journey.riftLevel}", color = world.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (journey.emberPot > 0) Text("Pote liberado: +${journey.emberPot} Cinzas", color = world.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     Text(texts.headline, color = world.gold, fontWeight = FontWeight.Bold,
                         fontSize = 15.sp, modifier = Modifier.testTag("journey-end-diamonds"))
                     texts.pending?.let { Text(it, color = world.text, fontSize = 13.sp, modifier = Modifier.testTag("journey-end-pending")) }
@@ -902,6 +933,18 @@ internal fun JourneyEndScreen(
                 EndSection("Cartas emprestadas") {
                     val loaned = loanedCardsEndLinesPt(adventure)
                     loaned.lines.forEach { Text(it, color = world.text, fontSize = 13.sp) }
+                    journey.trialCardId?.let { trialId ->
+                        val trialOwned = collection.isUnlocked(trialId)
+                        if (!trialOwned) {
+                            Text(
+                                "Carta em teste desta jornada: ${cardNameOf(trialId)} — desbloqueie na Coleção para mantê-la para sempre.",
+                                color = world.accent,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.padding(top = 4.dp).testTag("journey-end-trial-card")
+                            )
+                        }
+                    }
                     loaned.note?.let { Text(it, color = world.muted, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.testTag("journey-end-loan-note")) }
                 }
             }
@@ -990,7 +1033,10 @@ private fun JourneyPhaseContent(
             backgroundRes = LocalWorldVisualTheme.current.assets.journeySceneBackgroundRes(JourneyDirector.currentAct(adventure).sceneId),
             journey = journey,
             rules = RulesetCatalogue.configFor(adventure),
-            testLoanedCards = testLoanedCards
+            testLoanedCards = testLoanedCards,
+            onSaveDeck = { decks, bridge -> viewModel.saveDeckChoice(decks, bridge, RulesetCatalogue.configFor(adventure)) },
+            narration = narration,
+            captionOnlyPt = journeyFallbackCaptionPt(adventure)
         )
         JourneyPhase.DECK -> JourneyDeckStep(
             adventure = adventure,
@@ -1023,14 +1069,15 @@ private fun JourneyPhaseContent(
             reducedMotion = uiState.reducedMotionEnabled,
             adventure = adventure,
             notice = uiState.journeyNotice,
+            narration = narration,
             onConfirm = { card ->
-                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
                 viewModel.confirmPostFightLoan(card)
             },
             onReturnHome = {
                 onPlaySoundCue(PlaybackSoundCue.SELECT)
                 viewModel.navigateTo(AppScreen.HOME)
-            }
+            },
+            onPlaySoundCue = onPlaySoundCue
         )
         JourneyPhase.PERK_PICK -> PerkRewardScreen(
             adventure = adventure,

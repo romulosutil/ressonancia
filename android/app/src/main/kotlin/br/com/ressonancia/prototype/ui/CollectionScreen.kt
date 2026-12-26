@@ -79,8 +79,9 @@ internal fun diamondsPt(amount: Int): String = "$amount ◆"
 
 /** How Diamantes are earned since 0.6.0 (discoveries, eras-e-economia §2): shown when a card costs more than the balance. */
 internal const val EARN_DIAMONDS_PT =
-    "Ganhe Diamantes descobrindo caminhos nas jornadas: cada luta, bônus e final paga uma vez por perfil. " +
-        "Repetir o mesmo caminho não paga; seguir outro paga o que é novo."
+    "Ganhe Diamantes descobrindo caminhos nas jornadas (cada descoberta paga uma vez por perfil), " +
+        "vencendo graus da Escada da Fenda e nos marcos do Passe do Elo. " +
+        "Na Loja do Hub, pacotes proporcionais cobram apenas o que falta."
 
 internal fun heroTitlePt(hero: HeroId): String = hero.displayName
 
@@ -323,6 +324,7 @@ fun CollectionScreen(
     var feedback by rememberSaveable { mutableStateOf<String?>(null) }
     var showChronicle by rememberSaveable { mutableStateOf(false) }
     var showCodex by rememberSaveable { mutableStateOf(false) }
+    var pendingRitual by remember { mutableStateOf<RewardRitualData?>(null) }
     val hero = HeroId.valueOf(heroName)
     val detailId = detailName?.let(CardAbilityId::valueOf)
     val buyId = buyName?.let(CardAbilityId::valueOf)
@@ -532,19 +534,45 @@ fun CollectionScreen(
             firstPurchase = ShopPricing.isFirstPurchase(collection),
             onCancel = { buyName = null },
             onConfirm = {
-                onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                val boughtCardName = cardNamePt(buyId)
                 val result = onPurchase(buyId, purchaseId)
                 buyName = null
+                if (result.status == ShopStatus.PURCHASED) {
+                    onPlaySoundCue(PlaybackSoundCue.PROMOTE)
+                    pendingRitual = RewardRitualData(
+                        eyebrowPt = if (merchant) "Mercador da estrada" else "Nova técnica desbloqueada",
+                        titlePt = boughtCardName,
+                        subtitlePt = "3 cópias adicionadas à sua coleção. Saldo: ${diamondsPt(result.balance)}.",
+                        badgeTextPt = "−${result.charged} ◆",
+                        primaryActionPt = if (merchant) "Continuar" else "Equipar no deck",
+                        secondaryActionPt = if (merchant) null else "Fechar",
+                        isDiamondPurchase = true
+                    )
+                } else {
+                    onPlaySoundCue(PlaybackSoundCue.CONFIRM)
+                }
                 feedback = when (result.status) {
-                    ShopStatus.PURCHASED -> "${cardNamePt(buyId)} desbloqueada: 3 cópias na coleção. Saldo: ${diamondsPt(result.balance)}."
+                    ShopStatus.PURCHASED -> "$boughtCardName desbloqueada: 3 cópias na coleção. Saldo: ${diamondsPt(result.balance)}."
                     ShopStatus.ALREADY_PROCESSED -> "Essa compra já foi registrada."
-                    ShopStatus.ALREADY_OWNED -> "${cardNamePt(buyId)} já está na coleção."
+                    ShopStatus.ALREADY_OWNED -> "$boughtCardName já está na coleção."
                     ShopStatus.INSUFFICIENT_DIAMONDS -> "Diamantes insuficientes. Nada foi cobrado."
                     ShopStatus.NOT_FOR_SALE -> "Esta carta não está à venda."
                     ShopStatus.SAVE_FAILED -> "Não foi possível salvar a compra. Nada foi cobrado."
                     ShopStatus.READ_ONLY -> "A coleção está em somente leitura e não pode ser alterada agora. Nada foi cobrado."
                 }
             }
+        )
+    }
+
+    pendingRitual?.let { ritual ->
+        RewardRitualOverlay(
+            data = ritual,
+            onPrimaryAction = {
+                pendingRitual = null
+                if (!merchant) editingDeck = true
+            },
+            onSecondaryAction = if (merchant) null else ({ pendingRitual = null }),
+            onDismiss = { pendingRitual = null }
         )
     }
 }
