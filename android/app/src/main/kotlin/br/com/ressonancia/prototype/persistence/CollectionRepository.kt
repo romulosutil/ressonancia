@@ -64,7 +64,10 @@ data class CollectionProfile(
     val ledger: List<LedgerEntry> = emptyList(),
     val chronicle: Chronicle = Chronicle(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val codexSeen: List<String> = emptyList()
+    val codexSeen: List<String> = emptyList(),
+    /** Onda 2: registros de vitória/bestiário unificados no perfil (e sincronizados na nuvem); omitido enquanto vazio. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val victoryProgress: VictoryProgress = VictoryProgress()
 ) {
     /** [codexSeen] plus [keys], in ascending order with no repeats (the same set always gives the same list). */
     fun withCodexSeen(keys: Collection<String>): CollectionProfile {

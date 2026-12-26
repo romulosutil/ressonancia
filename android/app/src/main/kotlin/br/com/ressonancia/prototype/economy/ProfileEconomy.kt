@@ -32,6 +32,7 @@ import br.com.ressonancia.core.shop.ShopCatalogue
 import br.com.ressonancia.core.shop.Sku
 import br.com.ressonancia.core.shop.SkuId
 import br.com.ressonancia.prototype.persistence.CollectionProfile
+import br.com.ressonancia.prototype.persistence.VictoryProgress
 import br.com.ressonancia.prototype.persistence.CollectionRepository
 import br.com.ressonancia.prototype.persistence.LedgerEntry
 import br.com.ressonancia.prototype.persistence.LedgerOrigin
@@ -231,10 +232,28 @@ class ProfileEconomy(
         if (next != collection) commit(profile.copy(collection = next))
     }
 
+    fun mergeVictoryProgress(progress: VictoryProgress): VictoryProgress {
+        val current = profile.victoryProgress
+        val mergedConfirmed = current.confirmedVictoryIds + progress.confirmedVictoryIds
+        val mergedUnlocked = current.unlockedAchievementIds + progress.unlockedAchievementIds
+        if (mergedConfirmed == current.confirmedVictoryIds && mergedUnlocked == current.unlockedAchievementIds) {
+            return current
+        }
+        val merged = current.copy(
+            confirmedVictoryIds = mergedConfirmed,
+            unlockedAchievementIds = mergedUnlocked,
+            lastVictoryId = progress.lastVictoryId ?: current.lastVictoryId,
+            lastUnlockedAchievementIds = progress.lastUnlockedAchievementIds.ifEmpty { current.lastUnlockedAchievementIds }
+        )
+        return if (commit(profile.copy(victoryProgress = merged))) merged else progress
+    }
+
     fun toCloudPayload(): CloudProfilePayload = CloudProfilePayload(
         collection = collection,
         chronicleOutcomes = profile.chronicle.outcomes,
-        codexSeen = profile.codexSeen
+        codexSeen = profile.codexSeen,
+        confirmedVictoryIds = profile.victoryProgress.confirmedVictoryIds,
+        unlockedVictoryAchievementIds = profile.victoryProgress.unlockedAchievementIds
     )
 
     fun applyCloudSyncedRecord(record: CloudProfileRecord): Boolean {
@@ -247,10 +266,15 @@ class ProfileEconomy(
             cloudSyncVersion = maxOf(merged.collection.meta.cloudSyncVersion, record.version),
             lastCloudSyncEpochMs = maxOf(merged.collection.meta.lastCloudSyncEpochMs, record.updatedAtMs)
         )
+        val mergedVictory = profile.victoryProgress.copy(
+            confirmedVictoryIds = profile.victoryProgress.confirmedVictoryIds + merged.confirmedVictoryIds,
+            unlockedAchievementIds = profile.victoryProgress.unlockedAchievementIds + merged.unlockedVictoryAchievementIds
+        )
         val candidate = profile.copy(
             collection = merged.collection.copy(meta = nextMeta),
             chronicle = profile.chronicle.copy(outcomes = merged.chronicleOutcomes),
-            codexSeen = merged.codexSeen
+            codexSeen = merged.codexSeen,
+            victoryProgress = mergedVictory
         )
         return commit(candidate)
     }

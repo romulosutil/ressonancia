@@ -28,3 +28,7 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# Preserva contratos do Google Play Billing em builds release com R8
+-keep class com.android.billingclient.api.** { *; }
+-dontwarn com.android.billingclient.**

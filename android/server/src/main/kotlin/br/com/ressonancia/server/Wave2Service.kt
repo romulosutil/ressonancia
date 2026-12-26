@@ -4,6 +4,12 @@ import br.com.ressonancia.core.remote.RemoteProtocol
 import br.com.ressonancia.core.wave2.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -44,6 +50,107 @@ class UnconfiguredPurchaseVerifier : PurchaseVerifier {
         )
 }
 
+/**
+ * Verificador real da Google Play Developer API v3:
+ * - Produtos únicos (`INAPP`): `/applications/{pkg}/purchases/products/{productId}/tokens/{token}` (`purchaseState == 0`)
+ * - Assinaturas (`SUBS`): `/applications/{pkg}/purchases/subscriptionsv2/tokens/{token}` (`subscriptionState == ACTIVE/IN_GRACE_PERIOD`)
+ */
+class GooglePlayPurchaseVerifier(
+    private val accessTokenProvider: () -> String?,
+    private val apiBaseUrl: String = "https://androidpublisher.googleapis.com/androidpublisher/v3",
+    private val connectTimeoutMs: Int = 5_000,
+    private val readTimeoutMs: Int = 8_000
+) : PurchaseVerifier {
+    private val json = RemoteProtocol.json
+
+    override fun verify(request: PurchaseVerificationRequest): PurchaseVerificationResponse {
+        val accessToken = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: return UnconfiguredPurchaseVerifier().verify(request)
+        val product = BillingProductCatalogue.productOf(request.productId)
+            ?: return PurchaseVerificationResponse(
+                status = ReceiptVerificationStatus.INVALID_RECEIPT,
+                productId = request.productId,
+                messagePt = "Produto desconhecido no catálogo comercial."
+            )
+        val pkg = URLEncoder.encode(request.packageName, Charsets.UTF_8)
+        val prod = URLEncoder.encode(request.productId, Charsets.UTF_8)
+        val tok = URLEncoder.encode(request.purchaseToken, Charsets.UTF_8)
+        val cleanBase = apiBaseUrl.trimEnd('/')
+        val endpoint = when (product.type) {
+            BillingProductType.INAPP -> "$cleanBase/applications/$pkg/purchases/products/$prod/tokens/$tok"
+            BillingProductType.SUBS -> "$cleanBase/applications/$pkg/purchases/subscriptionsv2/tokens/$tok"
+        }
+        return try {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    return PurchaseVerificationResponse(
+                        status = ReceiptVerificationStatus.INVALID_RECEIPT,
+                        productId = product.productId,
+                        messagePt = "Google Play recusou a verificação do recibo (HTTP $code)."
+                    )
+                }
+                val obj = json.parseToJsonElement(body).jsonObject
+                when (product.type) {
+                    BillingProductType.INAPP -> {
+                        val state = obj["purchaseState"]?.jsonPrimitive?.intOrNull
+                        val orderId = obj["orderId"]?.jsonPrimitive?.content ?: request.orderId
+                        if (state == 0) {
+                            PurchaseVerificationResponse(
+                                status = ReceiptVerificationStatus.VERIFIED,
+                                productId = product.productId,
+                                messagePt = "Compra verificada na Google Play.",
+                                serverOrderId = orderId
+                            )
+                        } else {
+                            PurchaseVerificationResponse(
+                                status = ReceiptVerificationStatus.INVALID_RECEIPT,
+                                productId = product.productId,
+                                messagePt = "Compra pendente ou cancelada na Google Play (state=$state)."
+                            )
+                        }
+                    }
+                    BillingProductType.SUBS -> {
+                        val subState = obj["subscriptionState"]?.jsonPrimitive?.content
+                        val orderId = obj["latestOrderId"]?.jsonPrimitive?.content ?: request.orderId
+                        if (subState == "SUBSCRIPTION_STATE_ACTIVE" || subState == "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") {
+                            PurchaseVerificationResponse(
+                                status = ReceiptVerificationStatus.VERIFIED,
+                                productId = product.productId,
+                                messagePt = "Assinatura ativa verificada na Google Play.",
+                                serverOrderId = orderId
+                            )
+                        } else {
+                            PurchaseVerificationResponse(
+                                status = ReceiptVerificationStatus.INVALID_RECEIPT,
+                                productId = product.productId,
+                                messagePt = "Assinatura não está ativa (state=$subState)."
+                            )
+                        }
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            PurchaseVerificationResponse(
+                status = ReceiptVerificationStatus.INVALID_RECEIPT,
+                productId = product.productId,
+                messagePt = "Falha de comunicação ao verificar recibo na Google Play."
+            )
+        }
+    }
+}
+
 @Serializable
 internal data class Wave2PersistedState(
     val deviceTokenHashes: Map<String, String> = emptyMap(),
@@ -64,8 +171,20 @@ class Wave2Service(
     private val directory: Path,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val timeHmacSecret: String? = System.getenv("RESSONANCIA_TIME_HMAC_SECRET")?.takeIf { it.isNotBlank() },
-    private val purchaseVerifier: PurchaseVerifier = UnconfiguredPurchaseVerifier()
+    private val purchaseVerifier: PurchaseVerifier = defaultPurchaseVerifierFromEnv()
 ) {
+    companion object {
+        fun defaultPurchaseVerifierFromEnv(): PurchaseVerifier {
+            val token = System.getenv("GOOGLE_PLAY_API_ACCESS_TOKEN")?.takeIf { it.isNotBlank() }
+            return if (token != null) {
+                val base = System.getenv("GOOGLE_PLAY_API_BASE_URL")?.takeIf { it.isNotBlank() }
+                    ?: "https://androidpublisher.googleapis.com/androidpublisher/v3"
+                GooglePlayPurchaseVerifier(accessTokenProvider = { System.getenv("GOOGLE_PLAY_API_ACCESS_TOKEN") }, apiBaseUrl = base)
+            } else {
+                UnconfiguredPurchaseVerifier()
+            }
+        }
+    }
     private val file: Path = directory.resolve("wave2-state.json")
     private val rng = SecureRandom()
     private val json = RemoteProtocol.json

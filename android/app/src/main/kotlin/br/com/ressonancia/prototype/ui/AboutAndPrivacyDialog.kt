@@ -79,13 +79,13 @@ internal fun AboutAndPrivacyDialog(onDismiss: () -> Unit) {
                         fontFamily = GameDisplayFont
                     )
                     Text(
-                        text = "Este é um jogo offline. Nenhum dado pessoal, anúncio, rastreador ou telemetria é coletado ou enviado automaticamente pela internet.",
+                        text = "Este é um jogo offline-first. Você pode jogar toda a jornada sem conexão, sem anúncios, sem rastreadores e sem gacha/sorteios pagos (ECA Digital, Lei 15.211/2025).",
                         color = world.text,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
                     Text(
-                        text = "Sua aventura, coleção de cartas, Diamantes, Crônica e preferências ficam gravados exclusivamente no armazenamento local do aparelho. O relatório da partida só sai do dispositivo quando você escolhe compartilhar ou copiar manualmente.",
+                        text = "A permissão de rede existe apenas para recursos opcionais: sincronização em nuvem (Cloud Save), relógio confiável, placar do Desafio Diário e validação de compras via Google Play Billing quando ativadas. O relatório da partida só sai do dispositivo quando você escolhe compartilhar ou copiar manualmente.",
                         color = world.text,
                         fontSize = 14.sp,
                         lineHeight = 20.sp

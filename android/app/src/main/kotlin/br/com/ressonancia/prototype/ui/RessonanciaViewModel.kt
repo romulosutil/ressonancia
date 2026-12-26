@@ -435,7 +435,7 @@ class RessonanciaViewModel(
 
     private fun reloadAdventureFromDisk() {
         val prefs = saveRepository.loadPreferencesOrDefault()
-        val progress = saveRepository.loadVictoryProgressOrDefault()
+        val progress = economy.mergeVictoryProgress(saveRepository.loadVictoryProgressOrDefault())
         val effectivePlaytest = debugToolsEnabled && prefs.playtestRulesEnabled
         val effectiveJ4 = if (debugToolsEnabled) prefs.j4TechniquesEnabled else true
         val effectiveJ4Loan = debugToolsEnabled && prefs.j4UnlockAllTechniquesForTest
@@ -473,7 +473,7 @@ class RessonanciaViewModel(
                     ?: snap.pendingPlaybackStepIndex
                 var lastCompleted = snap.lastCompletedTurnResult?.let(TurnPlaybackBuilder::withRebuiltPresentation)
                 var restoredReport = snap.playtestReport
-                var restoredProgress = snap.victoryProgress
+                var restoredProgress = economy.mergeVictoryProgress(snap.victoryProgress)
                 var reloadToast: String? = null
 
                 // §4.1: If resuming a turn where both plans were confirmed and no result was saved yet, resolve once
@@ -1003,28 +1003,37 @@ class RessonanciaViewModel(
         }
     }
 
+    fun applyVerifiedBillingPurchase(result: BillingFlowResult.Verified) {
+        val out = when (result.productId) {
+            br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN ->
+                economy.activateEloPassPremium(result.grantId)
+            br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR ->
+                economy.activateClubSuperNarrator(result.grantId)
+            else -> null
+        }
+        if (out != null && out.status == MetaActionStatus.SUCCESS) publishProfile()
+        showRewardRitual(
+            RewardRitualData(
+                eyebrowPt = "Compra verificada",
+                titlePt = "Item liberado!",
+                subtitlePt = result.messagePt,
+                isDiamondPurchase = true
+            )
+        )
+    }
+
+    fun postBillingStatusMessage(messagePt: String) {
+        _uiState.value = _uiState.value.copy(
+            billingAvailability = billingGateway.availability,
+            statusToastMessage = messagePt
+        )
+    }
+
     fun attemptBillingPurchase(productId: String) {
         val result = billingGateway.launchPurchase(productId)
         _uiState.value = _uiState.value.copy(billingAvailability = billingGateway.availability)
         when (result) {
-            is BillingFlowResult.Verified -> {
-                val out = when (productId) {
-                    br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN ->
-                        economy.activateEloPassPremium(result.grantId)
-                    br.com.ressonancia.core.wave2.BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR ->
-                        economy.activateClubSuperNarrator(result.grantId)
-                    else -> null
-                }
-                if (out != null && out.status == MetaActionStatus.SUCCESS) publishProfile()
-                showRewardRitual(
-                    RewardRitualData(
-                        eyebrowPt = "Compra verificada",
-                        titlePt = "Item liberado!",
-                        subtitlePt = result.messagePt,
-                        isDiamondPurchase = true
-                    )
-                )
-            }
+            is BillingFlowResult.Verified -> applyVerifiedBillingPurchase(result)
             is BillingFlowResult.PendingMerchantSetup -> {
                 _uiState.value = _uiState.value.copy(statusToastMessage = result.messagePt)
             }
@@ -2680,6 +2689,7 @@ class RessonanciaViewModel(
             return false
         }
         onSuccessSideEffects()
+        economy.mergeVictoryProgress(normalizedCandidate.victoryProgress)
         _uiState.value = normalizedCandidate
         if (adv.journey != null) {
             // Only after the step is on disk: what the profile receives (Diamantes, Crônica) is derived from a saved journey.

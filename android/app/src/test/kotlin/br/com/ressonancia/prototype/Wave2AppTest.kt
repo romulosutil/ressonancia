@@ -84,4 +84,19 @@ class Wave2AppTest {
         assertEquals(expectedChallenge.seed, adv.seed)
         assertEquals(expectedChallenge.riftLevel, adv.journey!!.riftLevel)
     }
+
+    @Test
+    fun `victory progress is unified into collection profile and cloud payload`() {
+        val dir = folders.newFolder("w2_vp")
+        val colRepo = CollectionRepository(dir)
+        val saveRepo = SaveRepository(dir)
+        val seededVictory = br.com.ressonancia.prototype.persistence.VictoryProgress(
+            confirmedVictoryIds = setOf("comb_1:att_1"),
+            unlockedAchievementIds = setOf(br.com.ressonancia.prototype.persistence.VictoryAchievement.KAEL_DERROTADO.name)
+        )
+        assertTrue(colRepo.saveAtomic(br.com.ressonancia.prototype.persistence.CollectionProfile(victoryProgress = seededVictory)).isSuccess)
+        val vm = RessonanciaViewModel(saveRepo, colRepo, debugToolsEnabled = false)
+        assertTrue(vm.uiState.value.victoryProgress.kaelBestiaryUnlocked)
+        assertEquals(setOf("comb_1:att_1"), colRepo.load().profile.victoryProgress.confirmedVictoryIds)
+    }
 }

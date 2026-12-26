@@ -1091,7 +1091,7 @@ private fun HubBottomBar(
                     .clickable { onSelect(tab) }
                     .testTag(tab.tag)
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.Center) {
                     WordSafeText(
                         text = if (showBadge) "${tab.labelPt} •" else tab.labelPt,
                         color = if (selected) world.gold else world.text,

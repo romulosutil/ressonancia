@@ -69,7 +69,11 @@ data class CloudProfilePayload(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val chronicleOutcomes: Map<String, String> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val codexSeen: List<String> = emptyList()
+    val codexSeen: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val confirmedVictoryIds: Set<String> = emptySet(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val unlockedVictoryAchievementIds: Set<String> = emptySet()
 )
 
 @Serializable
@@ -175,10 +179,14 @@ object CloudProfileMerger {
             putAll(local.chronicleOutcomes)
         }
         val mergedCodex = (remote.codexSeen + local.codexSeen).distinct().sorted()
+        val mergedConfirmedVictories = remote.confirmedVictoryIds + local.confirmedVictoryIds
+        val mergedVictoryAchievements = remote.unlockedVictoryAchievementIds + local.unlockedVictoryAchievementIds
         return CloudProfilePayload(
             collection = mergedCollection,
             chronicleOutcomes = mergedChronicle,
-            codexSeen = mergedCodex
+            codexSeen = mergedCodex,
+            confirmedVictoryIds = mergedConfirmedVictories,
+            unlockedVictoryAchievementIds = mergedVictoryAchievements
         )
     }
 }

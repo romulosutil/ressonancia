@@ -65,7 +65,9 @@ class Wave2CoreTest {
                 )
             ),
             chronicleOutcomes = mapOf("p_vila" to "protegeu"),
-            codexSeen = listOf("k2", "k1")
+            codexSeen = listOf("k2", "k1"),
+            confirmedVictoryIds = setOf("v1"),
+            unlockedVictoryAchievementIds = setOf("VILA_PROTEGIDA")
         )
         val remote = CloudProfilePayload(
             collection = PlayerCollection(
@@ -86,10 +88,14 @@ class Wave2CoreTest {
                 )
             ),
             chronicleOutcomes = mapOf("p_portao" to "abriu"),
-            codexSeen = listOf("k3", "k1")
+            codexSeen = listOf("k3", "k1"),
+            confirmedVictoryIds = setOf("v2"),
+            unlockedVictoryAchievementIds = setOf("KAEL_DERROTADO")
         )
 
         val merged = CloudProfileMerger.merge(local, remote, preferLocalBalances = true)
+        assertEquals(setOf("v1", "v2"), merged.confirmedVictoryIds)
+        assertEquals(setOf("VILA_PROTEGIDA", "KAEL_DERROTADO"), merged.unlockedVictoryAchievementIds)
         assertEquals(setOf(CardAbilityId.CORTE_SOLAR), merged.collection.unlocked[HeroId.RHEN])
         assertEquals(setOf(CardAbilityId.LANCA_DE_CRISTAL), merged.collection.unlocked[HeroId.ILSA])
         assertEquals(setOf("ach:a", "ach:b"), merged.collection.redeemedAchievementKeys)

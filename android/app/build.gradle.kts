@@ -41,8 +41,8 @@ android {
         applicationId = "br.com.ressonancia.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 71
-        versionName = "0.8.0-beta.1"
+        versionCode = 72
+        versionName = "0.8.0-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -125,6 +125,7 @@ dependencies {
     implementation(libs.androidx.foundation)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.play.billing.ktx)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

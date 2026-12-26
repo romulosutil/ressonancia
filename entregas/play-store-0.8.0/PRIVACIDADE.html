@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Política de Privacidade do jogo Ressonância para Android (br.com.ressonancia.game) — versão 0.8.0-beta.2." />
+  <link rel="icon" href="data:," />
+  <title>Política de Privacidade — Ressonância</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b121a;
+      --surface: #131e2b;
+      --border: #3b4b5c;
+      --text: #eef1f4;
+      --muted: #b8c2cc;
+      --accent: #e59a3c;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px 24px;
+    }
+    h1, h2 { color: var(--accent); line-height: 1.25; }
+    h1 { margin-top: 0; font-size: 1.75rem; }
+    h2 { margin-top: 1.75rem; font-size: 1.15rem; }
+    p, li { color: var(--text); overflow-wrap: anywhere; }
+    ul { padding-left: 1.25rem; }
+    a { color: var(--accent); }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 1.5rem; }
+    code {
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.92em;
+    }
+    @media (max-width: 420px) {
+      body { padding: 16px 12px 40px; }
+      main { padding: 20px 16px; }
+      h1 { font-size: 1.45rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidade — Ressonância</h1>
+    <p class="meta">
+      Aplicativo: <strong>Ressonância</strong> (<code>br.com.ressonancia.game</code>)<br />
+      Versão de referência: <strong>0.8.0-beta.2 (versionCode 72)</strong><br />
+      Última atualização: 26/12/2026
+    </p>
+
+    <h2>1. Visão geral</h2>
+    <p>
+      <strong>Ressonância</strong> é um RPG cooperativo tático de cartas para Android, projetado como
+      <strong>offline-first</strong>. Toda a jornada principal funciona sem conexão. A permissão
+      <code>INTERNET</code> é utilizada exclusivamente para recursos opcionais solicitados por você:
+      sincronização em nuvem (Cloud Save), relógio confiável do servidor, placar do Desafio Diário e
+      verificação de compras via Google Play Billing.
+    </p>
+
+    <h2>2. O que não coletamos nem compartilhamos</h2>
+    <ul>
+      <li><strong>Não exibimos anúncios</strong> e <strong>não usamos SDKs de rastreamento ou publicidade</strong>.</li>
+      <li><strong>Não coletamos nome real, e-mail, localização, contatos ou arquivos pessoais.</strong></li>
+      <li><strong>Zero gacha / sorteios pagos:</strong> em conformidade com o <strong>ECA Digital (Lei 15.211/2025)</strong>, não existem caixas aleatórias pagas com dinheiro real. Todos os itens exibem exatamente o que incluem e o preço antes da confirmação.</li>
+      <li><strong>Não vendemos nem compartilhamos dados com terceiros</strong> para fins comerciais ou de perfilamento.</li>
+    </ul>
+
+    <h2>3. Armazenamento local e sincronização opcional</h2>
+    <p>
+      O progresso do jogo (aventura em andamento, coleção, Diamantes, Cinzas do Elo, Crônica, Códex,
+      conquistas do Diário, presets de baralho e preferências) fica salvo no armazenamento privado do app
+      (<code>ressonancia_data</code>). O backup automático do Android está desativado (<code>allowBackup="false"</code>).
+    </p>
+    <p>
+      Quando você aciona manualmente a <strong>Sincronização em Nuvem</strong> na aba Crônica, apenas o perfil do jogo
+      é enviado via HTTPS, vinculado a um token anônimo de dispositivo armazenado como hash SHA-256 no servidor
+      (em <code>noBackupFilesDir/wave2</code> no aparelho).
+    </p>
+
+    <h2>4. Compras opcionais (Google Play Billing)</h2>
+    <p>
+      As compras e assinaturas opcionais (quando habilitadas na Google Play) são processadas exclusivamente pela
+      <strong>Google Play Billing</strong>. Nós não temos acesso a dados de cartão ou conta bancária; o servidor
+      recebe apenas o token de compra para validação anti-fraude junto à Google Play Developer API. Reembolsos e
+      cancelamentos são feitos diretamente na Google Play.
+    </p>
+
+    <h2>5. Relatório de feedback exportado por você</h2>
+    <p>
+      Em <strong>Mais › Opções · Exportar relatório de feedback</strong>, você pode gerar um resumo técnico da
+      partida (sem dados pessoais). Ele só sai do aparelho quando você escolhe compartilhar ou copiar manualmente.
+    </p>
+
+    <h2>6. Crianças e controle parental</h2>
+    <p>
+      O jogo não é direcionado a crianças pequenas e conta com a chave <strong>Confirmação parental (ECA)</strong>
+      em <strong>Loja › Oficial</strong>, que exibe um aviso adicional antes de iniciar qualquer tentativa de compra.
+    </p>
+
+    <h2>7. Como apagar seus dados</h2>
+    <p>
+      Você pode apagar os dados locais a qualquer momento limpando o armazenamento do app nas configurações do
+      Android ou desinstalando o <strong>Ressonância</strong>. Para solicitar remoção de registros opcionais de
+      nuvem ou placar diário, entre em contato pelo e-mail abaixo.
+    </p>
+
+    <h2>8. Contato</h2>
+    <p>
+      Dúvidas sobre esta política ou solicitações de exclusão podem ser enviadas para
+      <a href="mailto:sutil.romulo@gmail.com">sutil.romulo@gmail.com</a>.
+    </p>
+  </main>
+</body>
+</html>

@@ -97,7 +97,7 @@ internal fun journeyNarrationClipId(adventure: AdventureState): String? {
             }
             null -> null
         }
-        JourneyPhase.PERK_PICK -> "j_bencao"
+        JourneyPhase.PERK_PICK -> if (presente) "j_bencao" else "v_bencao"
         JourneyPhase.FINISHED -> if (presente) "j_fim" else "v_fim"
         JourneyPhase.LOAN_PICK, JourneyPhase.POST_FIGHT_LOAN_PICK, JourneyPhase.MERCHANT, JourneyPhase.DECK, JourneyPhase.COMBAT -> null
     }

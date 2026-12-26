@@ -24,7 +24,7 @@ class Fase3VolteriaNarrationAndPrologueTest {
     fun volteriaActsProvasEndingAndProloguesMapToValidKokoroClips() {
         val expectedIds = listOf(
             "v_estacao", "v_avenida", "v_oficina", "v_torre", "v_coracao",
-            "v_circuito", "v_antenas", "v_antenas_falha", "v_fim",
+            "v_circuito", "v_antenas", "v_antenas_falha", "v_bencao", "v_fim",
             "prologo_solvarra", "prologo_volteria"
         )
         for (id in expectedIds) {

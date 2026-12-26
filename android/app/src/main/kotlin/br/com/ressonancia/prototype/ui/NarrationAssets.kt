@@ -130,6 +130,10 @@ internal object NarrationAssets {
             NarrationLine(0, 2347, "As antenas chiam uma última vez..."),
             NarrationLine(2627, 4675, "O Executor Cromo desperta."),
         )),
+        "v_bencao" to NarrationClip("v_bencao", R.raw.narr_v_bencao, 5800, listOf(
+            NarrationLine(0, 2304, "O sinal do elo se firma na Rede."),
+            NarrationLine(2584, 5421, "Escolham uma bênção para atravessar Voltéria."),
+        )),
         "v_fim" to NarrationClip("v_fim", R.raw.narr_v_fim, 12300, listOf(
             NarrationLine(0, 2987, "Os anéis da Aurora Perpétua se apagam um a um."),
             NarrationLine(3267, 7939, "Pela primeira vez em muito tempo, Voltéria amanhece num dia diferente."),

@@ -538,10 +538,11 @@ fun MoreScreen(
             ) {
                 GameOutlinedButton(onClick = { onPlaySoundCue(PlaybackSoundCue.SELECT); showGuide = true },
                     modifier = Modifier.fillMaxWidth().testTag("more-guide")) { Text("Como jogar", fontWeight = FontWeight.SemiBold) }
-                if (showDebugTools) {
-                    GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
-                        Text("Treinar combos · Cenários de teste", fontWeight = FontWeight.SemiBold)
-                    }
+                GameOutlinedButton(onClick = onReferenceScenariosClick, modifier = Modifier.fillMaxWidth().testTag("more-training")) {
+                    Text(
+                        if (showDebugTools) "Treinar combos · Cenários de teste" else "Treinar combos",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 GameOutlinedButton(onClick = onReportAndSettingsClick, modifier = Modifier.fillMaxWidth().testTag("more-report")) {
                     Text(

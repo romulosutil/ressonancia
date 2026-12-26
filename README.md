@@ -2,7 +2,17 @@
 
 RPG cooperativo de cartas para Android, com Rhen e Ilsa, fusão de ranks, apoio ao parceiro e aventuras com escolhas. O APK inclui jogo offline, jornada de cinco atos com Diamantes e dupla remota com servidor local (salas clássicas e de jornada). Mestre de IA conectado e cobrança real ficam para depois; a loja de cartas da 0.3.0 usa só Diamantes ganhos jogando.
 
-## Em desenvolvimento — 0.7.0
+## Versão vigente — `0.8.0-beta.2` (`versionCode 72`)
+
+A **`0.8.0-beta.2`** (`versionCode 72`) consolida as **Ondas 1 e 2** com **`play-billing-ktx 7.1.1`**, permissão `INTERNET` opcional (Cloud Save / Play Billing), verificador Play Developer API v3 no servidor (`GooglePlayPurchaseVerifier`), `VictoryProgress` unificado no perfil/nuvem, narração da bênção de Voltéria (`narr_v_bencao.ogg`, 29 clipes no total), `PRIVACIDADE.html` atualizada (`ECA Digital` Lei 15.211/2025, zero gacha) e correções de layout validadas no Galaxy `SM-S926B`.
+
+- **Release no GitHub:** tag `v0.8.0-beta.2` (com APKs debug/release, AAB release e `.sha256` anexados).
+- **Cópias locais:** `entregas/ressonancia-0.8.0-beta.2-{debug.apk,release.apk,release.aab}` (com `.sha256`) e `.tooling/release-0.8.0-beta.2/`.
+- **Relatório e capturas:** [`entregas/evidencias-0.8.0/beta2-onda1-onda2.md`](entregas/evidencias-0.8.0/beta2-onda1-onda2.md).
+- **Verificação:** `:core:test` `835` (`820` aprovados, `15` opt-in ignorados, `18/18` goldens), `:server:test` `54/54`, `:app:testDebugUnitTest` `535/535`, `lintDebug`/`lintRelease` `0` erros, Galaxy `SM-S926B` (Android 17): `Wave1And2HubUiTest` **3/3** em `1,0×` e `1,5×`, `PreCombatScreensFitTest` **11/12** (`moreInRelease...` aprovado; `moreFitsWithoutScrolling` em debug segue com overflow pré-existente de `176 px`), cold-launch com `0` erros `AndroidRuntime:E` e 8 capturas PNG inspecionadas.
+- **Pendências externas manuais:** mudar Play Console de `"Não comerciante"` → `"Comerciante"`, cadastrar SKUs, publicar `entregas/play-store-0.8.0/PRIVACIDADE.html` em HTTPS e subir `RemoteServer`/`Wave2Service` com `GOOGLE_PLAY_API_ACCESS_TOKEN`.
+
+## Histórico — 0.7.0
 
 O último APK publicado em `entregas/` continua sendo o **0.6.0** (versionCode 44). Na **D5b (26/11/2026)**, a versão **`0.7.0-beta.2`** (`versionCode 50`, validada na **D4** em emulador API 36 com correções de captura longa e fonte grande e instalada via Play Store no Galaxy S25 Ultra `SM-S938B`) foi **publicada às 11h14 no canal Teste fechado - Alpha**, com acesso pela lista Autor, na **Google Play Console** (`App ID 4972098522465445094`), com **6 capturas do S25 Ultra**, **8 rótulos de IA** e status declarado como **"Não comerciante"**. Em paralelo, na **E1 (26/11/2026)**, foi gerada e verificada localmente (sem envio à Play Console) a **`0.7.0-beta.3`** (`versionCode 51`) com **28 artes por nível** (Bronze/Prata/Ouro) para 14 cartas e prévia na Coleção. Os builds `0.7.0-*` continuam fora de `entregas/`.
 

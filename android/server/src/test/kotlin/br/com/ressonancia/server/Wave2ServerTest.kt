@@ -124,4 +124,43 @@ class Wave2ServerTest {
         assertEquals(503, status)
         assertEquals(ReceiptVerificationStatus.BILLING_NOT_CONFIGURED, resp.status)
     }
+
+    @Test
+    fun `google play developer api v3 verifier validates inapp and subscription responses`() {
+        val mockApi = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 8)
+        mockApi.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            val body = when {
+                path.contains("/products/elo_pass_golden/tokens/good_inapp") ->
+                    """{"purchaseState":0,"orderId":"GPA.1234"}"""
+                path.contains("/products/elo_pass_golden/tokens/bad_inapp") ->
+                    """{"purchaseState":1}"""
+                path.contains("/subscriptionsv2/tokens/good_sub") ->
+                    """{"subscriptionState":"SUBSCRIPTION_STATE_ACTIVE","latestOrderId":"GPA.SUB.9"}"""
+                else -> """{"error":"not_found"}"""
+            }
+            val code = if (body.contains("error")) 404 else 200
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.set("Content-Type", "application/json")
+            ex.sendResponseHeaders(code, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        mockApi.start()
+        try {
+            val base = "http://127.0.0.1:${mockApi.address.port}"
+            val verifier = GooglePlayPurchaseVerifier(accessTokenProvider = { "oauth_tok" }, apiBaseUrl = base)
+            val okInapp = verifier.verify(PurchaseVerificationRequest(BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN, "good_inapp"))
+            assertEquals(ReceiptVerificationStatus.VERIFIED, okInapp.status)
+            assertEquals("GPA.1234", okInapp.serverOrderId)
+
+            val badInapp = verifier.verify(PurchaseVerificationRequest(BillingProductCatalogue.PRODUCT_ELO_PASS_GOLDEN, "bad_inapp"))
+            assertEquals(ReceiptVerificationStatus.INVALID_RECEIPT, badInapp.status)
+
+            val okSub = verifier.verify(PurchaseVerificationRequest(BillingProductCatalogue.PRODUCT_CLUB_SUPER_NARRATOR, "good_sub"))
+            assertEquals(ReceiptVerificationStatus.VERIFIED, okSub.status)
+            assertEquals("GPA.SUB.9", okSub.serverOrderId)
+        } finally {
+            mockApi.stop(0)
+        }
+    }
 }

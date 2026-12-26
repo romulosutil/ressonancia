@@ -23,6 +23,7 @@ android/local.properties
 !/entregas/**/*.md
 !/entregas/**/*.sha256
 !/entregas/play-store-0.7.0/PRIVACIDADE.html
+!/entregas/play-store-0.8.0/PRIVACIDADE.html
 /entregas/test-results/
 remote-data/
 android/remote-data/

@@ -36,18 +36,41 @@ import java.io.File
 import br.com.ressonancia.prototype.remote.RemoteViewModel
 import br.com.ressonancia.prototype.remote.RemoteSessionRepository
 import br.com.ressonancia.prototype.online.Wave2Repository
+import br.com.ressonancia.prototype.billing.PlayBillingGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var billingGateway: PlayBillingGateway? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val storageDir = File(filesDir, "ressonancia_data")
         val saveRepository = SaveRepository(storageDir)
         val collectionRepository = CollectionRepository(storageDir)
+        val wave2Repository = Wave2Repository(
+            directory = File(noBackupFilesDir, "wave2"),
+            allowLoopbackHttp = BuildConfig.DEBUG
+        )
 
         setContent {
             RessonanciaTheme {
+                val vmRef = remember { arrayOfNulls<RessonanciaViewModel>(1) }
+                val gateway = remember {
+                    PlayBillingGateway(
+                        context = applicationContext,
+                        wave2Repository = wave2Repository,
+                        onPurchaseVerified = { verified ->
+                            runOnUiThread { vmRef[0]?.applyVerifiedBillingPurchase(verified) }
+                        },
+                        onBillingStatusMessage = { msg ->
+                            runOnUiThread { vmRef[0]?.postBillingStatusMessage(msg) }
+                        }
+                    ).also {
+                        billingGateway = it
+                        it.attachActivity(this@MainActivity)
+                    }
+                }
                 val vm: RessonanciaViewModel = viewModel(
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
@@ -57,11 +80,9 @@ class MainActivity : ComponentActivity() {
                                 collectionRepository,
                                 // L1-4: ritmo e retenção num arquivo próprio do aparelho (sem rede); um registro por processo.
                                 productTelemetry = ProductTelemetryStore.obtain(storageDir),
-                                wave2Repository = Wave2Repository(
-                                    directory = File(noBackupFilesDir, "wave2"),
-                                    allowLoopbackHttp = BuildConfig.DEBUG
-                                )
-                            ) as T
+                                wave2Repository = wave2Repository,
+                                billingGateway = gateway
+                            ).also { vmRef[0] = it } as T
                         }
                     }
                 )
@@ -72,6 +93,22 @@ class MainActivity : ComponentActivity() {
         }
         // D4-FIX: o "Capturar mais" do sistema derrubava o app dentro do ComposeScrollCaptureCallback (Compose 1.7); ver o guarda.
         findViewById<android.view.View>(android.R.id.content).excludeDescendantsFromScrollCapture()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        billingGateway?.attachActivity(this)
+    }
+
+    override fun onPause() {
+        billingGateway?.detachActivity(this)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        billingGateway?.release()
+        billingGateway = null
+        super.onDestroy()
     }
 
     companion object {
